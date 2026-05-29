@@ -3950,6 +3950,7 @@ public class NotificationStackScrollLayout
             clearTemporaryViewsInGroup(
                     /* viewGroup = */ this,
                     /* reason = */ "setAnimationsEnabled");
+            clearTemporaryViews();
         }
     }
 
