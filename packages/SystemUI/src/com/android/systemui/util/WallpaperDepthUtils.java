@@ -23,6 +23,9 @@ import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BlendMode;
+import android.graphics.BlendModeColorFilter;
+import android.graphics.Color;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -108,6 +111,7 @@ public class WallpaperDepthUtils {
     private boolean mAmbientWallpaperEnabled;
     private float mAmbientWallpaperBlurRadius;
     private float mAppliedAmbientBlurRadius;
+    private int mColorOsRevealDimAlpha;
     private boolean mShowingAmbientWallpaper;
     private LightRevealScrim mLightRevealScrim;
     private final Runnable mAmbientScrimChangedListener = () -> {
@@ -433,6 +437,28 @@ public class WallpaperDepthUtils {
         }
     };
 
+    /** Dim only the depth subject's pixels, not the keyguard views underneath it. */
+    public void setColorOsRevealDim(float amount) {
+        int dimAlpha = Math.round(MathUtils.constrain(amount, 0f, 1f) * 255f);
+        if (mColorOsRevealDimAlpha == dimAlpha) return;
+        mColorOsRevealDimAlpha = dimAlpha;
+        applySubjectRenderEffect();
+    }
+
+    private void applySubjectRenderEffect() {
+        RenderEffect effect = mAppliedAmbientBlurRadius > 0f
+                ? RenderEffect.createBlurEffect(mAppliedAmbientBlurRadius,
+                        mAppliedAmbientBlurRadius, Shader.TileMode.CLAMP)
+                : null;
+        if (!mShowingAmbientWallpaper && mColorOsRevealDimAlpha > 0) {
+            BlendModeColorFilter filter = new BlendModeColorFilter(
+                    Color.argb(mColorOsRevealDimAlpha, 0, 0, 0), BlendMode.SRC_ATOP);
+            effect = effect == null ? RenderEffect.createColorFilterEffect(filter)
+                    : RenderEffect.createColorFilterEffect(filter, effect);
+        }
+        mLockScreenSubject.setRenderEffect(effect);
+    }
+
     public void setSubjectAlpha(float subjectAlpha) {
         if (mLockScreenSubject == null) {
             return;
@@ -603,7 +629,8 @@ public class WallpaperDepthUtils {
             }
             boolean showDepth = canShowDepthWallpaper();
             boolean showAmbient = canShowAmbientWallpaper();
-            if (mShowingAmbientWallpaper != showAmbient) {
+            boolean ambientChanged = mShowingAmbientWallpaper != showAmbient;
+            if (ambientChanged) {
                 if (showAmbient) {
                     mLockScreenSubject.setAlpha(1f);
                 }
@@ -617,8 +644,10 @@ public class WallpaperDepthUtils {
                                 blurRadius, blurRadius, Shader.TileMode.CLAMP)
                         : null;
                 mLockScreenBackground.setRenderEffect(blurEffect);
-                mLockScreenSubject.setRenderEffect(blurEffect);
                 mAppliedAmbientBlurRadius = blurRadius;
+                applySubjectRenderEffect();
+            } else if (ambientChanged) {
+                applySubjectRenderEffect();
             }
             mLockScreenSubject.setVisibility(
                     !mDynamicBarExpanded && (showDepth || showAmbient) ? View.VISIBLE : View.GONE);
@@ -778,6 +807,7 @@ public class WallpaperDepthUtils {
         mLockScreenBackground.setRenderEffect(null);
         mAppliedAmbientBlurRadius = 0f;
         mShowingAmbientWallpaper = false;
+        applySubjectRenderEffect();
         updateSpatialEffectActive();
     }
 

@@ -58,16 +58,8 @@
         android:layout_height="match_parent"
         sysui:ignoreRightInset="true" />
 
-    <!-- Root for all keyguard content. It was previously located within the shade. -->
-    <com.android.systemui.keyguard.ui.view.KeyguardRootView
-        android:id="@id/keyguard_root_view"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clipChildren="false"
-        />
-
-    <!-- Above the keyguard/depth wallpaper and below the notification stack.
-         The depth subject is inserted immediately after keyguard_root_view. -->
+    <!-- Above the wallpaper, below keyguard content. The separate depth subject
+         receives its own color filter so the clock and widgets stay undimmed. -->
     <com.android.systemui.axdynamicbar.ui.AxColorOsRevealDimView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -75,6 +67,14 @@
         android:clickable="false"
         android:focusable="false"
         sysui:ignoreRightInset="true" />
+
+    <!-- Root for all keyguard content. It was previously located within the shade. -->
+    <com.android.systemui.keyguard.ui.view.KeyguardRootView
+        android:id="@id/keyguard_root_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        />
 
     <!-- Shared container for the notification stack. Can be positioned by either
          the keyguard_root_view or notification_panel -->
