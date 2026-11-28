@@ -788,21 +788,24 @@ constructor(
     }
 
     override fun setPanelSwipeProgress(progress: Float) {
-        if (progress >= 0f && currentPanelSwipeProgress < 0f) {
+        if (progress == currentPanelSwipeProgress) return
+        val wasSwiping = currentPanelSwipeProgress >= 0f
+        val isSwiping = progress >= 0f
+        if (isSwiping && !wasSwiping) {
             panelSwipeFromQs = progress >= 0.5f
-        }
-        if (progress >= 0f && progress != currentPanelSwipeProgress) {
             cancelTileDialogExitAnimations()
-        }
-        currentPanelSwipeProgress = progress
-        if (progress >= 0f) {
             axMediaViewModel.allowGlowOnPanelShown = false
         }
-        containerView?.let {
-            it.panelSwipeInProgress = progress >= 0f
-            it.invalidate()
+        currentPanelSwipeProgress = progress
+        if (wasSwiping != isSwiping) {
+            // Only the swipe boundary changes the container's clipping policy.
+            // Compose owns the per-frame motion; do not re-record the parent every frame.
+            containerView?.let {
+                it.panelSwipeInProgress = isSwiping
+                it.invalidate()
+            }
         }
-        viewModel.setQsExpansionValue(if (progress >= 0f) progress else lastQsExpansion)
+        viewModel.setQsExpansionValue(if (isSwiping) progress else lastQsExpansion)
     }
 
     override fun setListening(listening: Boolean) {
@@ -843,8 +846,9 @@ constructor(
         }
         lastMiuiPanelExpansion = panelExpansionFraction
         if (
-            qsExpansionFraction < lastQsExpansion ||
-                panelExpansionFraction < viewModel.panelExpansionFraction
+            currentPanelSwipeProgress < 0f &&
+                (qsExpansionFraction < lastQsExpansion ||
+                    panelExpansionFraction < viewModel.panelExpansionFraction)
         ) {
             cancelTileDialogExitAnimations()
         }
