@@ -288,12 +288,27 @@ internal fun LunarisBarContentTheme(
             cover
         else if ((card != null || feature != null) && palette >= 0) selected
         else inherited.miniSurface to inherited.miniContent
+    // Explicit global surface effects take precedence over activity palettes.
+    // Custom foregrounds remain available through the existing per-theme color controls.
+    fun effectPalette(isMini: Boolean, original: Pair<Color, Color>): Pair<Color, Color> {
+        val style = settings.integer(barEffectKey(isMini, inherited.dark, "background_style"), 0, 0, 6)
+        if (style == 0) return original
+        val base = if (isMini) inherited.miniSurface else inherited.surface
+        val foreground = if (isMini) inherited.miniContent else inherited.content
+        if (style in listOf(2, 3, 6)) {
+            val customForeground = settings.palette(isMini, inherited.dark) == 6
+            return Color(0xFF09090B) to if (customForeground) foreground else Color.White
+        }
+        return base to foreground
+    }
+    val expandedEffect = effectPalette(false, expanded)
+    val miniEffect = effectPalette(true, mini)
     val colors =
         inherited.copy(
-            surface = expanded.first.copy(alpha = inherited.surface.alpha),
-            content = expanded.second,
-            miniSurface = mini.first.copy(alpha = inherited.miniSurface.alpha),
-            miniContent = mini.second,
+            surface = expandedEffect.first.copy(alpha = inherited.surface.alpha),
+            content = expandedEffect.second,
+            miniSurface = miniEffect.first.copy(alpha = inherited.miniSurface.alpha),
+            miniContent = miniEffect.second,
             accent =
                 if (
                     cover != null &&
@@ -313,7 +328,7 @@ internal fun LunarisBarContentTheme(
                 else if (palette >= 0) selected.second else inherited.accent,
             // A custom outline belongs to the entire bar, not the activity palette.
             outline = if (settings.outlineColor != 0) inherited.outline
-                else expanded.second.copy(alpha = if (inherited.dark) 0.22f else 0.14f),
+                else expandedEffect.second.copy(alpha = if (inherited.dark) 0.22f else 0.14f),
         )
     if (card != null) {
         settings =

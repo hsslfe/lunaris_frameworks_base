@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
@@ -115,7 +117,7 @@ internal fun rememberBarEffects(
         glowColor = if (automaticGlow) primary else tint("glow_color", colors.accent),
         glowStrength = number("glow_strength", 45, 100) / 100f,
         glowRadius = number("glow_radius", 8, 24),
-        progressColor = tint("progress_color", if (automaticOutline) primary else colors.accent),
+        progressColor = if (automaticOutline) primary else tint("progress_color", colors.accent),
         trackColor = tint("track_color", Color(0xFF404040)),
         reverseProgress = flag("progress_reverse"),
         animateProgress = flag("progress_animate", true),
@@ -145,7 +147,12 @@ internal fun BarEffectBackground(
     opacity: Float,
     modifier: Modifier,
 ) {
-    Box(modifier.drawWithCache {
+    // Composite the entire effect once when the existing opacity slider is translucent.
+    val layer = if (opacity < 1f) Modifier.graphicsLayer {
+        alpha = opacity.coerceIn(0f, 1f)
+        compositingStrategy = CompositingStrategy.Offscreen
+    } else Modifier
+    Box(modifier.then(layer).drawWithCache {
         val (start, end) = gradientEnds(size.width, size.height, effects.backgroundAngle)
         val radius = maxOf(size.width * 0.60f, size.height * 0.90f).coerceAtLeast(1f)
         val strength = effects.gradientStrength
@@ -167,18 +174,22 @@ internal fun BarEffectBackground(
         }
         val top = if (effects.backgroundStyle == 3) effects.backgroundStart else Color(0xFF777777)
         val bottom = if (effects.backgroundStyle == 3) effects.backgroundEnd else Color(0xFF555555)
+        val radians = Math.toRadians(effects.backgroundAngle.toDouble())
+        val dx = cos(radians).toFloat() * size.width * 0.36f
+        val dy = sin(radians).toFloat() * size.height * 0.82f
+        val center = Offset(size.width / 2f, size.height / 2f)
         val topGlow = Brush.radialGradient(
             0f to top.copy(alpha = strength * 0.65f),
             0.45f to top.copy(alpha = strength * 0.20f),
             1f to top.copy(alpha = 0f),
-            center = Offset(size.width * 0.70f, -size.height * 0.12f),
+            center = center - Offset(dx, dy),
             radius = radius,
         )
         val bottomGlow = Brush.radialGradient(
             0f to bottom.copy(alpha = strength * 0.55f),
             0.45f to bottom.copy(alpha = strength * 0.15f),
             1f to bottom.copy(alpha = 0f),
-            center = Offset(size.width * 0.22f, size.height * 1.12f),
+            center = center + Offset(dx, dy),
             radius = radius,
         )
         val sheen = Brush.verticalGradient(
@@ -188,12 +199,12 @@ internal fun BarEffectBackground(
             1f to Color.White.copy(alpha = reflection * 0.10f),
         )
         onDrawBehind {
-            drawRect(base, alpha = opacity)
+            drawRect(base)
             if (effects.backgroundStyle == 2 || effects.backgroundStyle == 3) {
-                drawRect(topGlow, alpha = opacity)
-                drawRect(bottomGlow, alpha = opacity)
+                drawRect(topGlow)
+                drawRect(bottomGlow)
             }
-            if (effects.backgroundStyle != 1) drawRect(sheen, alpha = opacity)
+            if (effects.backgroundStyle != 1) drawRect(sheen)
         }
     }) {}
 }
@@ -243,7 +254,7 @@ internal fun BarEffectOutline(
     val model = LocalBarEffectsActivity.current
     val live = effects.outlineStyle == 6
     val target = if (live) rememberBarActivityProgress(model) else null
-    val progress by animateFloatAsState(
+    val animatedProgress = animateFloatAsState(
         target ?: 0f,
         tween(if (effects.animateProgress && !effects.reducedMotion) 220 else 0),
         label = "LunarisBarOutlineProgress",
@@ -255,8 +266,8 @@ internal fun BarEffectOutline(
             initialValue = 0.35f, targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
             label = "LunarisBarCallOutlineAlpha",
-        ).value
-    } else 1f
+        )
+    } else null
     Box(modifier.drawWithCache {
         val path = Path().apply {
             when (val outline = shape.createOutline(size, layoutDirection, this@drawWithCache)) {
@@ -294,9 +305,9 @@ internal fun BarEffectOutline(
                 else {
                     drawPath(path, effects.trackColor, alpha = effects.outlineOpacity, style = stroke)
                     if (call) drawPath(path, effects.progressColor,
-                        alpha = effects.outlineOpacity * pulse, style = stroke)
+                        alpha = effects.outlineOpacity * (pulse?.value ?: 1f), style = stroke)
                     else if (target != null && measure.length > 0f) {
-                        val distance = measure.length * progress.coerceIn(0f, 1f)
+                        val distance = measure.length * animatedProgress.value.coerceIn(0f, 1f)
                         segment.reset()
                         val from = if (effects.reverseProgress) measure.length - distance else 0f
                         val to = if (effects.reverseProgress) measure.length else distance

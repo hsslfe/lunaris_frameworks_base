@@ -18,7 +18,6 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.background
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -210,7 +209,10 @@ internal fun LunarisBarSurface(
             }
             CompositionLocalProvider(LocalContentColor provides foreground) { content() }
             if (effects.outlineStyle != 0 || effects.innerGlow) {
-                BarEffectOutline(effects, shape, effectWidth, Modifier.matchParentSize())
+                BarEffectOutline(
+                    effects.copy(innerGlow = effects.innerGlow && (!resting || effectOpacity > 0f)),
+                    shape, effectWidth, Modifier.matchParentSize(),
+                )
             }
         }
     }
