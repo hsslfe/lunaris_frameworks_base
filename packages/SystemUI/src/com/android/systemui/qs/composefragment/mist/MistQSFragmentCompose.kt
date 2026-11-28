@@ -989,8 +989,18 @@ constructor(
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var lastQqsHeight = -1
                 var lastQqsMediaVisible: Boolean? = null
+                var lastScrollListener: QS.ScrollListener? = null
+                var lastScrollPosition = -1
                 this@MistQSFragmentCompose.view?.setSnapshotBinding {
-                    scrollListener.value?.onQsPanelScrollChanged(scrollState.value)
+                    val listener = scrollListener.value
+                    if (listener != null) {
+                        val position = scrollState.value
+                        if (listener !== lastScrollListener || position != lastScrollPosition) {
+                            lastScrollPosition = position
+                            listener.onQsPanelScrollChanged(position)
+                        }
+                    }
+                    lastScrollListener = listener
                     if (lastQqsMediaVisible != viewModel.qqsMediaVisible) {
                         lastQqsMediaVisible = viewModel.qqsMediaVisible
                         collapsedMediaVisibilityChangedListener.value?.accept(
