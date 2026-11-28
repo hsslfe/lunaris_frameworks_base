@@ -180,7 +180,8 @@ internal fun LunarisBarTheme(content: @Composable () -> Unit) {
             miniSurface = miniSurface.copy(alpha = settings.opacity(true, dark)),
             miniContent = miniForeground,
             accent = scheme.primary,
-            outline = foreground.copy(alpha = if (dark) 0.22f else 0.14f),
+            outline = if (settings.outlineColor != 0) Color(settings.outlineColor)
+                else foreground.copy(alpha = if (dark) 0.22f else 0.14f),
             dark = dark,
         )
     CompositionLocalProvider(

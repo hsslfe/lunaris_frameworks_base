@@ -249,6 +249,11 @@ public final class LunarisBarSettings {
         return enabled(dark ? "shadow_night" : "shadow_day", !dark);
     }
 
+    /** Zero keeps the theme-derived outline; custom colors are stored as ARGB. */
+    public int getOutlineColor() {
+        return integer("outline_color", 0, Integer.MIN_VALUE, Integer.MAX_VALUE);
+    }
+
     public float getOutlineWidth() { return integer("outline_width", 10, 0, 30) / 10f; }
     public int getShadowElevation() { return integer("shadow_elevation", 12, 0, 32); }
     public float getCollapsedOpacity() { return integer("collapsed_opacity", 0, 0, 100) / 100f; }
