@@ -150,37 +150,17 @@ constructor(
     }
 
     /**
-     * True while ColorOS mode is keeping lockscreen notifications/media tucked behind the pill
-     * (including across doze/AOD so large clock does not flicker on screen wake).
+     * Keep the dynamic clock in sync with the native notification stack, not with the
+     * activity card's expansion. A regular tap opens a separate card without revealing
+     * notifications; releasing clock suppression at that point would select the small
+     * clock behind the card and flash it during collapse.
      */
-    val isHidingClockNotifications: StateFlow<Boolean> = run {
-        val lockscreenOrAod =
-            combine(
-                isModeActive,
-                interactor.isOnKeyguard,
-                interactor.isBouncerShowing,
-            ) { modeActive, onKeyguard, bouncer ->
-                modeActive && onKeyguard && !bouncer
-            }
-        val shadeClosed =
-            combine(
-                interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
-                interactor.isPanelExpanded,
-                keyguardExpansion.isExpanded,
-            ) { qsOpen, panelExpanded, kgExpanded ->
-                !qsOpen && !panelExpanded && !kgExpanded
-            }
-        combine(
-            lockscreenOrAod,
-            shadeClosed,
-            hasRevealableEvents,
-            _isRevealed,
-        ) { onKg, closed, hasEvents, revealed ->
-            onKg && closed && hasEvents && !revealed
+    val isHidingClockNotifications: StateFlow<Boolean> =
+        combine(stackGatingState, interactor.isBouncerShowing) { (active, revealed), bouncer ->
+            active && !revealed && !bouncer
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
-    }
 
     init {
         INSTANCE = this
