@@ -159,8 +159,8 @@ internal fun LunarisBarContentTheme(
             )
     }
     val artwork = (media?.artworkIcon as? Icon.Loaded)?.drawable
-    val artworkColor by
-        produceState<Color?>(null, artwork) {
+    val artworkPalette by
+        produceState<Pair<Color, Color>?>(null, artwork) {
             value =
                 artwork?.let {
                     withContext(Dispatchers.Default) {
@@ -168,12 +168,15 @@ internal fun LunarisBarContentTheme(
                                 val copy =
                                     it.constantState?.newDrawable()?.mutate()
                                         ?: return@runCatching null
-                                Color(WallpaperColors.fromDrawable(copy).primaryColor.toArgb())
+                                val palette = WallpaperColors.fromDrawable(copy)
+                                val primary = Color(palette.primaryColor.toArgb())
+                                primary to (palette.secondaryColor?.let { Color(it.toArgb()) } ?: primary)
                             }
                             .getOrNull()
                     }
                 }
         }
+    val artworkColor = artworkPalette?.first
     val custom =
         if (card != null) {
             Color(
@@ -359,6 +362,8 @@ internal fun LunarisBarContentTheme(
     CompositionLocalProvider(
         LocalLunarisBarState provides state.copy(settings = settings),
         LocalLunarisBarColors provides colors,
+        LocalBarEffectsArtwork provides artworkPalette,
+        LocalBarEffectsActivity provides model,
     ) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
