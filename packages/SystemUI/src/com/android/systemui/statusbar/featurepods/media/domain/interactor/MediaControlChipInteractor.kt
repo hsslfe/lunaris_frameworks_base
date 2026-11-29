@@ -172,8 +172,12 @@ constructor(
             }
 
     val mediaSeekBarStyle: StateFlow<MediaSeekBarStyle> =
-        MediaSeekBarStyle.observe(context)
-            .stateIn(backgroundScope, SharingStarted.WhileSubscribed(), MediaSeekBarStyle.read(context))
+        MediaSeekBarStyle.observe(context, MediaSeekBarStyle.ISLAND_SETTING)
+            .stateIn(
+                backgroundScope,
+                SharingStarted.WhileSubscribed(),
+                MediaSeekBarStyle.read(context, MediaSeekBarStyle.ISLAND_SETTING),
+            )
 
     val useRedesignedMedia: StateFlow<Boolean> =
         observeDynamicIslandFeatureEnabled(context, REDESIGNED_MEDIA)
