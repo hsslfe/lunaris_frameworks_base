@@ -55,7 +55,8 @@ class ArtworkStyleSeekBar(
     private var hasCachedFallback = false
 
     private val supportsMotion: Boolean
-        get() = style == MediaSeekBarStyle.SOFT_GRADIENT ||
+        get() = style == MediaSeekBarStyle.DUAL_TONE_GLASS ||
+            style == MediaSeekBarStyle.SOFT_GRADIENT ||
             style == MediaSeekBarStyle.SEGMENTED_BARS
 
     var isScrubbing = false
@@ -215,6 +216,24 @@ class ArtworkStyleSeekBar(
                 if (head > left) {
                     gradient(left, y - half, head, y + half, bright, secondary)
                     rounded(canvas, left, y - half, head, y + half)
+                    if (motion > 0f) {
+                        // Reflect only inside the played fill; fade at the cycle boundary.
+                        val travel = (phase / (2f * PI.toFloat())).coerceIn(0f, 1f)
+                        val span = head - left
+                        val band = minOf(28f * density, span * 0.45f)
+                        val center = left - band + (span + 2f * band) * travel
+                        if (band > 0f) {
+                            val sheen = (motion * 105f * sin(PI * travel).toFloat())
+                                .toInt().coerceIn(0, 255)
+                            paint.color = Color.WHITE
+                            paint.shader = LinearGradient(center - band, y, center + band, y,
+                                intArrayOf(Color.TRANSPARENT,
+                                    ColorUtils.setAlphaComponent(Color.WHITE, sheen),
+                                    Color.TRANSPARENT),
+                                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+                            rounded(canvas, left, y - half, head, y + half)
+                        }
+                    }
                 }
                 solid(ColorUtils.setAlphaComponent(Color.WHITE, 68))
                 rounded(canvas, left + density, y - half, right - density, y - half + density)
