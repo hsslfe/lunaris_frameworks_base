@@ -329,9 +329,9 @@ private fun MediaOrUtilitySlot(
         when (page) {
             0 -> MaterialUtilityPanel(modifier = Modifier.fillMaxWidth().fillMaxHeight())
             else -> if (iosMusicStyle) {
-                IosMusicPlayer(modifier = Modifier.fillMaxWidth().fillMaxHeight())
+                IosMusicPlayer(Modifier.fillMaxWidth().fillMaxHeight(), mediaState)
             } else {
-                MaterialMusicPlayer(modifier = Modifier.fillMaxWidth().fillMaxHeight())
+                MaterialMusicPlayer(Modifier.fillMaxWidth().fillMaxHeight(), mediaState)
             }
         }
     }
