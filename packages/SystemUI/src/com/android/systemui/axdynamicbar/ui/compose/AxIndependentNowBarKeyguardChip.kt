@@ -292,6 +292,7 @@ internal fun IndependentNowBarKeyguardChip(
                     interactor = viewModel.interactor,
                     onCollapse = { viewModel.keyguardExpansion.collapse() },
                     hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
+                    cosTileBackground = nowBarStyle.expandedCosTileBackground && !isDozing,
                 )
             }
         }

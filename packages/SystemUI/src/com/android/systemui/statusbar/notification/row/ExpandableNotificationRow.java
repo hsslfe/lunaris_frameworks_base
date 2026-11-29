@@ -4801,6 +4801,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         return radius;
     }
 
+    @Override
+    protected boolean supportsIndependentCosTileBackground() {
+        final StatusBarNotification sbn = NotificationBundleUi.isEnabled()
+                ? (mEntryAdapter != null ? mEntryAdapter.getSbn() : null)
+                : (mEntry != null ? mEntry.getSbn() : null);
+        return sbn != null && !sbn.getNotification().isMediaNotification();
+    }
+
     public boolean isMediaRow() {
         NotificationBundleUi.assertInLegacyMode();
         return getEntryLegacy().getSbn().getNotification().isMediaNotification();
