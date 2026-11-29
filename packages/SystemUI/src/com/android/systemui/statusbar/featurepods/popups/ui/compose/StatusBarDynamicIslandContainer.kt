@@ -102,10 +102,20 @@ fun StatusBarDynamicIslandContainer(
     onIslandMotionChanged: (Boolean, Float) -> Unit = { _, _ -> },
     mediaTransitionChip: PopupChipModel.Shown? = null,
     collapseForShade: Boolean = false,
+    externalGlow: Boolean = true,
 ) {
     LunarisBarTheme {
         val originalPopup = remember { LunarisBarOriginalPopupState() }
-        CompositionLocalProvider(LocalLunarisBarOriginalPopupState provides originalPopup) {
+        val hostView = LocalView.current
+        val glowHost = remember(hostView, externalGlow) {
+            if (externalGlow) BarWindowGlowHost(hostView) else null
+        }
+        DisposableEffect(glowHost) { onDispose { glowHost?.dispose() } }
+        CompositionLocalProvider(
+            LocalLunarisBarOriginalPopupState provides originalPopup,
+            LocalBarGlowHost provides glowHost,
+            LocalBarGlowTargetsEnabled provides true,
+        ) {
             LunarisBarContainer(
                 chips,
                 onMediaControlPopupVisibilityChanged,
@@ -610,6 +620,7 @@ private fun LunarisBarContainer(
                         collapseForShade = collapseForShade,
                         shadeReveal = shadeReveal,
                         originalExpansion = expansion,
+                        glowRole = if (chip.chipId == selectedChip.chipId) 1 else if (peek) 2 else 0,
                         originalHidden =
                             peek && !showCompanionChip && popupAnchorChip?.chipId != chip.chipId,
                         onMainSizeChanged = onMainSizeChanged,
@@ -764,6 +775,7 @@ private fun LunarisBarContainer(
 
                     LunarisBarChip(
                         viewModel = launchableChip,
+                        glowRole = if (chipId == selectedChip.chipId) 1 else 0,
                         collapseForShade = collapseForShade,
                         shadeReveal = shadeReveal,
                         popupAttached = popupAnchorChip?.chipId == chip.chipId,
