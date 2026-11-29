@@ -6,6 +6,11 @@ package com.android.systemui.axdynamicbar.ui.compose
 
 import android.app.WallpaperColors
 import android.animation.ValueAnimator
+import android.media.audiofx.Visualizer
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -51,7 +56,7 @@ internal fun Modifier.nowBarGlass(
     val dark = foreground.luminance() > 0.45f
     val neutral = if (dark) Color(0xFF101217) else Color(0xFFF1F3F6)
     val base = lerp(neutral, tint, 0.16f)
-    val highlight = if (dark) Color.White else Color.White
+    val highlight = Color.White
     val surface = Brush.verticalGradient(
         0f to lerp(base, highlight, 0.20f * sheen).copy(alpha = alpha),
         0.30f to base.copy(alpha = alpha),
@@ -98,6 +103,72 @@ private fun rememberNowBarPalette(event: IslandEvent.Media, fallback: Color): Pa
     return extracted ?: default
 }
 
+/** Capture spectrum only for an actively displayed, playing spectrum indicator. */
+@Composable
+private fun rememberNowBarSpectrum(active: Boolean): State<FloatArray?> {
+    val levels = remember { mutableStateOf<FloatArray?>(null) }
+    DisposableEffect(active) {
+        levels.value = null
+        if (!active) {
+            onDispose { }
+        } else {
+            val handler = Handler(Looper.getMainLooper())
+            val live = java.util.concurrent.atomic.AtomicBoolean(true)
+            var visualizer: Visualizer? = null
+            val listener = object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(
+                    visualizer: Visualizer?, waveform: ByteArray?, samplingRate: Int,
+                ) = Unit
+                override fun onFftDataCapture(
+                    visualizer: Visualizer?, fft: ByteArray?, samplingRate: Int,
+                ) {
+                    if (!live.get() || fft == null || fft.size < 8) return
+                    val bins = fft.size / 2
+                    val count = 16
+                    val result = FloatArray(count) { band ->
+                        val start = (1 + band * (bins - 1) / count).coerceAtMost(bins - 1)
+                        val end = (1 + (band + 1) * (bins - 1) / count)
+                            .coerceIn(start + 1, bins)
+                        var energy = 0f
+                        for (i in start until end) {
+                            val real = fft[i * 2].toFloat()
+                            val imag = fft[i * 2 + 1].toFloat()
+                            energy += real * real + imag * imag
+                        }
+                        (sqrt(energy / (end - start)) / 85f).coerceIn(0f, 1f)
+                    }
+                    handler.post {
+                        if (live.get()) {
+                            val previous = levels.value
+                            levels.value = if (previous == null) result else
+                                FloatArray(count) { i -> previous[i] * 0.45f + result[i] * 0.55f }
+                        }
+                    }
+                }
+            }
+            runCatching {
+                val capture = Visualizer(0)
+                visualizer = capture
+                val range = Visualizer.getCaptureSizeRange()
+                capture.captureSize = 256.coerceIn(range[0], range[1])
+                check(capture.setDataCaptureListener(listener,
+                    Visualizer.getMaxCaptureRate() / 2, false, true) == Visualizer.SUCCESS)
+                capture.enabled = true
+            }.onFailure {
+                runCatching { visualizer?.release() }
+                visualizer = null
+            }
+            onDispose {
+                live.set(false)
+                handler.removeCallbacksAndMessages(null)
+                runCatching { visualizer?.enabled = false }
+                runCatching { visualizer?.release() }
+            }
+        }
+    }
+    return levels
+}
+
 @Composable
 internal fun nowBarMediaDecoration(
     event: IslandEvent.Media,
@@ -111,14 +182,16 @@ internal fun nowBarMediaDecoration(
     val palette = if (needPalette) rememberNowBarPalette(event, accent) else accent to
         lerp(accent, Color.White, 0.32f)
     val motion = ValueAnimator.areAnimatorsEnabled()
-    val first = if (settings.edgeCustom && settings.edgeStart != 0) Color(settings.edgeStart) else palette.first
-    val second = if (settings.edgeCustom && settings.edgeEnd != 0) Color(settings.edgeEnd) else palette.second
+    val first = if (settings.edgeCustom) Color(settings.edgeStart.takeIf { it != 0 } ?: 0xFF79C8E8.toInt())
+        else palette.first
+    val second = if (settings.edgeCustom) Color(settings.edgeEnd.takeIf { it != 0 } ?: 0xFFAD91E5.toInt())
+        else palette.second
     val edgeStart by animateColorAsState(first,
         tween(if (settings.edgeTransition && motion) 300 else 0), label = "now_bar_edge_start")
     val edgeEnd by animateColorAsState(second,
         tween(if (settings.edgeTransition && motion) 300 else 0), label = "now_bar_edge_end")
-    val progressStart = if (settings.progressCustom && settings.progressColor != 0)
-        Color(settings.progressColor) else palette.first
+    val progressStart = if (settings.progressCustom)
+        Color(settings.progressColor.takeIf { it != 0 } ?: 0xFF79C8E8.toInt()) else palette.first
     val progressEnd = if (settings.progressCustom)
         lerp(progressStart, Color.White, 0.35f) else palette.second
     val progressFirst by animateColorAsState(progressStart,
@@ -128,6 +201,8 @@ internal fun nowBarMediaDecoration(
     // Reuse the expanded media player's playback position, including seeks and playback speed.
     val fraction = if (settings.mediaProgress != 0 && event.duration > 0)
         rememberMediaProgress(event).progress.coerceIn(0f, 1f) else null
+    val spectrum = rememberNowBarSpectrum(fraction != null && event.isPlaying &&
+        settings.progressAnimate && motion && settings.mediaProgress == 5)
     val phase: State<Float>? = if (fraction != null && event.isPlaying &&
         settings.progressAnimate && motion && settings.mediaProgress in listOf(2, 5)) {
         rememberInfiniteTransition(label = "now_bar_edge_motion").animateFloat(
@@ -233,8 +308,11 @@ internal fun nowBarMediaDecoration(
                             val f = (i + 0.5f) / count
                             val x = left + length * f
                             val y = bottom(x)
-                            val h = (1.5f + 3f * abs(sin(i * 1.37f + t) *
-                                cos(i * 0.29f - t * 0.5f))).dp.toPx()
+                            val bands = spectrum.value
+                            val level = if (bands != null)
+                                bands[(f * bands.size).toInt().coerceIn(0, bands.lastIndex)]
+                            else abs(sin(i * 1.37f + t) * cos(i * 0.29f - t * 0.5f))
+                            val h = (1.5f + 3f * level).dp.toPx()
                             val played = f <= fraction
                             val brush = if (played) active else track
                             if (played && settings.progressGlow) drawLine(brush, Offset(x, y - h),
