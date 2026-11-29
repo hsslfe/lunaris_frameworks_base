@@ -93,7 +93,7 @@ data class ClockChipAppearance(
             fun get(key: String) = Settings.System.getIntForUser(context.contentResolver,
                 prefix(style) + key, defaults.getValue(key), UserHandle.USER_CURRENT)
             return ClockChipAppearance(
-                shape = get("shape").coerceIn(0, 10),
+                shape = get("shape").coerceIn(0, 11),
                 backgroundMode = get("background_mode").coerceIn(0, 3),
                 backgroundColor = get("background_color"),
                 fillStart = get("fill_start"),
@@ -143,20 +143,18 @@ private class AppearanceDrawable(
     private val accent = context.getColor(android.R.color.system_accent1_300)
     private val blue = context.getColor(android.R.color.holo_blue_light)
     private val shapePath = Path()
+    // Both border masks are derived from the exact same outer silhouette.
     private val strokePath = Path()
     private val nativePath = Path()
-    private val rect = RectF()
-    private val inset = RectF()
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokeGeometry = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
     }
+    private val rect = RectF()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
     private val nativeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
         color = if (styleId == 2) accent else blue
-        strokeWidth = (if (styleId == 2) 1f else 2f) * density
     }
     private val geometry = c.shape != 0 || c.radius >= 0
     private val outlineOnly = styleId == 2 || styleId == 8
@@ -181,12 +179,6 @@ private class AppearanceDrawable(
         path(shapePath, rect)
         val width = min(c.outlineWidth * density / 2f,
             min(rect.width(), rect.height()) / 2f).coerceAtLeast(0f)
-        inset.set(rect)
-        inset.inset(width / 2f, width / 2f)
-        path(strokePath, inset)
-        inset.set(rect)
-        inset.inset(nativeStroke.strokeWidth / 2f, nativeStroke.strokeWidth / 2f)
-        path(nativePath, inset)
         fill.shader = null
         fill.color = Color.WHITE
         when (c.backgroundMode) {
@@ -201,15 +193,38 @@ private class AppearanceDrawable(
             stroke.color = Color.WHITE
             stroke.shader = gradient(c.outlineStart, c.outlineEnd, c.outlineAngle.toFloat())
         }
-        stroke.strokeWidth = width
-        stroke.strokeCap = if (c.outlinePattern == 2) Paint.Cap.ROUND else Paint.Cap.BUTT
+        // A centered stroke on a scaled-down copy is not an inset contour:
+        // diagonal, asymmetric and concave edges can visibly diverge. Instead
+        // build the stroke on the real boundary, then keep its inner half.
+        strokePath.reset()
+        nativePath.reset()
+        if (c.outlineEnabled != 0 && width > 0f) {
+            buildInsideStroke(strokePath, width, c.outlinePattern)
+        }
+        if (useNativeStroke) {
+            val nativeWidth = min((if (styleId == 2) 1f else 2f) * density,
+                min(rect.width(), rect.height()) / 2f).coerceAtLeast(0f)
+            buildInsideStroke(nativePath, nativeWidth, 0)
+        }
+        updateAlpha()
+    }
+
+    private fun buildInsideStroke(result: Path, width: Float, pattern: Int) {
+        if (shapePath.isEmpty || width <= 0f) return
+        strokeGeometry.strokeWidth = width * 2f
+        strokeGeometry.strokeCap = if (pattern == 2) Paint.Cap.ROUND else Paint.Cap.BUTT
         val unit = width.coerceAtLeast(density)
-        stroke.pathEffect = when (c.outlinePattern) {
-            1 -> DashPathEffect(floatArrayOf(unit * 3, unit * 2), 0f)
+        strokeGeometry.pathEffect = when (pattern) {
+            1 -> DashPathEffect(floatArrayOf(unit * 3f, unit * 2f), 0f)
             2 -> DashPathEffect(floatArrayOf(unit * 0.15f, unit * 2.5f), 0f)
             else -> null
         }
-        updateAlpha()
+        // Cache the filled intersection on bounds changes, not on every draw.
+        if (strokeGeometry.getFillPath(shapePath, result)) {
+            if (!result.op(shapePath, Path.Op.INTERSECT)) result.reset()
+        } else {
+            result.reset()
+        }
     }
 
     private fun gradient(start: Int, end: Int, angle: Float): Shader? {
@@ -275,15 +290,18 @@ private class AppearanceDrawable(
                 p.quadTo(l+2*n,r.centerY(),l,r.centerY()-n); p.close()
             }
             10 -> round(radius,0f,radius,0f)
+            // Exact corner radii from sb_date_bg8 and sb_date_bg11. Let
+            // Path normalize the radii together for the actual chip bounds.
+            11 -> round(28f*density,8f*density,28f*density,8f*density)
             else -> {
-                val v = if (c.radius >= 0) radius else min(half, when (styleId) {
+                val v = if (c.radius >= 0) c.radius*density else when (styleId) {
                     4 -> 16*density
                     5,6,7,12 -> 24*density
                     8,9,10,11 -> 28*density
                     else -> nativeRadius
-                })
+                }
                 if (styleId == 8 || styleId == 11) {
-                    val small = if (c.radius >= 0) v*0.3f else min(8*density,half)
+                    val small = if (c.radius >= 0) v*(8f/28f) else 8f*density
                     round(v,small,v,small)
                 } else round(v,v,v,v)
             }
@@ -302,7 +320,7 @@ private class AppearanceDrawable(
         } else if (c.backgroundMode != 0 || styleId == 13) {
             canvas.drawPath(shapePath, fill)
         } else if (useNativeStroke) canvas.drawPath(nativePath, nativeStroke)
-        if (c.outlineEnabled != 0 && stroke.strokeWidth > 0f) canvas.drawPath(strokePath, stroke)
+        if (c.outlineEnabled != 0 && !strokePath.isEmpty) canvas.drawPath(strokePath, stroke)
     }
 
     private fun updateAlpha() {
