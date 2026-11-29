@@ -130,8 +130,7 @@ internal fun LunarisBarSurface(
     val foreground = if (mini) colors.miniContent else colors.content
     val effects = rememberBarEffects(settings, mini, colors)
     val customBackground = effects.backgroundStyle != 0
-    val frost = effects.backgroundStyle == 5
-    val blur = frost || (!customBackground && !mini && settings.enabled("capsule_blur", false))
+    val blur = !customBackground && !mini && settings.enabled("capsule_blur", false)
     val elevation = if (settings.shadow(colors.dark)) settings.shadowElevation.dp else 0.dp
     val restBlend = restingProgress?.coerceIn(0f, 1f)?.takeIf { resting && mini }
     val blendedBorder =
@@ -174,16 +173,7 @@ internal fun LunarisBarSurface(
         border = if (effects.outlineStyle == 0) originalBorder else null,
     ) {
         Box(propagateMinConstraints = true) {
-            if (frost) {
-                PopupBlurBackground(
-                    shape = shape,
-                    overlayColor = surfaceColor.copy(alpha =
-                        effectOpacity * (0.80f - effects.frostStrength * 0.62f)).toArgb(),
-                    fallbackColor = surfaceColor.copy(alpha = effectOpacity).toArgb(),
-                    modifier = Modifier.matchParentSize(),
-                    blurAlpha = blurAlpha,
-                )
-            } else if (customBackground) {
+            if (customBackground) {
                 BarEffectBackground(
                     effects, surfaceColor, effectOpacity,
                     Modifier.matchParentSize(),

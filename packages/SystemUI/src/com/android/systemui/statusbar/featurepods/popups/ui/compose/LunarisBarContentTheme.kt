@@ -291,11 +291,13 @@ internal fun LunarisBarContentTheme(
     // Explicit global surface effects take precedence over activity palettes.
     // Custom foregrounds remain available through the existing per-theme color controls.
     fun effectPalette(isMini: Boolean, original: Pair<Color, Color>): Pair<Color, Color> {
-        val style = settings.integer(barEffectKey(isMini, inherited.dark, "background_style"), 0, 0, 6)
+        val style = resolveBarBackgroundStyle(
+            settings.integer(barEffectKey(isMini, inherited.dark, "background_style"), 0, 0, 6),
+        )
         if (style == 0) return original
         val base = if (isMini) inherited.miniSurface else inherited.surface
         val foreground = if (isMini) inherited.miniContent else inherited.content
-        if (style in listOf(2, 3, 6)) {
+        if (style == 3 || style == 6) {
             val customForeground = settings.palette(isMini, inherited.dark) == 6
             return Color(0xFF09090B) to if (customForeground) foreground else Color.White
         }
