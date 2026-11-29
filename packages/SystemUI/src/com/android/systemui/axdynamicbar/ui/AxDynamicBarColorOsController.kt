@@ -185,15 +185,36 @@ constructor(
         ) { onKeyguard, dozing, inDozeTransition, bouncer, dreaming ->
             onKeyguard && !dozing && !inDozeTransition && !bouncer && !dreaming
         }
+        // Use the same wallpaper-only layer, but independent settings and triggers.
+        // A regular Now Bar tap must not depend on the ColorOS gesture being enabled.
+        val nowBarDim = combine(
+            keyguardExpansion.isExpanded,
+            interactor.settings.nowBarAppearance.map {
+                (it.enabled && it.expandedWallpaperDim) to it.expandedWallpaperDimAmount
+            }.distinctUntilChanged(),
+            interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
+            interactor.isPanelExpanded,
+        ) { expanded, (enabled, amount), qsOpen, panelExpanded ->
+            Triple(expanded, enabled && !qsOpen && !panelExpanded, amount)
+        }.distinctUntilChanged()
         combine(
             stackGatingState,
             awakeKeyguard,
             interactor.settings.keyguardColorOsDim,
-            keyguardExpansion.isExpanded,
+            nowBarDim,
             interactor.isKeyguardFadingAway,
-        ) { (active, revealed), awake, (enabled, amount), activityExpanded, fadingAway ->
-            val eligible = active && awake && enabled && !activityExpanded && !fadingAway
-            DimState(eligible, eligible && revealed, if (eligible) amount / 100f else 0f)
+        ) { (active, revealed), awake, (enabled, amount), (expanded, nowBarEnabled, nowBarAmount), fadingAway ->
+            if (!awake || fadingAway) {
+                DimState()
+            } else if (expanded) {
+                // Never layer two dim effects or use the ColorOS amount for activity panels.
+                DimState(nowBarEnabled, nowBarEnabled, if (nowBarEnabled) nowBarAmount / 100f else 0f)
+            } else if (active && enabled) {
+                DimState(true, revealed, amount / 100f)
+            } else {
+                // Remain eligible while the pill is collapsed so the normal exit can fade.
+                DimState(nowBarEnabled, false, if (nowBarEnabled) nowBarAmount / 100f else 0f)
+            }
         }.distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, DimState())
     }
