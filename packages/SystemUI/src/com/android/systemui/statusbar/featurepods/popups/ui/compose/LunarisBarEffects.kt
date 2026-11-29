@@ -16,6 +16,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -63,6 +64,7 @@ internal data class BarEffects(
     val backgroundGradientType: Int,
     val gradientStrength: Float,
     val reflection: Float,
+    val reflectionPosition: Int,
     val frostStrength: Float,
     val outlineStyle: Int,
     val outlineStart: Color,
@@ -95,6 +97,7 @@ internal fun rememberBarEffects(
     colors: LunarisBarColors,
 ): BarEffects {
     val artwork = LocalBarEffectsArtwork.current
+    val activity = LocalBarEffectsActivity.current
     val dark = colors.dark
     fun key(name: String) = barEffectKey(mini, dark, name)
     fun number(name: String, default: Int, max: Int) =
@@ -106,7 +109,23 @@ internal fun rememberBarEffects(
     }
     val primary = artwork?.first ?: colors.accent
     val secondary = artwork?.second ?: lerp(primary, Color(0xFF646478), 0.40f)
-    val automaticOutline = flag("outline_auto")
+    val activityColor = when (activity) {
+        is PopupContentModel.SystemEvent -> when (activity.kind) {
+            SystemEventKind.Charging, SystemEventKind.Call -> Color(0xFF53D889)
+            SystemEventKind.Hotspot, SystemEventKind.Bluetooth, SystemEventKind.Vpn -> Color(0xFF6AAEFF)
+            SystemEventKind.Timer -> Color(0xFFFFB45D)
+            SystemEventKind.Recording -> Color(0xFFFF6C75)
+            else -> primary
+        }
+        is PopupContentModel.ScreenRecord -> Color(0xFFFF6C75)
+        is PopupContentModel.Alarm, is PopupContentModel.Stopwatch -> Color(0xFFFFB45D)
+        else -> primary
+    }
+    val activityOutline = flag("outline_activity_colors")
+    val automaticOutline = flag("outline_auto") || activityOutline
+    val outlinePrimary = if (activityOutline) activityColor else primary
+    val outlineSecondary = if (activityOutline && artwork == null)
+        lerp(activityColor, Color.White, 0.35f) else secondary
     val automaticGlow = flag("glow_auto")
     val inheritedOutline = if (settings.outlineColor != 0) Color(settings.outlineColor) else colors.outline
     return BarEffects(
@@ -118,10 +137,11 @@ internal fun rememberBarEffects(
         backgroundGradientType = number("background_gradient_type", 0, 2),
         gradientStrength = number("gradient_strength", 65, 100) / 100f,
         reflection = number("reflection", 50, 100) / 100f,
+        reflectionPosition = number("reflection_position", 0, 3),
         frostStrength = number("frost_strength", 65, 100) / 100f,
         outlineStyle = number("outline_style", 0, 6),
-        outlineStart = if (automaticOutline) primary else tint("outline_start", inheritedOutline),
-        outlineEnd = if (automaticOutline) secondary else tint("outline_end", Color(0xFF8A83C7)),
+        outlineStart = if (automaticOutline) outlinePrimary else tint("outline_start", inheritedOutline),
+        outlineEnd = if (automaticOutline) outlineSecondary else tint("outline_end", Color(0xFF8A83C7)),
         outlineWidth = number("outline_width", (settings.outlineWidth * 10).toInt(), 30) / 10f,
         outlineOpacity = number("outline_opacity", 100, 100) / 100f,
         outlineAngle = number("outline_angle", 135, 360),
@@ -132,10 +152,11 @@ internal fun rememberBarEffects(
         glowFollowsOutline = flag("glow_follows_outline"),
         innerGlow = flag("inner_glow"),
         outerGlow = flag("outer_glow"),
-        glowColor = if (automaticGlow) primary else tint("glow_color", colors.accent),
+        glowColor = if (flag("glow_activity_colors")) activityColor
+            else if (automaticGlow) primary else tint("glow_color", colors.accent),
         glowStrength = number("glow_strength", 45, 100) / 100f,
         glowRadius = number("glow_radius", 8, 24),
-        progressColor = if (automaticOutline) primary else tint("progress_color", colors.accent),
+        progressColor = if (automaticOutline) outlinePrimary else tint("progress_color", colors.accent),
         trackColor = tint("track_color", Color(0xFF404040)),
         reverseProgress = flag("progress_reverse"),
         animateProgress = flag("progress_animate", true),
@@ -168,8 +189,13 @@ private fun effectGradient(
     val (start, end) = gradientEnds(width, height, angle)
     val center = Offset(width / 2f, height / 2f)
     return when (type) {
-        1 -> Brush.radialGradient(colors, center = center,
-            radius = maxOf(width, height).coerceAtLeast(1f) / 2f)
+        1 -> {
+            val radians = Math.toRadians(angle.toDouble())
+            Brush.radialGradient(colors,
+                center = center + Offset(cos(radians).toFloat() * width * 0.20f,
+                    sin(radians).toFloat() * height * 0.20f),
+                radius = maxOf(width, height).coerceAtLeast(1f) * 0.65f)
+        }
         2 -> {
             val shader = android.graphics.SweepGradient(
                 center.x, center.y, (colors + colors.first()).map { it.toArgb() }.toIntArray(), null,
@@ -193,7 +219,6 @@ private fun outlineBrush(effects: BarEffects, width: Float, height: Float, angle
         6 -> listOf(effects.progressColor, effects.progressColor)
         else -> listOf(effects.outlineStart, effects.outlineStart)
     }
-    // A rotating radial gradient would be visually static, so use a sweep for its animation.
     val type = if (effects.outlineStyle == 3) effects.outlineGradientType else 0
     return effectGradient(colors, width, height, angle, type)
 }
@@ -211,7 +236,9 @@ private fun DrawScope.drawContourGlow(
     }
 }
 
-internal fun Modifier.barOuterGlow(effects: BarEffects, shape: Shape): Modifier =
+internal fun Modifier.barOuterGlow(
+    effects: BarEffects, shape: Shape, rotation: State<Float>?,
+): Modifier =
     if (!effects.outerGlow || effects.glowStrength <= 0f) this
     else drawWithCache {
         val path = Path().apply {
@@ -222,10 +249,17 @@ internal fun Modifier.barOuterGlow(effects: BarEffects, shape: Shape): Modifier 
             }
         }
         val radius = effects.glowRadius.dp.toPx()
-        val brush = if (effects.glowFollowsOutline)
+        val follows = effects.glowFollowsOutline && effects.outlineStyle in 2..6
+        val brush = if (follows)
             outlineBrush(effects, size.width, size.height, effects.outlineAngle)
         else androidx.compose.ui.graphics.SolidColor(effects.glowColor)
-        onDrawBehind { drawContourGlow(path, effects, radius, brush, false) }
+        onDrawBehind {
+            val current = if (follows && rotation != null)
+                outlineBrush(effects, size.width, size.height,
+                    (effects.outlineAngle + rotation.value.toInt()) % 360)
+            else brush
+            drawContourGlow(path, effects, radius, current, false)
+        }
     }
 
 @Composable
@@ -281,12 +315,14 @@ internal fun BarEffectBackground(
             center = center + Offset(dx, dy),
             radius = radius,
         )
-        val sheen = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = reflection * 0.25f),
+        val sheenColors = arrayOf(
+            0f to Color.White.copy(alpha = if (effects.reflectionPosition == 2) 0f else reflection * 0.25f),
             0.20f to Color.Transparent,
             0.82f to Color.Transparent,
-            1f to Color.White.copy(alpha = reflection * 0.10f),
+            1f to Color.White.copy(alpha = if (effects.reflectionPosition == 1) 0f else reflection * 0.10f),
         )
+        val sheen = if (effects.reflectionPosition == 3)
+            Brush.horizontalGradient(*sheenColors) else Brush.verticalGradient(*sheenColors)
         onDrawBehind {
             drawRect(base)
             if (effects.backgroundStyle == 2 || effects.backgroundStyle == 3) {
@@ -334,11 +370,24 @@ private fun rememberBarActivityProgress(model: PopupContentModel): Float? {
 }
 
 @Composable
+internal fun rememberBarOutlineRotation(effects: BarEffects, width: Float): State<Float>? {
+    val rotation = if (effects.outlineAnimated && !effects.reducedMotion && width > 0f &&
+        effects.outlineStyle in 3..5) {
+        val transition = rememberInfiniteTransition(label = "LunarisBarGradientOutline")
+        transition.animateFloat(0f, 360f,
+            infiniteRepeatable(tween(effects.outlineSpeed * 1000, easing = LinearEasing)),
+            label = "LunarisBarGradientRotation")
+    } else null
+    return rotation
+}
+
+@Composable
 internal fun BarEffectOutline(
     effects: BarEffects,
     shape: Shape,
     width: Float,
     modifier: Modifier,
+    rotation: State<Float>?,
 ) {
     val model = LocalBarEffectsActivity.current
     val live = effects.outlineStyle == 6
@@ -357,13 +406,6 @@ internal fun BarEffectOutline(
             label = "LunarisBarCallOutlineAlpha",
         )
     } else null
-    val rotation = if (effects.outlineAnimated && !effects.reducedMotion && width > 0f &&
-        effects.outlineStyle in 3..5) {
-        val transition = rememberInfiniteTransition(label = "LunarisBarGradientOutline")
-        transition.animateFloat(0f, 360f,
-            infiniteRepeatable(tween(effects.outlineSpeed * 1000, easing = LinearEasing)),
-            label = "LunarisBarGradientRotation")
-    } else null
     Box(modifier.drawWithCache {
         val path = Path().apply {
             when (val outline = shape.createOutline(size, layoutDirection, this@drawWithCache)) {
@@ -374,19 +416,20 @@ internal fun BarEffectOutline(
         }
         val px = (width.dp.toPx() * 2f).coerceAtMost(size.minDimension)
         val brush = outlineBrush(effects, size.width, size.height, effects.outlineAngle)
-        val glowBrush = if (effects.glowFollowsOutline) brush
+        val follows = effects.glowFollowsOutline && effects.outlineStyle in 2..6
+        val glowBrush = if (follows) brush
             else androidx.compose.ui.graphics.SolidColor(effects.glowColor)
         val measure = PathMeasure(path.asAndroidPath(), true)
         val segment = android.graphics.Path()
         val glowWidth = effects.glowRadius.dp.toPx().coerceAtMost(size.minDimension / 2f)
         onDrawBehind {
             val currentBrush = if (rotation != null) outlineBrush(
-                if (effects.outlineGradientType == 1) effects.copy(outlineGradientType = 2) else effects,
+                effects,
                 size.width, size.height, (effects.outlineAngle + rotation.value.toInt()) % 360,
             ) else brush
             if (effects.innerGlow) {
                 drawContourGlow(path, effects, glowWidth,
-                    if (effects.glowFollowsOutline) currentBrush else glowBrush, true)
+                    if (follows) currentBrush else glowBrush, true)
             }
             if (px > 0f && effects.outlineStyle in 2..6) {
                 val stroke = Stroke(px)

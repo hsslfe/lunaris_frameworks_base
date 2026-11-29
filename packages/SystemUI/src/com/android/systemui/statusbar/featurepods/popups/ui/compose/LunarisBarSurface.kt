@@ -154,8 +154,9 @@ internal fun LunarisBarSurface(
     val effectOpacity = if (restBlend != null)
         colors.miniSurface.alpha + (settings.collapsedOpacity - colors.miniSurface.alpha) * restBlend
         else surfaceColor.alpha
+    val outlineRotation = rememberBarOutlineRotation(effects, effectWidth)
     Surface(
-        modifier = if (!resting) modifier.barOuterGlow(effects, shape) else modifier,
+        modifier = if (!resting) modifier.barOuterGlow(effects, shape, outlineRotation) else modifier,
         shape = shape,
         color =
             if (customBackground || background != null || blur) Color.Transparent
@@ -202,7 +203,7 @@ internal fun LunarisBarSurface(
             if (effects.outlineStyle != 0 || effects.innerGlow) {
                 BarEffectOutline(
                     effects.copy(innerGlow = effects.innerGlow && (!resting || effectOpacity > 0f)),
-                    shape, effectWidth, Modifier.matchParentSize(),
+                    shape, effectWidth, Modifier.matchParentSize(), outlineRotation,
                 )
             }
         }
