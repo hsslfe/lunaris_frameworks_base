@@ -238,12 +238,6 @@ constructor(
             }
             .launchIn(applicationScope)
 
-        interactor.settings.nowBarAppearance
-            .map { it.enabled && it.expandedCosTileBackground }
-            .distinctUntilChanged()
-            .onEach { notifyListeners() }
-            .launchIn(applicationScope)
-
         dimState
             .onEach { state ->
                 postToMain {
@@ -466,12 +460,6 @@ constructor(
             }
             _mediaBlurFractionStatic.value = clamped
         }
-
-        @JvmStatic
-        fun isNowBarExpandedCosTileBackgroundEnabled(): Boolean =
-            INSTANCE?.interactor?.settings?.nowBarAppearance?.value?.let {
-                it.enabled && it.expandedCosTileBackground
-            } == true
 
         @JvmStatic
         fun getOrNull(): AxDynamicBarColorOsController? = INSTANCE

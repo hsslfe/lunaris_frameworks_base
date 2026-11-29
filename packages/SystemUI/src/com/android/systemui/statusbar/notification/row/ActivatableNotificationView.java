@@ -99,7 +99,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     private boolean mUseCosTileBackground;
     private static final String HEADS_UP_COS_TILE_BG = "lunaris_heads_up_cos_tile_bg";
     private boolean mHeadsUpCosTileBackground;
-    private boolean mNowBarCosTileBackground;
+    private static final String LOCKSCREEN_COS_TILE_BG = "lunaris_lockscreen_cos_tile_bg";
+    private boolean mLockscreenCosTileBackground;
     private boolean mBackgroundTintNeedsUpdate;
 
     int mBgTint = NO_COLOR;
@@ -181,6 +182,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         mCosTileBackgroundEnabled = QsCosTileBackground.isEnabled(mContext);
         mHeadsUpCosTileBackground = Settings.Secure.getIntForUser(mContext.getContentResolver(),
                 HEADS_UP_COS_TILE_BG, 0, UserHandle.USER_CURRENT) != 0;
+        mLockscreenCosTileBackground = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                LOCKSCREEN_COS_TILE_BG, 0, UserHandle.USER_CURRENT) != 0;
         boolean useAltColor = Settings.System.getInt(
                 mContext.getContentResolver(),
                 Settings.System.NOTIFICATION_BG_ALTERNATE_COLOR,
@@ -492,7 +495,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         // The border is a tile style, not a blur capability.
         if (mIsDozing) return false;
         if (supportsIndependentCosTileBackground()) {
-            if (mNowBarCosTileBackground && mOnKeyguard && !mShadeExpanded) return true;
+            if (mOnKeyguard) return mLockscreenCosTileBackground;
             if (mHeadsUpCosTileBackground && !mShadeExpanded && isHeadsUpState()) return true;
         }
         return mCosTileBackgroundEnabled && !mOnKeyguard
@@ -503,16 +506,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         return false;
     }
 
-    /** Route the reveal state into the existing notification background implementation. */
-    public void setNowBarCosTileBackground(boolean enabled) {
-        if (mNowBarCosTileBackground == enabled) return;
-        mNowBarCosTileBackground = enabled;
-        if (mBackgroundNormal != null) updateIfNeeded();
-    }
-
     protected void updateCosTileBackground() {
         if ((mCosTileBackgroundEnabled || mUseCosTileBackground
-                || mHeadsUpCosTileBackground || mNowBarCosTileBackground)
+                || mHeadsUpCosTileBackground || mLockscreenCosTileBackground)
                 && mBackgroundNormal != null) {
             updateIfNeeded();
         }
@@ -1052,6 +1048,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         );
         mContext.getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(HEADS_UP_COS_TILE_BG),
+                false, mColorSettingObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(LOCKSCREEN_COS_TILE_BG),
                 false, mColorSettingObserver, UserHandle.USER_ALL);
         if (MistQsMode.isEnabled()) {
             mContext.getContentResolver().registerContentObserver(
