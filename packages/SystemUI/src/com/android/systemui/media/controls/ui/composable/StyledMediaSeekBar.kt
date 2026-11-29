@@ -190,7 +190,7 @@ fun StyledMediaSeekBar(
                 (bar as? CometTrailSeekBar)?.setPlaybackState(false, animate = false)
                 (bar as? CosSeekBar)?.setPlaybackState(false, animate = false)
                 (bar as? ArtworkStyleSeekBar)?.apply {
-                    isScrubbing = false
+                    this.isScrubbing = false
                     setPlaybackState(false, animate = false)
                 }
                 (bar as? WaveformSeekBar)?.stopWaveAnimation()
