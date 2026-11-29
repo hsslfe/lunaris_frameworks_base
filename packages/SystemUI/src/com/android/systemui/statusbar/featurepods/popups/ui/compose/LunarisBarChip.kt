@@ -408,6 +408,10 @@ private fun LunarisBarChipContent(
             heightScale *
             scale
     val iconSize = (if (companion) 18.dp else 20.dp) * heightScale * scale
+    val indicatorHeight = settings.integer("equalizer_height", MUSIC_INDICATOR_DEFAULT_HEIGHT, 8, 24)
+        .dp.coerceAtMost((dimensions - 6.dp * scale).coerceAtLeast(8.dp))
+    val indicatorWidth = MUSIC_INDICATOR_SLOT_WIDTH.dp * widthScale
+    val indicatorOffset = settings.integer("equalizer_offset_x", 0, -6, 6).dp
     @Composable
     fun ChipSurface(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
         if (original && originalExpansion != null) {
@@ -709,12 +713,18 @@ private fun LunarisBarChipContent(
                                 isPlaying = !settings.isReducedMotion && !measuring,
                                 color = if (ownMedia) rightPalette.second else colors.miniContent,
                                 artworkDrawable = (media.artworkIcon as? IconModel.Loaded)?.drawable,
-                                barCount = settings.integer("equalizer_count", 4, 2, 6),
-                                barStyle = settings.integer("equalizer_style", 0, 0, 5),
+                                barCount = settings.integer("equalizer_count", 4, 2, 8),
+                                barStyle = settings.integer("equalizer_style", 1, 0, 13),
                                 glow = settings.enabled("equalizer_glow", false),
                                 motionEnabled = !settings.isReducedMotion && !measuring,
+                                colorMode = settings.integer("equalizer_color_mode", 0, 0, 3),
+                                customColor = Color(settings.integer("equalizer_color", -1,
+                                    Int.MIN_VALUE, Int.MAX_VALUE)),
+                                horizontalOffset = indicatorOffset,
+                                maxBarHeight = indicatorHeight,
+                                slotWidth = indicatorWidth,
                             )
-                        } else if (original) Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
+                        } else if (original) Spacer(Modifier.size(width = indicatorWidth, height = indicatorHeight))
                     } else if (appIcon != null) {
                         Icon(
                             appIcon,
