@@ -25,6 +25,7 @@ import com.android.app.animation.Interpolators
 import com.android.app.tracing.TraceStateLogger
 import com.android.internal.annotations.VisibleForTesting
 import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
+import com.android.systemui.media.controls.ui.view.ArtworkStyleSeekBar
 import com.android.systemui.media.controls.ui.view.CometTrailSeekBar
 import com.android.systemui.media.controls.ui.view.CosSeekBar
 import com.android.systemui.media.controls.ui.view.GlowingSeekBar
@@ -121,6 +122,10 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
             (holder.seekBar as? GlowingSeekBar)?.setPlaybackState(false, animate = false)
             (holder.seekBar as? CometTrailSeekBar)?.setPlaybackState(false, animate = false)
             (holder.seekBar as? CosSeekBar)?.setPlaybackState(false, animate = false)
+            (holder.seekBar as? ArtworkStyleSeekBar)?.apply {
+                isScrubbing = false
+                setPlaybackState(false, animate = false)
+            }
             
             return
         }
@@ -134,6 +139,10 @@ open class SeekBarObserver(private val holder: MediaViewHolder) :
             data.playing && !data.scrubbing && animationEnabled && data.listening
         progressDrawable?.transitionEnabled = !data.seekAvailable
         
+        (holder.seekBar as? ArtworkStyleSeekBar)?.apply {
+            isScrubbing = data.scrubbing
+            setPlaybackState(data.playing, animate = animationEnabled && data.listening)
+        }
         (holder.seekBar as? GradientWaveSeekBar)?.apply {
             isScrubbing = data.scrubbing
             setPlaybackState(data.playing, animate = animationEnabled && data.listening)

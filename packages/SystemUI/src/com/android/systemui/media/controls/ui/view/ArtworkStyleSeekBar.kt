@@ -4,6 +4,7 @@
  */
 package com.android.systemui.media.controls.ui.view
 
+import android.animation.ValueAnimator
 import android.app.WallpaperColors
 import android.content.Context
 import android.content.res.ColorStateList
@@ -16,12 +17,15 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.widget.SeekBar
 import com.android.internal.graphics.ColorUtils
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ceil
 import kotlin.math.sin
 
@@ -37,6 +41,49 @@ class ArtworkStyleSeekBar(
     private var palette: Pair<Int, Int>? = null
     private var fallback = context.getColor(android.R.color.system_accent1_400)
     @Volatile private var generation = 0
+    private var playing = false
+    private var animationsAllowed = true
+    private var aggregatedVisible = false
+    private var lastFrame = 0L
+    private var phase = 0f
+    private var motion = 0f
+    private var displayedProgress = Float.NaN
+    private var lastMaximum = -1
+    private var lastMinimum = -1
+    private var lastFallback = 0
+    private var cachedFallback = 0
+    private var hasCachedFallback = false
+
+    private val supportsMotion: Boolean
+        get() = style == MediaSeekBarStyle.SOFT_GRADIENT ||
+            style == MediaSeekBarStyle.SEGMENTED_BARS
+
+    var isScrubbing = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (supportsMotion) invalidate()
+        }
+
+    fun setPlaybackState(isPlaying: Boolean, animate: Boolean = true) {
+        if (playing == isPlaying && animationsAllowed == animate) return
+        playing = isPlaying
+        animationsAllowed = animate
+        if (supportsMotion) invalidate()
+    }
+
+    private fun resetMotion() {
+        lastFrame = 0L
+        motion = 0f
+        phase = 0f
+        displayedProgress = Float.NaN
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        aggregatedVisible = isVisible
+        if (!isVisible) resetMotion() else if (supportsMotion) invalidate()
+    }
 
     init {
         thumb = ColorDrawable(Color.WHITE)
@@ -89,6 +136,8 @@ class ArtworkStyleSeekBar(
 
     override fun onDetachedFromWindow() {
         generation++
+        aggregatedVisible = false
+        resetMotion()
         super.onDetachedFromWindow()
     }
 
@@ -115,10 +164,45 @@ class ArtworkStyleSeekBar(
         val available = (height - paddingTop - paddingBottom).toFloat()
         if (length <= 0f || available <= 0f) return
         val y = paddingTop + available / 2f
-        val fraction = if (max > min) ((progress - min).toFloat() / (max - min)).coerceIn(0f, 1f) else 0f
+        val now = SystemClock.uptimeMillis()
+        val animate = supportsMotion && isAttachedToWindow && aggregatedVisible &&
+            animationsAllowed && ValueAnimator.areAnimatorsEnabled()
+        val dragging = isScrubbing || isPressed
+        val active = animate && max > min && (playing || (dragging && isEnabled))
+        val dt = if (lastFrame == 0L) 0f else ((now - lastFrame) / 1000f).coerceIn(0f, 0.05f)
+        lastFrame = now
+        val target = progress.toFloat()
+        // Never lag behind a finger, a track change or a large seek. Only smooth
+        // small playback position updates from the model between frames.
+        if (!animate || !playing || dragging || !displayedProgress.isFinite() ||
+            max != lastMaximum || min != lastMinimum || abs(target - displayedProgress) >= 2000f) {
+            displayedProgress = target
+        } else {
+            displayedProgress += (target - displayedProgress) * (1f - exp(-dt / 0.09f))
+            if (abs(target - displayedProgress) < 1f) displayedProgress = target
+        }
+        lastMaximum = max
+        lastMinimum = min
+        if (animate) {
+            val targetMotion = if (active) 1f else 0f
+            motion += (targetMotion - motion) * (1f - exp(-dt / 0.14f))
+            if (abs(motion - targetMotion) < 0.005f) motion = targetMotion
+            if (active || motion > 0f) {
+                phase = (phase + dt * 2f * PI.toFloat() / 2.4f) % (2f * PI.toFloat())
+            }
+        } else {
+            motion = 0f
+            phase = 0f
+        }
+        val fraction = if (max > min) ((displayedProgress - min) / (max - min)).coerceIn(0f, 1f) else 0f
         val head = left + length * fraction
         val fallbackColor = progressTintList?.defaultColor ?: fallback
-        val primary = palette?.first ?: vibrant(fallbackColor)
+        if (!hasCachedFallback || lastFallback != fallbackColor) {
+            lastFallback = fallbackColor
+            cachedFallback = vibrant(fallbackColor)
+            hasCachedFallback = true
+        }
+        val primary = palette?.first ?: cachedFallback
         val secondary = palette?.second ?: ColorUtils.blendARGB(primary, Color.WHITE, 0.32f)
         val bright = ColorUtils.blendARGB(primary, Color.WHITE, 0.30f)
         val track = ColorUtils.setAlphaComponent(secondary, 65)
@@ -146,7 +230,9 @@ class ArtworkStyleSeekBar(
                     val span = head - left
                     for (i in 0..48) {
                         val f = i / 48f
-                        val rise = sin(PI * f).toFloat() * amplitude
+                        val envelope = sin(PI * f).toFloat()
+                        val ripple = sin(phase - f * 4f * PI.toFloat())
+                        val rise = envelope * amplitude * (1f - 0.18f * motion + 0.18f * motion * ripple)
                         wave.lineTo(left + span * f, y - rise)
                     }
                     wave.lineTo(head, y)
@@ -161,14 +247,23 @@ class ArtworkStyleSeekBar(
                 val step = length / count
                 val gap = minOf(2.5f * density, step * 0.25f)
                 val half = minOf(3.5f * density, available * 0.25f)
+                val activeGradient = LinearGradient(0f, y - half, 0f, y + half,
+                    bright, primary, Shader.TileMode.CLAMP)
                 for (i in 0 until count) {
                     val l = left + i * step
                     val r = l + step - gap
                     solid(track)
                     rounded(canvas, l, y - half, r, y + half)
                     if (head > l) {
-                        gradient(l, y - half, l, y + half, bright, primary)
-                        rounded(canvas, l, y - half, minOf(r, head), y + half)
+                        val pulse = 0.5f + 0.5f * sin(phase - i * 0.72f)
+                        val barHalf = half * (1f - motion * 0.32f * (1f - pulse))
+                        val end = minOf(r, head)
+                        paint.color = Color.WHITE
+                        paint.shader = activeGradient
+                        rounded(canvas, l, y - barHalf, end, y + barHalf)
+                        // A traveling highlight stays inside the played portion.
+                        solid(ColorUtils.setAlphaComponent(Color.WHITE, (motion * pulse * 38f).toInt()))
+                        rounded(canvas, l, y - barHalf, end, y + barHalf)
                     }
                 }
             }
@@ -179,6 +274,13 @@ class ArtworkStyleSeekBar(
             canvas.drawCircle(head, y, minOf(if (isPressed) 5.5f * density else 4.5f * density, available / 2f), paint)
         }
         paint.shader = null
+        // No perpetual animator or callbacks when paused, hidden or detached.
+        if (animate && (active || motion > 0f ||
+                (playing && abs(displayedProgress - target) >= 1f))) {
+            postInvalidateOnAnimation()
+        } else {
+            lastFrame = 0L
+        }
     }
 
     companion object {
