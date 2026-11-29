@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -115,6 +116,8 @@ internal fun LunarisBarSurface(
     background: (@Composable BoxScope.() -> Unit)? = null,
     blurAlpha: Float = 1f,
     restingProgress: Float? = null,
+    drawOuterGlow: Boolean = true,
+    outlineRotationOverride: State<Float>? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
@@ -153,9 +156,10 @@ internal fun LunarisBarSurface(
     val effectOpacity = if (restBlend != null)
         colors.miniSurface.alpha + (settings.collapsedOpacity - colors.miniSurface.alpha) * restBlend
         else surfaceColor.alpha
-    val outlineRotation = rememberBarOutlineRotation(effects, effectWidth)
+    val outlineRotation = outlineRotationOverride ?: rememberBarOutlineRotation(effects, effectWidth)
     Surface(
-        modifier = modifier.barOuterGlow(effects, shape, outlineRotation),
+        modifier = if (drawOuterGlow) modifier.barOuterGlow(effects, shape, outlineRotation)
+            else modifier,
         shape = shape,
         color =
             if (customBackground || background != null || blur) Color.Transparent
