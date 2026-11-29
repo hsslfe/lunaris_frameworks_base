@@ -562,6 +562,10 @@ internal class RedesignedMediaView(context: Context) : ViewGroup(context) {
                 }
             }
             canvas.restoreToCount(save)
+            // Skip buttons retain their press/squish feedback above. The
+            // track transition owns the expanding glow, so drawing another
+            // radial ring here would overlap it when the player updates.
+            if (index == 1 || index == 3) return
             val t = (now - downAt) / 750f
             if (t !in 0f..<1f || !ValueAnimator.areAnimatorsEnabled()) return
             val e = 1 - (1 - t).pow(3)
