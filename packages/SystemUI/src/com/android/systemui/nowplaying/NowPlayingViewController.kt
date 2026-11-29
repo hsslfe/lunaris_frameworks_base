@@ -238,7 +238,7 @@ constructor(
             expandedOverlay.hide()
         }
 
-        setLyricsFetcherEnabled(settings.useLyricsMode)
+        setLyricsFetcherEnabled(settings.isEnabled && settings.useLyricsMode)
 
         if (settings.isEnabled) {
             startControllerResync()

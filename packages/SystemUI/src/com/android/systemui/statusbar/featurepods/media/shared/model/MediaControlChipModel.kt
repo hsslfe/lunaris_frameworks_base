@@ -20,6 +20,7 @@ import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.media.controls.shared.model.MediaButton
+import com.android.systemui.statusbar.phone.StatusBarLyricFetcher
 
 /** Model used to display and control media from the status bar island. */
 data class MediaControlChipModel(
@@ -46,4 +47,5 @@ data class MediaControlChipModel(
     val sourceUserId: Int? = null,
     val openOutput: (() -> Unit)? = null,
     val openAppFromIsland: ((ActivityTransitionAnimator.Controller?) -> Unit)? = null,
+    val lyricLines: List<StatusBarLyricFetcher.TimedLine> = emptyList(),
 )
