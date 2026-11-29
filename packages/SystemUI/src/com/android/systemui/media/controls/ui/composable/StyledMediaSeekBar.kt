@@ -34,6 +34,7 @@ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
 import com.android.systemui.media.controls.ui.view.CometTrailSeekBar
 import com.android.systemui.media.controls.ui.view.CosSeekBar
+import com.android.systemui.media.controls.ui.view.ArtworkStyleSeekBar
 import com.android.systemui.media.controls.ui.view.GlowingSeekBar
 import com.android.systemui.media.controls.ui.view.GradientWaveSeekBar
 import com.android.systemui.media.controls.ui.view.WaveformSeekBar
@@ -67,6 +68,9 @@ fun StyledMediaSeekBar(
                         MediaSeekBarStyle.GLOWING -> GlowingSeekBar(context)
                         MediaSeekBarStyle.COMET_TRAIL -> CometTrailSeekBar(context)
                         MediaSeekBarStyle.COS -> CosSeekBar(context)
+                        MediaSeekBarStyle.DUAL_TONE_GLASS,
+                        MediaSeekBarStyle.SOFT_GRADIENT,
+                        MediaSeekBarStyle.SEGMENTED_BARS -> ArtworkStyleSeekBar(context, style)
                         MediaSeekBarStyle.WAVEFORM ->
                             WaveformSeekBar(context).apply {
                                 followsMediaColors = false
@@ -127,6 +131,7 @@ fun StyledMediaSeekBar(
                         is GlowingSeekBar -> bar.setBarColor(color)
                         is CometTrailSeekBar -> bar.setBarColor(color)
                         is CosSeekBar -> bar.setBarColor(color)
+                        is ArtworkStyleSeekBar -> bar.setBarColor(color)
                         is GradientWaveSeekBar -> bar.setTrackColor(color)
                         is WaveformSeekBar -> { bar.setWaveformColor(color); bar.setThumbColor(color) }
                         else -> {
@@ -142,6 +147,7 @@ fun StyledMediaSeekBar(
                 }
                 bar.isEnabled = interactive && durationMs > 0L
                 when (bar) {
+                    is ArtworkStyleSeekBar -> bar.setArtwork(artwork)
                     is GradientWaveSeekBar -> {
                         bar.setArtwork(artwork)
                         bar.isScrubbing = isScrubbing || isTrackingTouch

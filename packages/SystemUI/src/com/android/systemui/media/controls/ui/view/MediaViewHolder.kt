@@ -88,6 +88,7 @@ class MediaViewHolder constructor(itemView: View) {
             (seekBar as? GlowingSeekBar)?.setArtwork(value)
             (seekBar as? CometTrailSeekBar)?.setArtwork(value)
             (seekBar as? CosSeekBar)?.setArtwork(value)
+            (seekBar as? ArtworkStyleSeekBar)?.setArtwork(value)
         }
     // These views are only shown while the user is actively scrubbing
     val scrubbingElapsedTimeView: TextView =
@@ -124,6 +125,7 @@ class MediaViewHolder constructor(itemView: View) {
             is GlowingSeekBar -> MediaSeekBarStyle.GLOWING
             is CometTrailSeekBar -> MediaSeekBarStyle.COMET_TRAIL
             is CosSeekBar -> MediaSeekBarStyle.COS
+            is ArtworkStyleSeekBar -> (seekBar as ArtworkStyleSeekBar).style
             else -> MediaSeekBarStyle.DEFAULT
         }
         if (currentStyle == style) return false
@@ -136,6 +138,9 @@ class MediaViewHolder constructor(itemView: View) {
             MediaSeekBarStyle.GLOWING -> GlowingSeekBar(player.context)
             MediaSeekBarStyle.COMET_TRAIL -> CometTrailSeekBar(player.context)
             MediaSeekBarStyle.COS -> CosSeekBar(player.context)
+            MediaSeekBarStyle.DUAL_TONE_GLASS,
+            MediaSeekBarStyle.SOFT_GRADIENT,
+            MediaSeekBarStyle.SEGMENTED_BARS -> ArtworkStyleSeekBar(player.context, style)
             MediaSeekBarStyle.DEFAULT -> SeekBar(player.context, null, 0, R.style.MediaPlayer_ProgressBar)
         }.apply {
             id = oldBar.id
@@ -163,6 +168,7 @@ class MediaViewHolder constructor(itemView: View) {
             if (this is GlowingSeekBar) setArtwork(seekBarArtwork)
             if (this is CometTrailSeekBar) setArtwork(seekBarArtwork)
             if (this is CosSeekBar) setArtwork(seekBarArtwork)
+            if (this is ArtworkStyleSeekBar) setArtwork(seekBarArtwork)
             if (this is WaveformSeekBar) {
                 progressTintList?.defaultColor?.let { setWaveformColor(it) }
                 thumbTintList?.defaultColor?.let { setThumbColor(it) }

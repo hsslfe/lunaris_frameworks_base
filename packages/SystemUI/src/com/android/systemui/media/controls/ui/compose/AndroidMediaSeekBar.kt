@@ -39,6 +39,7 @@ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
 import com.android.systemui.media.controls.ui.view.CometTrailSeekBar
 import com.android.systemui.media.controls.ui.view.CosSeekBar
+import com.android.systemui.media.controls.ui.view.ArtworkStyleSeekBar
 import com.android.systemui.media.controls.ui.view.GlowingSeekBar
 import com.android.systemui.media.controls.ui.view.GradientWaveSeekBar
 import com.android.systemui.media.controls.ui.view.WaveformSeekBar
@@ -81,6 +82,9 @@ internal fun AndroidMediaSeekBar(
                         MediaSeekBarStyle.GLOWING -> GlowingSeekBar(context)
                         MediaSeekBarStyle.COMET_TRAIL -> CometTrailSeekBar(context)
                         MediaSeekBarStyle.COS -> CosSeekBar(context)
+                        MediaSeekBarStyle.DUAL_TONE_GLASS,
+                        MediaSeekBarStyle.SOFT_GRADIENT,
+                        MediaSeekBarStyle.SEGMENTED_BARS -> ArtworkStyleSeekBar(context, style)
                         MediaSeekBarStyle.WAVEFORM ->
                             WaveformSeekBar(context).apply {
                                 followsMediaColors = false
@@ -186,6 +190,10 @@ internal fun AndroidMediaSeekBar(
                 seekBar.progressBackgroundTintList = backgroundTint
                 val scrubbing = isScrubbing || isTrackingTouch
                 val animate = isPlaying && !scrubbing && animationsAllowed
+                (seekBar as? ArtworkStyleSeekBar)?.apply {
+                    setBarColor(tint.defaultColor)
+                    setArtwork(artwork)
+                }
                 (seekBar as? GradientWaveSeekBar)?.apply {
                     setArtwork(artwork)
                     this.isScrubbing = scrubbing
