@@ -47,34 +47,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** A decorative layer inside the existing shape; never changes layout or touch bounds. */
-internal fun Modifier.nowBarGlass(
-    tint: Color, foreground: Color, opacity: Int, transparency: Int, reflection: Int,
-): Modifier = drawWithCache {
-    val alpha = opacity / 100f * (1f - transparency / 100f)
-    val sheen = reflection / 100f
-    val dark = foreground.luminance() > 0.45f
-    val neutral = if (dark) Color(0xFF101217) else Color(0xFFF1F3F6)
-    val base = lerp(neutral, tint, 0.16f)
-    val highlight = Color.White
-    val surface = Brush.verticalGradient(
-        0f to lerp(base, highlight, 0.20f * sheen).copy(alpha = alpha),
-        0.30f to base.copy(alpha = alpha),
-        0.70f to base.copy(alpha = alpha),
-        1f to lerp(base, highlight, 0.10f * sheen).copy(alpha = alpha),
-    )
-    val reflectionBrush = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = alpha * sheen * 0.34f),
-        0.18f to Color.Transparent,
-        0.78f to Color.Transparent,
-        1f to Color.White.copy(alpha = alpha * sheen * 0.12f),
-    )
-    onDrawBehind {
-        drawRect(surface)
-        if (sheen > 0f) drawRect(reflectionBrush)
-    }
-}
-
 private fun vivid(color: Color): Color {
     // Keep very dark artwork colors visible without replacing their hue.
     return if (color.luminance() < 0.12f) lerp(color, Color.White, 0.32f) else color
