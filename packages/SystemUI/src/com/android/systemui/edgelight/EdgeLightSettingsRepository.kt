@@ -61,6 +61,7 @@ data class EdgeLightSettings(
     val unlockPulseCount: Int = pulseCount,
     val callPulseCount: Int = pulseCount,
     val notificationPulseCount: Int = pulseCount,
+    val callPulseWhileRinging: Boolean = false,
 ) {
     val showOnLockscreen: Boolean
         get() = isEnabled &&
@@ -135,6 +136,7 @@ class EdgeLightSettingsRepository @Inject constructor(
             triggerNotification = int("edge_light_trigger_notification", if (legacyUnlockOnly) 0 else 1) == 1,
             unlockPulseCount = int("edge_light_unlock_pulse_count", legacyCount).coerceIn(1, 5),
             callPulseCount = int("edge_light_call_pulse_count", legacyCount).coerceIn(1, 5),
+            callPulseWhileRinging = int("edge_light_call_pulse_while_ringing", 0) == 1,
             notificationPulseCount = int("edge_light_notification_pulse_count", legacyCount).coerceIn(1, 5),
             animationSpeed = int(Settings.System.EDGE_LIGHT_ANIMATION_SPEED, 100).coerceIn(25, 200),
             designLength = int(Settings.System.EDGE_LIGHT_DESIGN_LENGTH, 35).coerceIn(5, 100),
@@ -160,6 +162,7 @@ class EdgeLightSettingsRepository @Inject constructor(
             Settings.System.EDGE_LIGHT_TRIGGER_UNLOCK_ONLY,
             "edge_light_trigger_unlock", "edge_light_trigger_call", "edge_light_trigger_notification",
             "edge_light_unlock_pulse_count", "edge_light_call_pulse_count", "edge_light_notification_pulse_count",
+            "edge_light_call_pulse_while_ringing",
             Settings.System.EDGE_LIGHT_ANIMATION_SPEED,
             Settings.System.EDGE_LIGHT_DESIGN_LENGTH,
             Settings.System.EDGE_LIGHT_DESIGN_SIZE,
