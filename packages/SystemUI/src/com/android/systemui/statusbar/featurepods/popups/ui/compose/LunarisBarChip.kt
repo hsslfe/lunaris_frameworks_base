@@ -740,6 +740,16 @@ private fun LunarisBarChipContent(
                                 barStyle = settings.integer("equalizer_style", 0, 0, 5),
                                 glow = settings.enabled("equalizer_glow", false),
                                 motionEnabled = !settings.isReducedMotion && !measuring,
+                                drawingHeight = settings.integer("equalizer_bar_height", 13, 6, 20).dp,
+                                // The existing row is taller than the original 13 dp canvas.
+                                // Leave clearance for the indicator halo without changing measurement.
+                                drawingHeightLimit = (dimensions - 6.dp * scale - 4.dp)
+                                    .coerceAtLeast(13.dp),
+                                horizontalInset = 2.dp,
+                                horizontalOffset = settings.integer("equalizer_bar_offset_x", 0, -2, 2).dp,
+                                customColor = if (settings.integer("equalizer_bar_color_mode", 0, 0, 1) == 1)
+                                    Color(settings.integer("equalizer_bar_color", -1, Int.MIN_VALUE, Int.MAX_VALUE))
+                                else null,
                             )
                         } else if (original) Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
                     } else if (appIcon != null) {
