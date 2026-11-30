@@ -55,6 +55,12 @@ data class EdgeLightSettings(
     val designSize: Int = 30,
     val designDensity: Int = 50,
     val animationDirection: Int = 0,
+    val triggerUnlock: Boolean = true,
+    val triggerCall: Boolean = false,
+    val triggerNotification: Boolean = !triggerUnlockOnly,
+    val unlockPulseCount: Int = pulseCount,
+    val callPulseCount: Int = pulseCount,
+    val notificationPulseCount: Int = pulseCount,
 ) {
     val showOnLockscreen: Boolean
         get() = isEnabled &&
@@ -107,11 +113,14 @@ class EdgeLightSettingsRepository @Inject constructor(
         val displayMode = int(Settings.System.EDGE_LIGHT_DISPLAY_MODE, EDGE_LIGHT_MODE_LOCKSCREEN)
             .takeIf { it in EDGE_LIGHT_MODE_LOCKSCREEN..EDGE_LIGHT_MODE_BOTH }
             ?: EDGE_LIGHT_MODE_LOCKSCREEN
+        val legacyCount = int(Settings.System.EDGE_LIGHT_PULSE_COUNT, 3).coerceIn(1, 5)
+        val legacyUnlockOnly = displayMode != EDGE_LIGHT_MODE_LOCKSCREEN &&
+            int(Settings.System.EDGE_LIGHT_TRIGGER_UNLOCK_ONLY, 0) == 1
         return EdgeLightSettings(
             isEnabled = int(Settings.System.EDGE_LIGHT_ENABLED, 0) == 1,
             colorMode = string(Settings.System.EDGE_LIGHT_COLOR_MODE, "accent"),
             customColor = int(Settings.System.EDGE_LIGHT_CUSTOM_COLOR, Color.WHITE),
-            pulseCount = int(Settings.System.EDGE_LIGHT_PULSE_COUNT, 3).coerceIn(1, 5),
+            pulseCount = legacyCount,
             strokeWidth = int(Settings.System.EDGE_LIGHT_STROKE_WIDTH, 8).coerceIn(2, 32),
             edgeStyle = EdgeLightRenderer.normalizeStyle(
                 string(Settings.System.EDGE_LIGHT_STYLE, "default")),
@@ -120,8 +129,13 @@ class EdgeLightSettingsRepository @Inject constructor(
             spread = (int(Settings.System.EDGE_LIGHT_SPREAD, 0) / 100f).coerceIn(0f, 0.6f),
             intensity = (int(Settings.System.EDGE_LIGHT_INTENSITY, 0) / 100f).coerceIn(0f, 1f),
             displayMode = displayMode,
-            triggerUnlockOnly = displayMode != EDGE_LIGHT_MODE_LOCKSCREEN &&
-                int(Settings.System.EDGE_LIGHT_TRIGGER_UNLOCK_ONLY, 0) == 1,
+            triggerUnlockOnly = legacyUnlockOnly,
+            triggerUnlock = int("edge_light_trigger_unlock", 1) == 1,
+            triggerCall = int("edge_light_trigger_call", 0) == 1,
+            triggerNotification = int("edge_light_trigger_notification", if (legacyUnlockOnly) 0 else 1) == 1,
+            unlockPulseCount = int("edge_light_unlock_pulse_count", legacyCount).coerceIn(1, 5),
+            callPulseCount = int("edge_light_call_pulse_count", legacyCount).coerceIn(1, 5),
+            notificationPulseCount = int("edge_light_notification_pulse_count", legacyCount).coerceIn(1, 5),
             animationSpeed = int(Settings.System.EDGE_LIGHT_ANIMATION_SPEED, 100).coerceIn(25, 200),
             designLength = int(Settings.System.EDGE_LIGHT_DESIGN_LENGTH, 35).coerceIn(5, 100),
             designSize = int(Settings.System.EDGE_LIGHT_DESIGN_SIZE, 30).coerceIn(5, 100),
@@ -144,6 +158,8 @@ class EdgeLightSettingsRepository @Inject constructor(
             Settings.System.EDGE_LIGHT_SPREAD,
             Settings.System.EDGE_LIGHT_INTENSITY,
             Settings.System.EDGE_LIGHT_TRIGGER_UNLOCK_ONLY,
+            "edge_light_trigger_unlock", "edge_light_trigger_call", "edge_light_trigger_notification",
+            "edge_light_unlock_pulse_count", "edge_light_call_pulse_count", "edge_light_notification_pulse_count",
             Settings.System.EDGE_LIGHT_ANIMATION_SPEED,
             Settings.System.EDGE_LIGHT_DESIGN_LENGTH,
             Settings.System.EDGE_LIGHT_DESIGN_SIZE,
