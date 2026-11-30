@@ -231,7 +231,8 @@ public class KeyguardService extends Service {
                 if ((info.getFlags() & TRANSIT_FLAG_KEYGUARD_GOING_AWAY) == 0
                         && ((info.getFlags() & TRANSIT_FLAG_KEYGUARD_OCCLUDING) != 0
                             || info.getType() == TRANSIT_KEYGUARD_OCCLUDE)
-                        && keyguardViewMediator.finishLockStylesOcclusion(info, t, finishCallback)) {
+                        && (keyguardViewMediator.finishInCallOcclusion(info, t, finishCallback)
+                            || keyguardViewMediator.finishLockStylesOcclusion(info, t, finishCallback))) {
                     return;
                 }
 
