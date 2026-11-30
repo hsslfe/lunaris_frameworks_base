@@ -432,13 +432,6 @@ private fun LunarisBarChipContent(
             heightScale *
             scale
     val iconSize = (if (companion) 18.dp else 20.dp) * heightScale * scale
-    // Keep the legacy compact width and fit inside the existing icon/body height.
-    // Appearance settings only change drawing geometry, not the measured chip.
-    val indicatorWidth = MUSIC_INDICATOR_SLOT_WIDTH
-    val indicatorSlotHeight = iconSize.coerceAtMost((dimensions - 6.dp * scale).coerceAtLeast(0.dp))
-    val indicatorHeight = settings.integer("equalizer_height", MUSIC_INDICATOR_DEFAULT_HEIGHT, 8, 24).dp
-    val indicatorScale = settings.integer("equalizer_scale", 100, 50, 150) / 100f
-    val indicatorOffset = settings.integer("equalizer_offset_x", 0, -6, 6).dp
     @Composable
     fun ChipSurface(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
         CompositionLocalProvider(LocalBarChipGlow provides chipGlow) {
@@ -743,23 +736,12 @@ private fun LunarisBarChipContent(
                                 isPlaying = !settings.isReducedMotion && !measuring,
                                 color = if (ownMedia) rightPalette.second else colors.miniContent,
                                 artworkDrawable = (media.artworkIcon as? IconModel.Loaded)?.drawable,
-                                barCount = settings.integer("equalizer_count", 4, 2, 8),
-                                barStyle = settings.integer("equalizer_style", 1, 0, 13),
+                                barCount = settings.integer("equalizer_count", 4, 2, 6),
+                                barStyle = settings.integer("equalizer_style", 0, 0, 5),
                                 glow = settings.enabled("equalizer_glow", false),
                                 motionEnabled = !settings.isReducedMotion && !measuring,
-                                colorMode = settings.integer("equalizer_color_mode", 0, 0, 3),
-                                customColor = Color(settings.integer("equalizer_color", -1,
-                                    Int.MIN_VALUE, Int.MAX_VALUE)),
-                                horizontalOffset = indicatorOffset,
-                                maxBarHeight = indicatorHeight,
-                                slotWidth = indicatorWidth,
-                                slotHeight = indicatorSlotHeight,
-                                drawingWidth = indicatorWidth * 0.70f,
-                                drawingScale = indicatorScale,
                             )
-                        } else if (original) {
-                            Spacer(Modifier.size(width = indicatorWidth, height = indicatorSlotHeight))
-                        }
+                        } else if (original) Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
                     } else if (appIcon != null) {
                         Icon(
                             appIcon,
