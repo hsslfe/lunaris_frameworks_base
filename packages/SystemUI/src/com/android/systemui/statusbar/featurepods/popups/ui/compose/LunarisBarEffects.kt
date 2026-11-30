@@ -247,7 +247,7 @@ internal fun outlineBrush(effects: BarEffects, width: Float, height: Float, angl
 }
 
 /** Draw a soft contour rather than a platform elevation shadow (which is often black). */
-private fun DrawScope.drawContourGlow(
+internal fun DrawScope.drawContourGlow(
     path: Path, effects: BarEffects, radius: Float, brush: Brush, inner: Boolean,
 ) {
     val strength = if (inner) effects.innerGlowStrength else effects.glowStrength
