@@ -8,7 +8,11 @@ package com.android.settingslib.collapsingtoolbar;
 import android.animation.StateListAnimator;
 import android.content.ContentResolver;
 import android.content.res.Resources;
+import android.content.res.Configuration;
+import android.content.res.TypedArray;
 import android.database.ContentObserver;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,7 +31,6 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
     private static final int DEFAULT_HEIGHT_PERCENT = 100;
     private static final int MIN_HEIGHT_PERCENT = 60;
     private static final int MAX_HEIGHT_PERCENT = 125;
-    private static final long SCRIM_ANIMATION_DURATION_MS = 150;
 
     private final CollapsingToolbarLayout mToolbar;
     private final AppBarLayout mAppBar;
@@ -47,6 +50,7 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
     private final int mOriginalScrimTrigger;
     private final long mOriginalScrimDuration;
     private final Drawable mOriginalContentScrim;
+    private final Drawable mOriginalAppBarBackground;
     private final float mOriginalElevation;
     private final StateListAnimator mOriginalStateListAnimator;
     private final boolean mOriginalLiftOnScroll;
@@ -88,6 +92,7 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
         mOriginalScrimTrigger = toolbar.getScrimVisibleHeightTrigger();
         mOriginalScrimDuration = toolbar.getScrimAnimationDuration();
         mOriginalContentScrim = toolbar.getContentScrim();
+        mOriginalAppBarBackground = appBar.getBackground();
         mOriginalElevation = appBar.getElevation();
         mOriginalStateListAnimator = appBar.getStateListAnimator();
         mOriginalLiftOnScroll = appBar.isLiftOnScroll();
@@ -161,6 +166,23 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
         }
     }
 
+    private int resolveHeaderColor() {
+        // Preserve the existing header/scrim color where available. An opaque
+        // backing must remain behind the pinned title throughout a fling.
+        if (mOriginalContentScrim instanceof ColorDrawable) {
+            return ((ColorDrawable) mOriginalContentScrim).getColor() | 0xff000000;
+        }
+        final boolean night = (mToolbar.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        final TypedArray colors = mToolbar.getContext().obtainStyledAttributes(
+                new int[] {android.R.attr.colorBackground});
+        try {
+            return colors.getColor(0, night ? Color.BLACK : Color.WHITE) | 0xff000000;
+        } finally {
+            colors.recycle();
+        }
+    }
+
     private void updateStyle() {
         final boolean enabled = Settings.System.getInt(mResolver, SETTING, 0) == 1;
         mHeightPercent = Math.max(MIN_HEIGHT_PERCENT, Math.min(MAX_HEIGHT_PERCENT,
@@ -185,7 +207,14 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
             mToolbar.setMaxLines(3);
             mToolbar.setTitleCollapseMode(CollapsingToolbarLayout.TITLE_COLLAPSE_MODE_FADE);
             mToolbar.setScrimVisibleHeightTrigger(params.height);
-            mToolbar.setScrimAnimationDuration(SCRIM_ANIMATION_DURATION_MS);
+            // The list can fling under the pinned toolbar in a single frame.
+            // Never wait for an alpha animator to cover that region. Keep the
+            // title's offset-driven fade independent of the opaque backing.
+            final int headerColor = resolveHeaderColor();
+            mAppBar.setBackground(new ColorDrawable(headerColor));
+            mToolbar.setContentScrim(new ColorDrawable(headerColor));
+            mToolbar.setScrimAnimationDuration(0L);
+            mAppBar.setLiftOnScroll(false);
             mAppBar.setStateListAnimator(null);
             mAppBar.setElevation(0f);
             mAppBar.addOnOffsetChangedListener(this);
@@ -203,6 +232,7 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
             mToolbar.setScrimVisibleHeightTrigger(mOriginalScrimTrigger);
             mToolbar.setScrimAnimationDuration(mOriginalScrimDuration);
             mToolbar.setContentScrim(mOriginalContentScrim);
+            mAppBar.setBackground(mOriginalAppBarBackground);
             mAppBar.setLiftOnScroll(mOriginalLiftOnScroll);
             mAppBar.setElevation(mOriginalElevation);
             mAppBar.setStateListAnimator(mOriginalStateListAnimator);
@@ -219,6 +249,10 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
         final int scrollRange = appBar.getTotalScrollRange();
         final float fraction = scrollRange > 0
                 ? Math.min(1f, Math.abs((float) verticalOffset) / scrollRange) : 0f;
-        appBar.setElevation(mMaxElevation * fraction);
+        // The opaque header must be above its scrolling sibling as soon as
+        // collapse begins, even when the configured shadow elevation is zero.
+        final float elevation = fraction > 0f
+                ? Math.max(1f, mMaxElevation * fraction) : 0f;
+        if (appBar.getElevation() != elevation) appBar.setElevation(elevation);
     }
 }
