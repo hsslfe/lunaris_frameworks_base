@@ -114,6 +114,7 @@ internal fun rememberBarEffects(
 ): BarEffects {
     val artwork = LocalBarEffectsArtwork.current
     val activity = LocalBarEffectsActivity.current
+    val expandedMusic = !mini && activity is PopupContentModel.Media
     val dark = colors.dark
     fun key(name: String) = barEffectKey(mini, dark, name)
     fun number(name: String, default: Int, max: Int) =
@@ -172,8 +173,8 @@ internal fun rememberBarEffects(
         outlineSpeed = number("outline_speed", 5, 10).coerceAtLeast(1),
         glowFollowsOutline = glowFlag("outer", "follows_outline"),
         innerGlowFollowsOutline = glowFlag("inner", "follows_outline"),
-        innerGlow = flag("inner_glow"),
-        outerGlow = flag("outer_glow"),
+        innerGlow = flag("inner_glow") && !(expandedMusic && flag("inner_glow_disable_music")),
+        outerGlow = flag("outer_glow") && !(expandedMusic && flag("outer_glow_disable_music")),
         outerGlowTarget = if (mini) number("outer_glow_target", 3, 3) else 3,
         glowColor = layerGlowColor("outer"),
         glowStrength = glowNumber("outer", "strength", 45, 100) / 100f,
