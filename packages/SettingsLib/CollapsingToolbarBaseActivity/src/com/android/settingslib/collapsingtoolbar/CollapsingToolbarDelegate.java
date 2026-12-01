@@ -23,6 +23,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.text.LineBreakConfig;
 import android.os.Build;
@@ -217,11 +219,50 @@ public class CollapsingToolbarDelegate {
             }
         }
         autoSetCollapsingToolbarLayoutScrolling(appBarLayout);
+        if (collapsingToolbarLayout != null && appBarLayout != null) {
+            protectCollapsingHeader(collapsingToolbarLayout, appBarLayout);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
                 && collapsingToolbarLayout != null && appBarLayout != null
                 && SettingsThemeHelper.isExpressiveTheme(collapsingToolbarLayout.getContext())) {
             OneUiCollapsingToolbarController.attach(collapsingToolbarLayout, appBarLayout);
         }
+    }
+
+    /**
+     * Keep scrolling content behind the header even during a fast fling or spring
+     * overscroll. The normal and One UI title animations share the same opaque
+     * backing; neither should depend on the timing of the content scrim.
+     */
+    private static void protectCollapsingHeader(CollapsingToolbarLayout toolbar,
+            AppBarLayout appBar) {
+        final Drawable scrim = toolbar.getContentScrim();
+        final Drawable background = appBar.getBackground();
+        // Retain an existing opaque background (including themed drawable
+        // shapes). Only replace a transparent or translucent backing.
+        if (background == null
+                || background.getOpacity() != android.graphics.PixelFormat.OPAQUE) {
+            final Context context = toolbar.getContext();
+            final boolean night = (context.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            final TypedArray colors = context.obtainStyledAttributes(
+                    new int[] {android.R.attr.colorBackground});
+            final int color;
+            try {
+                final int fallback = colors.getColor(0, night ? Color.BLACK : Color.WHITE);
+                color = scrim instanceof ColorDrawable
+                        && Color.alpha(((ColorDrawable) scrim).getColor()) == 255
+                        ? ((ColorDrawable) scrim).getColor() : fallback | 0xff000000;
+            } finally {
+                colors.recycle();
+            }
+            appBar.setBackground(new ColorDrawable(color));
+        }
+        // The normal lift/elevation animator may return to zero. Keep the
+        // header above its scrolling sibling independently of that animator.
+        appBar.setTranslationZ(Math.max(appBar.getTranslationZ(),
+                appBar.getResources().getDisplayMetrics().density));
+        toolbar.setScrimAnimationDuration(0L);
     }
 
     /** Initialize toolbar's primary button. */
