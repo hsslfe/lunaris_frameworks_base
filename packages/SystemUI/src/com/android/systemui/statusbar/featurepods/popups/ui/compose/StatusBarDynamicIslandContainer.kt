@@ -20,10 +20,8 @@ import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -81,6 +79,8 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKin
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -393,34 +393,6 @@ private fun LunarisBarContainer(
         onMediaControlPopupVisibilityChanged(mediaPopupShown)
     }
 
-    val switchScaleAnim = remember { Animatable(1f) }
-    var switchInitialized by remember { mutableStateOf(false) }
-    LaunchedEffect(
-        selectedChipId,
-        settings.isReducedMotion,
-        mediaArrival,
-        state.useOriginalMotion,
-        pagedPopup,
-    ) {
-        if (!switchInitialized) {
-            switchInitialized = true
-            return@LaunchedEffect
-        }
-        if (pagedPopup || settings.isReducedMotion || state.useOriginalMotion) {
-            switchScaleAnim.snapTo(1f)
-            return@LaunchedEffect
-        }
-        if (selectedChipId == PopupChipId.MediaControl && mediaArrival) {
-            switchScaleAnim.snapTo(1f)
-            return@LaunchedEffect
-        }
-        switchScaleAnim.animateTo(0.92f, tween(40, easing = FastOutSlowInEasing))
-        switchScaleAnim.animateTo(
-            1f,
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 650f),
-        )
-    }
-
     fun selectRelative(direction: Int) {
         if (direction == 0 || chips.size <= 1) return
         val step = if (direction > 0) 1 else -1
@@ -461,7 +433,7 @@ private fun LunarisBarContainer(
         when (alignment) {
             LunarisBarAlignment.LEFT -> true
             LunarisBarAlignment.RIGHT -> false
-            LunarisBarAlignment.CENTER -> lastDirection >= 0
+            LunarisBarAlignment.CENTER -> layoutDirection == LayoutDirection.Ltr
         }
     val companionAtEnd = companionOnRight == (layoutDirection == LayoutDirection.Ltr)
     val balanceCompanion = alignment == LunarisBarAlignment.CENTER
@@ -641,8 +613,8 @@ private fun LunarisBarContainer(
             Row(
                 modifier =
                     Modifier.graphicsLayer {
-                        scaleX = switchScaleAnim.value * (1f + 0.12f * squish.value)
-                        scaleY = switchScaleAnim.value * (1f - 0.10f * squish.value)
+                        scaleX = 1f + 0.12f * squish.value
+                        scaleY = 1f - 0.10f * squish.value
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -719,22 +691,14 @@ private fun LunarisBarContainer(
                                         )
                                 )
                         } else {
-                            val slideDirection =
-                                if (
-                                    chips.indexOfFirst { it.chipId == targetState } >
-                                        chips.indexOfFirst { it.chipId == initialState }
-                                ) {
-                                    1
-                                } else {
-                                    -1
-                                }
+                            val slideDirection = lastDirection
                             (slideInHorizontally(
                                 animationSpec =
                                     tween(
                                         if (settings.isReducedMotion) 0
                                         else (220 / settings.animationSpeed).toInt()
                                     ),
-                                initialOffsetX = { fullWidth -> slideDirection * fullWidth / 2 },
+                                initialOffsetX = { fullWidth -> slideDirection * fullWidth / 5 },
                             ) +
                                 fadeIn(
                                     animationSpec =
@@ -749,7 +713,7 @@ private fun LunarisBarContainer(
                                             if (settings.isReducedMotion) 0
                                             else (200 / settings.animationSpeed).toInt()
                                         ),
-                                    targetOffsetX = { fullWidth -> -slideDirection * fullWidth / 3 },
+                                    targetOffsetX = { fullWidth -> -slideDirection * fullWidth / 5 },
                                 ) +
                                     fadeOut(
                                         animationSpec =
@@ -768,10 +732,23 @@ private fun LunarisBarContainer(
                     var dragAccumulator by remember(chipId, chips.size) { mutableFloatStateOf(0f) }
                     var verticalDragAccumulator by
                         remember(chipId, chips.size) { mutableFloatStateOf(0f) }
-                    val dragOffset = remember(chipId, chips.size) { Animatable(0f) }
+                    val settle = remember(chipId, chips.size) { Animatable(0f) }
+                    var dragX by remember(chipId, chips.size) { mutableFloatStateOf(0f) }
+                    var following by remember(chipId, chips.size) { mutableStateOf(false) }
+                    var settleJob by remember { mutableStateOf<Job?>(null) }
                     val thresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
-                    val maxFollowPx = with(LocalDensity.current) { 40.dp.toPx() }
+                    val maxFollowPx = with(LocalDensity.current) { 10.dp.toPx() }
                     val dragScope = rememberCoroutineScope()
+
+                    fun settleDrag() {
+                        dragAccumulator = 0f
+                        verticalDragAccumulator = 0f
+                        settleJob = dragScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            settle.snapTo(dragX)
+                            following = false
+                            settle.animateTo(0f, lunarisBarOriginalSpring(settings, 540f, 1f))
+                        }
+                    }
 
                     LunarisBarChip(
                         viewModel = launchableChip,
@@ -791,105 +768,79 @@ private fun LunarisBarContainer(
                         onPage = ::selectRelative,
                         onCard = ::selectCard,
                         modifier =
-                            Modifier.graphicsLayer { translationX = dragOffset.value }
+                            Modifier.graphicsLayer {
+                                    translationX = when {
+                                        settings.isReducedMotion -> 0f
+                                        following -> dragX
+                                        else -> settle.value
+                                    }
+                                }
                                 .pointerInput(chips.size, chip.chipId, settings, collapseForShade) {
                                     if (collapseForShade) return@pointerInput
                                     detectDragGestures(
-                                        onDragEnd = {
-                                            val switched =
-                                                when {
-                                                    abs(verticalDragAccumulator) >= thresholdPx &&
-                                                        abs(verticalDragAccumulator) >
-                                                            abs(dragAccumulator) -> {
-                                                        lunarisBarAction(
-                                                            settings.text(
-                                                                if (verticalDragAccumulator < 0)
-                                                                    "gesture_swipe_up"
-                                                                else "gesture_swipe_down",
-                                                                if (verticalDragAccumulator < 0)
-                                                                    "expand"
-                                                                else "notifications",
-                                                            ),
-                                                            context,
-                                                            currentChip,
-                                                            currentChip.showPopup,
-                                                            ::selectRelative,
-                                                            ::selectCard,
-                                                        )
-                                                        true
-                                                    }
-                                                    dragAccumulator <= -thresholdPx -> {
-                                                        lunarisBarAction(
-                                                            settings.text(
-                                                                "gesture_swipe_left",
-                                                                "next_card",
-                                                            ),
-                                                            context,
-                                                            currentChip,
-                                                            currentChip.showPopup,
-                                                            ::selectRelative,
-                                                            ::selectCard,
-                                                        )
-                                                        true
-                                                    }
-                                                    dragAccumulator >= thresholdPx -> {
-                                                        lunarisBarAction(
-                                                            settings.text(
-                                                                "gesture_swipe_right",
-                                                                "previous_card",
-                                                            ),
-                                                            context,
-                                                            currentChip,
-                                                            currentChip.showPopup,
-                                                            ::selectRelative,
-                                                            ::selectCard,
-                                                        )
-                                                        true
-                                                    }
-                                                    else -> false
-                                                }
+                                        onDragStart = {
+                                            settleJob?.cancel()
+                                            dragX = settle.value
                                             dragAccumulator = 0f
                                             verticalDragAccumulator = 0f
-                                            dragScope.launch {
-                                                if (switched) {
-                                                    dragOffset.snapTo(0f)
-                                                } else {
-                                                    dragOffset.animateTo(
-                                                        targetValue = 0f,
-                                                        animationSpec =
-                                                            spring(
-                                                                dampingRatio =
-                                                                    Spring.DampingRatioMediumBouncy,
-                                                                stiffness = Spring.StiffnessMedium,
-                                                            ),
+                                            following = true
+                                        },
+                                        onDragEnd = {
+                                            when {
+                                                abs(verticalDragAccumulator) >= thresholdPx &&
+                                                    abs(verticalDragAccumulator) >
+                                                        abs(dragAccumulator) -> {
+                                                    lunarisBarAction(
+                                                        settings.text(
+                                                            if (verticalDragAccumulator < 0)
+                                                                "gesture_swipe_up"
+                                                            else "gesture_swipe_down",
+                                                            if (verticalDragAccumulator < 0)
+                                                                "expand"
+                                                            else "notifications",
+                                                        ),
+                                                        context,
+                                                        currentChip,
+                                                        currentChip.showPopup,
+                                                        ::selectRelative,
+                                                        ::selectCard,
+                                                    )
+                                                }
+                                                dragAccumulator <= -thresholdPx -> {
+                                                    lunarisBarAction(
+                                                        settings.text(
+                                                            "gesture_swipe_left",
+                                                            "next_card",
+                                                        ),
+                                                        context,
+                                                        currentChip,
+                                                        currentChip.showPopup,
+                                                        ::selectRelative,
+                                                        ::selectCard,
+                                                    )
+                                                }
+                                                dragAccumulator >= thresholdPx -> {
+                                                    lunarisBarAction(
+                                                        settings.text(
+                                                            "gesture_swipe_right",
+                                                            "previous_card",
+                                                        ),
+                                                        context,
+                                                        currentChip,
+                                                        currentChip.showPopup,
+                                                        ::selectRelative,
+                                                        ::selectCard,
                                                     )
                                                 }
                                             }
+                                            settleDrag()
                                         },
-                                        onDragCancel = {
-                                            dragAccumulator = 0f
-                                            verticalDragAccumulator = 0f
-                                            dragScope.launch {
-                                                dragOffset.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec =
-                                                        spring(
-                                                            dampingRatio =
-                                                                Spring.DampingRatioMediumBouncy,
-                                                            stiffness = Spring.StiffnessMedium,
-                                                        ),
-                                                )
-                                            }
-                                        },
+                                        onDragCancel = { settleDrag() },
                                         onDrag = { change, dragAmount ->
                                             dragAccumulator += dragAmount.x
                                             verticalDragAccumulator += dragAmount.y
-                                            val target =
-                                                (dragAccumulator * 0.5f).coerceIn(
-                                                    -maxFollowPx,
-                                                    maxFollowPx,
-                                                )
-                                            dragScope.launch { dragOffset.snapTo(target) }
+                                            val pull = dragAccumulator * 0.35f
+                                            dragX = settle.value + pull / (1f + abs(pull) / maxFollowPx)
                                             if (
                                                 abs(dragAccumulator) > 8f ||
                                                     abs(verticalDragAccumulator) > 8f

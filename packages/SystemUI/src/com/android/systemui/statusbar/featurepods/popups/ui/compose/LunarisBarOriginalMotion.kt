@@ -185,7 +185,7 @@ internal fun LunarisBarOriginalChipSurface(
                 else
                     mainWidth.animateTo(
                         mainSize.width.toFloat(),
-                        lunarisBarOriginalSpring(settings, threshold = 0.5f),
+                        lunarisBarOriginalSpring(settings, 480f, 1f, threshold = 0.5f),
                     )
             }
             launch {
@@ -193,7 +193,7 @@ internal fun LunarisBarOriginalChipSurface(
                 else
                     mainHeight.animateTo(
                         mainSize.height.toFloat(),
-                        lunarisBarOriginalSpring(settings, threshold = 0.5f),
+                        lunarisBarOriginalSpring(settings, 480f, 1f, threshold = 0.5f),
                     )
             }
         }
@@ -322,7 +322,7 @@ internal fun LunarisBarOriginalChips(
     LaunchedEffect(targetWidth, settings) {
         if (targetWidth <= 0f) return@LaunchedEffect
         if (width.value == 0f) width.snapTo(targetWidth)
-        else width.animateTo(targetWidth, lunarisBarOriginalSpring(settings, threshold = 0.5f))
+        else width.animateTo(targetWidth, lunarisBarOriginalSpring(settings, 480f, 1f, threshold = 0.5f))
     }
     val reserve by
         animateFloatAsState(
@@ -344,7 +344,7 @@ internal fun LunarisBarOriginalChips(
         modifier =
             Modifier.pointerInput(collapseForShade, settings.animationSpeed, settings.bounce) {
                 if (collapseForShade) return@pointerInput
-                val maxFollow = 40.dp.toPx()
+                val maxFollow = 10.dp.toPx()
                 detectDragGestures(
                     onDragStart = {
                         followJob?.cancel()
@@ -358,7 +358,7 @@ internal fun LunarisBarOriginalChips(
                     onDrag = { change, amount ->
                         tracker.addPosition(change.uptimeMillis, change.position)
                         gestureX += amount.x
-                        val offset = gestureX * 0.5f
+                        val offset = gestureX * 0.35f
                         dragX = dragOriginX + offset / (1f + abs(offset) / maxFollow)
                         dragY += amount.y
                         change.consume()
@@ -375,8 +375,8 @@ internal fun LunarisBarOriginalChips(
                                 currentGesture(x, y)
                                 follow.animateTo(
                                     0f,
-                                    lunarisBarOriginalSpring(settings, 520f, threshold = 0.5f),
-                                    (releaseVelocity * 0.5f).coerceIn(-700f, 700f),
+                                    lunarisBarOriginalSpring(settings, 540f, 1f, threshold = 0.5f),
+                                    (releaseVelocity * 0.12f).coerceIn(-maxFollow * 5f, maxFollow * 5f),
                                 )
                                 releaseVelocity = 0f
                             }
@@ -389,7 +389,7 @@ internal fun LunarisBarOriginalChips(
                                 dragging = false
                                 follow.animateTo(
                                     0f,
-                                    lunarisBarOriginalSpring(settings, 520f, threshold = 0.5f),
+                                    lunarisBarOriginalSpring(settings, 540f, 1f, threshold = 0.5f),
                                 )
                             }
                     },
@@ -411,7 +411,7 @@ internal fun LunarisBarOriginalChips(
                             launch {
                                 motion.expansion.animateTo(
                                     if (main) 1f else 0f,
-                                    lunarisBarOriginalSpring(settings, 440f, 0.78f),
+                                    lunarisBarOriginalSpring(settings, 480f, 0.98f),
                                     when {
                                         main && motion.expansion.value < 1f -> impulse
                                         !main && motion.expansion.value > 0f -> -impulse
@@ -420,10 +420,10 @@ internal fun LunarisBarOriginalChips(
                                 )
                             }
                             launch {
-                                val target = if (main) 0f else if (peek) side else -side
+                                val target = if (main) 0f else if (peek) side else motion.slot.value
                                 motion.slot.animateTo(
                                     target,
-                                    lunarisBarOriginalSpring(settings, 380f, 0.82f),
+                                    lunarisBarOriginalSpring(settings, 480f, 0.98f),
                                     sign(target - motion.slot.value) * impulse,
                                 )
                             }
