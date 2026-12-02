@@ -320,10 +320,10 @@ internal fun LunarisBarOriginalChips(
     ) {
         if (companionChip != null) {
             if (!companionOnRight) {
-                LunarisBarStableSlot(companionChip, chips) { chip ->
+                LunarisBarStableSlot(companionChip, chips, companionSlot = true) { chip ->
                     content(chip, compactExpansion, true) {}
                 }
-                Spacer(Modifier.width(gap))
+                LunarisBarLiquidGap(gap, diameter)
             } else if (balanceCompanion) {
                 Spacer(Modifier.width(reserved))
             }
@@ -333,8 +333,8 @@ internal fun LunarisBarOriginalChips(
         }
         if (companionChip != null) {
             if (companionOnRight) {
-                Spacer(Modifier.width(gap))
-                LunarisBarStableSlot(companionChip, chips) { chip ->
+                LunarisBarLiquidGap(gap, diameter)
+                LunarisBarStableSlot(companionChip, chips, companionSlot = true) { chip ->
                     content(chip, compactExpansion, true) {}
                 }
             } else if (balanceCompanion) {

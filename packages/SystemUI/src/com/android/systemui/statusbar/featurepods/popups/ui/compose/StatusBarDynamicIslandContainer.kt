@@ -204,7 +204,7 @@ private fun LunarisBarContainer(
                             openApp = {
                                 val bounds =
                                     if (chip.isPopupShown) popupOriginBounds
-                                    else if (chip.chipId == selectedChipId || chips.size == 1)
+                                    else if (chip.chipId == measuredMainChipId || chips.size == 1)
                                         mainChipBounds
                                     else companionChipBounds
                                 val controller =
@@ -528,6 +528,13 @@ private fun LunarisBarContainer(
 
         if (selectedChip == null || (pagedPopup && (popupVisible || !state.useOriginalMotion))) return@Box
 
+        val liquidMotion = rememberLunarisBarLiquidMotion(
+            main = selectedChip.chipId,
+            companion = companionChip?.chipId,
+            activeIds = currentChipIds,
+            mainOnLeft = companionOnRight,
+            enabled = !collapseForShade && showCompanionChip && !popupVisible && !mediaArrival,
+        )
         LunarisBarPositionedContent(
             cutoutSpec,
             alignment,
@@ -536,213 +543,85 @@ private fun LunarisBarContainer(
             reveal = shadeReveal.value,
             collapseBounds = displayCutout.cutoutBounds,
         ) {
-            if (state.useOriginalMotion) {
-                val threshold = with(LocalDensity.current) { 36.dp.toPx() }
-                LunarisBarOriginalChips(
-                    chips = chips,
-                    selectedChip = selectedChip,
-                    companionChip = companionChip,
-                    companionOnRight = companionOnRight,
-                    balanceCompanion = balanceCompanion,
-                    diameter = companionDiameter,
-                    collapseForShade = collapseForShade,
-                    onGesture = { x, y ->
-                        val gesture =
-                            when {
-                                abs(y) >= threshold && abs(y) > abs(x) ->
-                                    if (y < 0f) "gesture_swipe_up" to "expand"
-                                    else "gesture_swipe_down" to "notifications"
-                                x <= -threshold -> "gesture_swipe_left" to "next_card"
-                                x >= threshold -> "gesture_swipe_right" to "previous_card"
-                                else -> null
-                            }
-                        if (gesture != null) {
-                            val launchableChip = withIslandLaunch(selectedChip)
-                            lunarisBarAction(
-                                settings.text(gesture.first, gesture.second),
-                                context,
-                                launchableChip,
-                                launchableChip.showPopup,
-                                ::selectRelative,
-                                ::selectCard,
-                            )
-                        }
-                    },
-                ) { chip, expansion, peek, onMainSizeChanged ->
-                    LunarisBarChip(
-                        viewModel = withIslandLaunch(chip),
-                        pageCount = effectivePageCount,
-                        cutoutSpec = cutoutSpec,
-                        onTap = { if (chip.isPopupShown) chip.hidePopup() else chip.showPopup() },
-                        onPage = ::selectRelative,
-                        onCard = ::selectCard,
-                        popupAttached = popupAnchorChip?.chipId == chip.chipId,
+            CompositionLocalProvider(LocalLunarisBarLiquidMotion provides liquidMotion) {
+                if (state.useOriginalMotion) {
+                    val threshold = with(LocalDensity.current) { 36.dp.toPx() }
+                    LunarisBarOriginalChips(
+                        chips = chips,
+                        selectedChip = selectedChip,
+                        companionChip = companionChip,
+                        companionOnRight = companionAtEnd,
+                        balanceCompanion = balanceCompanion,
+                        diameter = companionDiameter,
                         collapseForShade = collapseForShade,
-                        shadeReveal = shadeReveal,
-                        originalExpansion = expansion,
-                        glowRole = if (peek) 2 else 1,
-                        originalHidden =
-                            peek && !showCompanionChip && popupAnchorChip?.chipId != chip.chipId,
-                        onMainSizeChanged = onMainSizeChanged,
-                        onChipBoundsChanged = { bounds ->
-                            if (chip.chipId == selectedChip.chipId) {
-                                measuredMainChipId = chip.chipId
-                                mainChipBounds = bounds
-                            } else if (chip.chipId == companionChip?.chipId) {
-                                measuredCompanionChipId = chip.chipId
-                                companionChipBounds = bounds
-                            }
-                            publishIslandBounds()
-                        },
-                    )
-                }
-                return@LunarisBarPositionedContent
-            }
-            Row(
-                modifier =
-                    Modifier.graphicsLayer {
-                        scaleX = 1f + 0.12f * squish.value
-                        scaleY = 1f - 0.10f * squish.value
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (showCompanion && companionChip != null) {
-                    if (companionAtEnd) {
-                        if (balanceCompanion) Spacer(modifier = Modifier.width(companionBalance))
-                    } else if (!showCompanionChip) {
-                        Spacer(modifier = Modifier.size(companionDiameter))
-                        Spacer(modifier = Modifier.width(DynamicIslandCompanionGap))
-                    } else {
-                        LunarisBarStableSlot(companionChip, chips) { visibleCompanion ->
-                            LunarisBarChip(
-                                viewModel = withIslandLaunch(visibleCompanion),
-                                collapseForShade = collapseForShade,
-                                shadeReveal = shadeReveal,
-                                popupAttached = popupAnchorChip?.chipId == visibleCompanion.chipId,
-                                pageCount = 1,
-                                cutoutSpec = cutoutSpec,
-                                companion = true,
-                                onPage = ::selectRelative,
-                                onCard = ::selectCard,
-                                onTap = { visibleCompanion.showPopup() },
-                                onChipBoundsChanged = {
-                                    measuredCompanionChipId = visibleCompanion.chipId
-                                    companionChipBounds = it
-                                    publishIslandBounds()
-                                },
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(DynamicIslandCompanionGap))
-                    }
-                }
-
-                LunarisBarStableSlot(
-                    target = selectedChip,
-                    chips = chips,
-                    modifier = Modifier.weight(1f, fill = false),
-                    animateWidth = true,
-                ) { chip ->
-                    val chipId = chip.chipId
-                    val launchableChip = withIslandLaunch(chip)
-                    val currentChip by rememberUpdatedState(launchableChip)
-                    val thresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
-
-                    LunarisBarChip(
-                        viewModel = launchableChip,
-                        glowRole = 1,
-                        collapseForShade = collapseForShade,
-                        shadeReveal = shadeReveal,
-                        popupAttached = popupAnchorChip?.chipId == chip.chipId,
-                        pageCount = effectivePageCount,
-                        cutoutSpec = cutoutSpec,
-                        onChipBoundsChanged = { bounds ->
-                            if (chipId == selectedChip.chipId) {
-                                measuredMainChipId = chipId
-                                mainChipBounds = bounds
-                                publishIslandBounds()
-                            }
-                        },
-                        onPage = ::selectRelative,
-                        onCard = ::selectCard,
-                        modifier =
-                            Modifier.pointerInput(chips.size, chip.chipId, settings, collapseForShade) {
-                                if (collapseForShade) return@pointerInput
-                                var dragAccumulator = 0f
-                                var verticalDragAccumulator = 0f
-                                detectDragGestures(
-                                    onDragStart = {
-                                        dragAccumulator = 0f
-                                        verticalDragAccumulator = 0f
-                                    },
-                                    onDragEnd = {
-                                        when {
-                                            abs(verticalDragAccumulator) >= thresholdPx &&
-                                                abs(verticalDragAccumulator) >
-                                                    abs(dragAccumulator) -> {
-                                                lunarisBarAction(
-                                                    settings.text(
-                                                        if (verticalDragAccumulator < 0)
-                                                            "gesture_swipe_up"
-                                                        else "gesture_swipe_down",
-                                                        if (verticalDragAccumulator < 0)
-                                                            "expand"
-                                                        else "notifications",
-                                                    ),
-                                                    context,
-                                                    currentChip,
-                                                    currentChip.showPopup,
-                                                    ::selectRelative,
-                                                    ::selectCard,
-                                                )
-                                            }
-                                            dragAccumulator <= -thresholdPx -> {
-                                                lunarisBarAction(
-                                                    settings.text(
-                                                        "gesture_swipe_left",
-                                                        "next_card",
-                                                    ),
-                                                    context,
-                                                    currentChip,
-                                                    currentChip.showPopup,
-                                                    ::selectRelative,
-                                                    ::selectCard,
-                                                )
-                                            }
-                                            dragAccumulator >= thresholdPx -> {
-                                                lunarisBarAction(
-                                                    settings.text(
-                                                        "gesture_swipe_right",
-                                                        "previous_card",
-                                                    ),
-                                                    context,
-                                                    currentChip,
-                                                    currentChip.showPopup,
-                                                    ::selectRelative,
-                                                    ::selectCard,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        dragAccumulator = 0f
-                                        verticalDragAccumulator = 0f
-                                    },
-                                    onDrag = { change, amount ->
-                                        dragAccumulator += amount.x
-                                        verticalDragAccumulator += amount.y
-                                        change.consume()
-                                    },
+                        onGesture = { x, y ->
+                            val gesture =
+                                when {
+                                    abs(y) >= threshold && abs(y) > abs(x) ->
+                                        if (y < 0f) "gesture_swipe_up" to "expand"
+                                        else "gesture_swipe_down" to "notifications"
+                                    x <= -threshold -> "gesture_swipe_left" to "next_card"
+                                    x >= threshold -> "gesture_swipe_right" to "previous_card"
+                                    else -> null
+                                }
+                            if (gesture != null) {
+                                val launchableChip = withIslandLaunch(selectedChip)
+                                lunarisBarAction(
+                                    settings.text(gesture.first, gesture.second),
+                                    context,
+                                    launchableChip,
+                                    launchableChip.showPopup,
+                                    ::selectRelative,
+                                    ::selectCard,
                                 )
+                            }
+                        },
+                    ) { chip, expansion, peek, onMainSizeChanged ->
+                        LunarisBarChip(
+                            viewModel = withIslandLaunch(chip),
+                            pageCount = effectivePageCount,
+                            cutoutSpec = cutoutSpec,
+                            onTap = { if (chip.isPopupShown) chip.hidePopup() else chip.showPopup() },
+                            onPage = ::selectRelative,
+                            onCard = ::selectCard,
+                            popupAttached = popupAnchorChip?.chipId == chip.chipId,
+                            collapseForShade = collapseForShade,
+                            shadeReveal = shadeReveal,
+                            originalExpansion = expansion,
+                            glowRole = if (peek) 2 else 1,
+                            originalHidden =
+                                peek && !showCompanionChip && popupAnchorChip?.chipId != chip.chipId,
+                            onMainSizeChanged = onMainSizeChanged,
+                            onChipBoundsChanged = { bounds ->
+                                if (!peek) {
+                                    measuredMainChipId = chip.chipId
+                                    mainChipBounds = bounds
+                                } else {
+                                    measuredCompanionChipId = chip.chipId
+                                    companionChipBounds = bounds
+                                }
+                                publishIslandBounds()
                             },
-                        onTap = { if (chip.isPopupShown) chip.hidePopup() else chip.showPopup() },
-                    )
+                        )
+                    }
+                    return@CompositionLocalProvider
                 }
-
-                if (showCompanion && companionChip != null) {
-                    if (companionAtEnd) {
-                        Spacer(modifier = Modifier.width(DynamicIslandCompanionGap))
-                        if (showCompanionChip) {
-                            LunarisBarStableSlot(companionChip, chips) { visibleCompanion ->
+                Row(
+                    modifier =
+                        Modifier.graphicsLayer {
+                            scaleX = 1f + 0.12f * squish.value
+                            scaleY = 1f - 0.10f * squish.value
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showCompanion && companionChip != null) {
+                        if (companionAtEnd) {
+                            if (balanceCompanion) Spacer(modifier = Modifier.width(companionBalance))
+                        } else if (!showCompanionChip) {
+                            Spacer(modifier = Modifier.size(companionDiameter))
+                            Spacer(modifier = Modifier.width(DynamicIslandCompanionGap))
+                        } else {
+                            LunarisBarStableSlot(companionChip, chips, companionSlot = true) { visibleCompanion ->
                                 LunarisBarChip(
                                     viewModel = withIslandLaunch(visibleCompanion),
                                     collapseForShade = collapseForShade,
@@ -761,11 +640,143 @@ private fun LunarisBarContainer(
                                     },
                                 )
                             }
-                        } else {
-                            Spacer(modifier = Modifier.size(companionDiameter))
+                            LunarisBarLiquidGap(DynamicIslandCompanionGap, companionDiameter)
                         }
-                    } else if (balanceCompanion) {
-                        Spacer(modifier = Modifier.width(companionBalance))
+                    }
+
+                    LunarisBarStableSlot(
+                        target = selectedChip,
+                        chips = chips,
+                        modifier = Modifier.weight(1f, fill = false),
+                        animateWidth = true,
+                    ) { chip ->
+                        val chipId = chip.chipId
+                        val launchableChip = withIslandLaunch(chip)
+                        val currentChip by rememberUpdatedState(launchableChip)
+                        val thresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
+
+                        LunarisBarChip(
+                            viewModel = launchableChip,
+                            glowRole = 1,
+                            collapseForShade = collapseForShade,
+                            shadeReveal = shadeReveal,
+                            popupAttached = popupAnchorChip?.chipId == chip.chipId,
+                            pageCount = effectivePageCount,
+                            cutoutSpec = cutoutSpec,
+                            onChipBoundsChanged = { bounds ->
+                                measuredMainChipId = chipId
+                                mainChipBounds = bounds
+                                publishIslandBounds()
+                            },
+                            onPage = ::selectRelative,
+                            onCard = ::selectCard,
+                            modifier =
+                                Modifier.pointerInput(chips.size, chip.chipId, settings, collapseForShade) {
+                                    if (collapseForShade) return@pointerInput
+                                    var dragAccumulator = 0f
+                                    var verticalDragAccumulator = 0f
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            dragAccumulator = 0f
+                                            verticalDragAccumulator = 0f
+                                        },
+                                        onDragEnd = {
+                                            when {
+                                                abs(verticalDragAccumulator) >= thresholdPx &&
+                                                    abs(verticalDragAccumulator) >
+                                                        abs(dragAccumulator) -> {
+                                                    lunarisBarAction(
+                                                        settings.text(
+                                                            if (verticalDragAccumulator < 0)
+                                                                "gesture_swipe_up"
+                                                            else "gesture_swipe_down",
+                                                            if (verticalDragAccumulator < 0)
+                                                                "expand"
+                                                            else "notifications",
+                                                        ),
+                                                        context,
+                                                        currentChip,
+                                                        currentChip.showPopup,
+                                                        ::selectRelative,
+                                                        ::selectCard,
+                                                    )
+                                                }
+                                                dragAccumulator <= -thresholdPx -> {
+                                                    lunarisBarAction(
+                                                        settings.text(
+                                                            "gesture_swipe_left",
+                                                            "next_card",
+                                                        ),
+                                                        context,
+                                                        currentChip,
+                                                        currentChip.showPopup,
+                                                        ::selectRelative,
+                                                        ::selectCard,
+                                                    )
+                                                }
+                                                dragAccumulator >= thresholdPx -> {
+                                                    lunarisBarAction(
+                                                        settings.text(
+                                                            "gesture_swipe_right",
+                                                            "previous_card",
+                                                        ),
+                                                        context,
+                                                        currentChip,
+                                                        currentChip.showPopup,
+                                                        ::selectRelative,
+                                                        ::selectCard,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            dragAccumulator = 0f
+                                            verticalDragAccumulator = 0f
+                                        },
+                                        onDrag = { change, amount ->
+                                            dragAccumulator += amount.x
+                                            verticalDragAccumulator += amount.y
+                                            change.consume()
+                                        },
+                                    )
+                                },
+                            onTap = { if (chip.isPopupShown) chip.hidePopup() else chip.showPopup() },
+                        )
+                    }
+
+                    if (showCompanion && companionChip != null) {
+                        if (companionAtEnd) {
+                            if (showCompanionChip) {
+                                LunarisBarLiquidGap(DynamicIslandCompanionGap, companionDiameter)
+                            } else {
+                                Spacer(modifier = Modifier.width(DynamicIslandCompanionGap))
+                            }
+                            if (showCompanionChip) {
+                                LunarisBarStableSlot(companionChip, chips, companionSlot = true) { visibleCompanion ->
+                                    LunarisBarChip(
+                                        viewModel = withIslandLaunch(visibleCompanion),
+                                        collapseForShade = collapseForShade,
+                                        shadeReveal = shadeReveal,
+                                        popupAttached = popupAnchorChip?.chipId == visibleCompanion.chipId,
+                                        pageCount = 1,
+                                        cutoutSpec = cutoutSpec,
+                                        companion = true,
+                                        onPage = ::selectRelative,
+                                        onCard = ::selectCard,
+                                        onTap = { visibleCompanion.showPopup() },
+                                        onChipBoundsChanged = {
+                                            measuredCompanionChipId = visibleCompanion.chipId
+                                            companionChipBounds = it
+                                            publishIslandBounds()
+                                        },
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.size(companionDiameter))
+                            }
+                        } else if (balanceCompanion) {
+                            Spacer(modifier = Modifier.width(companionBalance))
+                        }
                     }
                 }
             }

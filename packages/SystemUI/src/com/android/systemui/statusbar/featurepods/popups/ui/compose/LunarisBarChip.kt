@@ -50,7 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -100,49 +100,37 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val LocalLunarisBarSwitchAlpha = compositionLocalOf<State<Float>?> { null }
-
-// A persistent surface for each role: fade the contents, never slide full pills over each other.
+// Keep a single real chip per slot; its identity comes from the shared liquid clock.
 @Composable
 internal fun LunarisBarStableSlot(
     target: PopupChipModel.Shown,
     chips: List<PopupChipModel.Shown>,
     modifier: Modifier = Modifier,
     animateWidth: Boolean = false,
+    companionSlot: Boolean = false,
     content: @Composable (PopupChipModel.Shown) -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
+    val motion = LocalLunarisBarLiquidMotion.current
     val reduced = settings.isReducedMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()
     val speed = settings.animationSpeed.coerceAtLeast(0.1f)
-    val latest by rememberUpdatedState(target)
-    var displayed by remember { mutableStateOf(target) }
-    val alpha = remember { Animatable(1f) }
-    LaunchedEffect(target.chipId, reduced, speed) {
-        if (reduced) {
-            displayed = latest
-            alpha.snapTo(1f)
-        } else {
-            if (displayed.chipId != latest.chipId) {
-                alpha.animateTo(0f, tween((75f / speed).roundToInt().coerceAtLeast(1), easing = FastOutSlowInEasing))
-                displayed = latest
-            }
-            alpha.animateTo(1f, tween((165f / speed).roundToInt().coerceAtLeast(1), easing = FastOutSlowInEasing))
-        }
-    }
-    val shown = if (reduced || displayed.chipId == target.chipId) target
-        else chips.firstOrNull { it.chipId == displayed.chipId } ?: displayed
+    val id = if (companionSlot) motion?.displayed?.second else motion?.displayed?.first
+    val shown = if (id == null || id == target.chipId) target
+        else chips.firstOrNull { it.chipId == id } ?: target
     var measuredWidth by remember { mutableIntStateOf(0) }
     val width = remember { Animatable(0f) }
     LaunchedEffect(measuredWidth, reduced, speed, animateWidth) {
         if (measuredWidth <= 0) return@LaunchedEffect
         if (reduced || !animateWidth || width.value == 0f) width.snapTo(measuredWidth.toFloat())
-        else width.animateTo(measuredWidth.toFloat(),
-            tween((240f / speed).roundToInt().coerceAtLeast(1), easing = FastOutSlowInEasing))
+        else width.animateTo(
+            measuredWidth.toFloat(),
+            tween((215f / speed).roundToInt().coerceAtLeast(1), easing = FastOutSlowInEasing),
+        )
     }
     Layout(
         modifier = modifier,
         content = {
-            CompositionLocalProvider(LocalLunarisBarSwitchAlpha provides alpha.asState()) {
+            CompositionLocalProvider(LocalLunarisBarLiquidCompanion provides companionSlot) {
                 content(shown)
             }
         },
@@ -154,10 +142,15 @@ internal fun LunarisBarStableSlot(
             else child.width
         )
         val h = constraints.constrainHeight(child.height)
+        val stretch = minOf(2.dp.toPx(), w * 0.04f)
+        val pullTowardRight = motion?.let { it.mainOnLeft != companionSlot } ?: true
         layout(w, h) {
-            child.placeWithLayer(0, (h - child.height) / 2) {
-                transformOrigin = TransformOrigin(0f, 0.5f)
-                scaleX = w.toFloat() / child.width.coerceAtLeast(1)
+            val x = if (pullTowardRight) 0 else w - child.width
+            child.placeWithLayer(x, (h - child.height) / 2) {
+                val phase = motion?.connection?.value ?: 0f
+                val extension = if (motion?.displayed?.second != null) stretch * phase else 0f
+                transformOrigin = TransformOrigin(if (pullTowardRight) 0f else 1f, 0.5f)
+                scaleX = (w + extension) / child.width.coerceAtLeast(1)
                 clip = false
             }
         }
@@ -229,7 +222,8 @@ private fun LunarisBarChipContent(
 ) {
     val state = LocalLunarisBarState.current
     val settings = state.settings
-    val switchAlpha = LocalLunarisBarSwitchAlpha.current
+    val liquidMotion = LocalLunarisBarLiquidMotion.current
+    val liquidCompanion = LocalLunarisBarLiquidCompanion.current
     val original = state.useOriginalMotion && !measuring
     val originalPopup = LocalLunarisBarOriginalPopupState.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -257,6 +251,26 @@ private fun LunarisBarChipContent(
     val alignment = LunarisBarAlignment.fromSetting(settings.alignment)
     val layoutDirection = LocalLayoutDirection.current
     val colors = LocalLunarisBarColors.current
+    if (liquidMotion != null && !measuring) {
+        val effects = rememberBarEffects(settings, true, colors)
+        val outline = if (effects.outlineStyle != 0) effects.outlineStart else colors.outline
+        val stroke = if (effects.outlineStyle != 0) effects.outlineWidth
+            else if (settings.outline(colors.dark)) settings.outlineWidth else 0f
+        val palette = LiquidChipPalette(
+            fill = if (effects.backgroundStyle == 0) colors.miniSurface
+                else effects.backgroundStart.copy(alpha = colors.miniSurface.alpha),
+            outline = outline.copy(alpha = outline.alpha * effects.outlineOpacity),
+            outlineWidth = stroke,
+            glow = if (effects.glowFollowsOutline) outline else effects.glowColor,
+            glowStrength = if (effects.outerGlow &&
+                (effects.outerGlowTarget == 3 || effects.outerGlowTarget == if (liquidCompanion) 2 else 1))
+                effects.glowStrength else 0f,
+        )
+        SideEffect {
+            if (liquidCompanion) liquidMotion.companionPalette = palette
+            else liquidMotion.mainPalette = palette
+        }
+    }
     val context = LocalContext.current
     val view = LocalView.current
     val screenLocation = remember { IntArray(2) }
@@ -515,8 +529,11 @@ private fun LunarisBarChipContent(
                         Box(
                             Modifier.fillMaxSize()
                                 .graphicsLayer {
-                                    alpha = switchAlpha?.value ?: 1f
-                                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                                    val phase = liquidMotion?.connection?.value ?: 0f
+                                    alpha = 1f - 0.18f * phase
+                                    scaleX = 1f - 0.07f * phase
+                                    scaleY = 1f - 0.07f * phase
+                                    if (liquidMotion != null) compositingStrategy = CompositingStrategy.ModulateAlpha
                                 }
                                 .combinedClickable(
                                     enabled = chipInteractive && originalExpansion.value < 0.5f,
@@ -685,12 +702,12 @@ private fun LunarisBarChipContent(
             companion = companion,
             modifier =
                 Modifier.graphicsLayer {
-                        alpha = (legacy?.contentAlpha ?: 1f) * (switchAlpha?.value ?: 1f)
-                        if (switchAlpha != null) compositingStrategy = CompositingStrategy.ModulateAlpha
-                        if (legacy != null) {
-                            scaleX = legacy.contentScale
-                            scaleY = legacy.contentScale
-                        }
+                        val phase = liquidMotion?.connection?.value ?: 0f
+                        alpha = (legacy?.contentAlpha ?: 1f) * (1f - 0.18f * phase)
+                        if (liquidMotion != null) compositingStrategy = CompositingStrategy.ModulateAlpha
+                        val liquidScale = 1f - 0.045f * phase
+                        scaleX = (legacy?.contentScale ?: 1f) * liquidScale
+                        scaleY = scaleX
                     }
                     .then(
                         if (companion) Modifier.fillMaxSize()
