@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +82,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.android.internal.util.lunaris.LunarisBarSettings
@@ -95,6 +99,70 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private val LocalLunarisBarSwitchAlpha = compositionLocalOf<State<Float>?> { null }
+
+// A persistent surface for each role: fade the contents, never slide full pills over each other.
+@Composable
+internal fun LunarisBarStableSlot(
+    target: PopupChipModel.Shown,
+    chips: List<PopupChipModel.Shown>,
+    modifier: Modifier = Modifier,
+    animateWidth: Boolean = false,
+    content: @Composable (PopupChipModel.Shown) -> Unit,
+) {
+    val settings = LocalLunarisBarState.current.settings
+    val reduced = settings.isReducedMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()
+    val speed = settings.animationSpeed.coerceAtLeast(0.1f)
+    val latest by rememberUpdatedState(target)
+    var displayed by remember { mutableStateOf(target) }
+    val alpha = remember { Animatable(1f) }
+    LaunchedEffect(target.chipId, reduced, speed) {
+        if (reduced) {
+            displayed = latest
+            alpha.snapTo(1f)
+        } else {
+            if (displayed.chipId != latest.chipId) {
+                alpha.animateTo(0f, tween((75f / speed).roundToInt().coerceAtLeast(1), easing = FastOutSlowInEasing))
+                displayed = latest
+            }
+            alpha.animateTo(1f, tween((165f / speed).roundToInt().coerceAtLeast(1), easing = FastOutSlowInEasing))
+        }
+    }
+    val shown = if (reduced || displayed.chipId == target.chipId) target
+        else chips.firstOrNull { it.chipId == displayed.chipId } ?: displayed
+    var measuredWidth by remember { mutableIntStateOf(0) }
+    val width = remember { Animatable(0f) }
+    LaunchedEffect(measuredWidth, reduced, speed, animateWidth) {
+        if (measuredWidth <= 0) return@LaunchedEffect
+        if (reduced || !animateWidth || width.value == 0f) width.snapTo(measuredWidth.toFloat())
+        else width.animateTo(measuredWidth.toFloat(),
+            tween((240f / speed).roundToInt().coerceAtLeast(1), easing = FastOutSlowInEasing))
+    }
+    Layout(
+        modifier = modifier,
+        content = {
+            CompositionLocalProvider(LocalLunarisBarSwitchAlpha provides alpha.asState()) {
+                content(shown)
+            }
+        },
+    ) { measurables, constraints ->
+        val child = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        if (animateWidth && measuredWidth != child.width) measuredWidth = child.width
+        val w = constraints.constrainWidth(
+            if (animateWidth && !reduced && width.value > 0f) width.value.roundToInt()
+            else child.width
+        )
+        val h = constraints.constrainHeight(child.height)
+        layout(w, h) {
+            child.placeWithLayer(0, (h - child.height) / 2) {
+                transformOrigin = TransformOrigin(0f, 0.5f)
+                scaleX = w.toFloat() / child.width.coerceAtLeast(1)
+                clip = false
+            }
+        }
+    }
+}
 
 @Composable
 internal fun LunarisBarChip(
@@ -161,6 +229,7 @@ private fun LunarisBarChipContent(
 ) {
     val state = LocalLunarisBarState.current
     val settings = state.settings
+    val switchAlpha = LocalLunarisBarSwitchAlpha.current
     val original = state.useOriginalMotion && !measuring
     val originalPopup = LocalLunarisBarOriginalPopupState.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -445,6 +514,10 @@ private fun LunarisBarChipContent(
                     compactContent = {
                         Box(
                             Modifier.fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = switchAlpha?.value ?: 1f
+                                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                                }
                                 .combinedClickable(
                                     enabled = chipInteractive && originalExpansion.value < 0.5f,
                                     interactionSource = interactionSource,
@@ -612,8 +685,9 @@ private fun LunarisBarChipContent(
             companion = companion,
             modifier =
                 Modifier.graphicsLayer {
+                        alpha = (legacy?.contentAlpha ?: 1f) * (switchAlpha?.value ?: 1f)
+                        if (switchAlpha != null) compositingStrategy = CompositingStrategy.ModulateAlpha
                         if (legacy != null) {
-                            alpha = legacy.contentAlpha
                             scaleX = legacy.contentScale
                             scaleY = legacy.contentScale
                         }
