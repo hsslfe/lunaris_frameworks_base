@@ -236,33 +236,57 @@ public class CollapsingToolbarDelegate {
      */
     private static void protectCollapsingHeader(CollapsingToolbarLayout toolbar,
             AppBarLayout appBar) {
-        final Drawable scrim = toolbar.getContentScrim();
         final Drawable background = appBar.getBackground();
-        // Retain an existing opaque background (including themed drawable
-        // shapes). Only replace a transparent or translucent backing.
+        // Retain an explicitly supplied opaque header background. For transparent
+        // headers, use the page surface, not the elevated content-scrim surface.
         if (background == null
                 || background.getOpacity() != android.graphics.PixelFormat.OPAQUE) {
-            final Context context = toolbar.getContext();
-            final boolean night = (context.getResources().getConfiguration().uiMode
-                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            final TypedArray colors = context.obtainStyledAttributes(
-                    new int[] {android.R.attr.colorBackground});
-            final int color;
-            try {
-                final int fallback = colors.getColor(0, night ? Color.BLACK : Color.WHITE);
-                color = scrim instanceof ColorDrawable
-                        && Color.alpha(((ColorDrawable) scrim).getColor()) == 255
-                        ? ((ColorDrawable) scrim).getColor() : fallback | 0xff000000;
-            } finally {
-                colors.recycle();
-            }
+            final int color = resolveHeaderBackgroundColor(appBar);
             appBar.setBackground(new ColorDrawable(color));
+
+            // Expressive headers share the same surface while expanded and
+            // collapsed. Keep the scrim opaque for fling protection without
+            // reintroducing a different color during the title transition.
+            if (SettingsThemeHelper.isExpressiveTheme(toolbar.getContext())
+                    && toolbar.getContentScrim() instanceof ColorDrawable) {
+                toolbar.setContentScrimColor(color);
+            }
         }
         // The normal lift/elevation animator may return to zero. Keep the
         // header above its scrolling sibling independently of that animator.
         appBar.setTranslationZ(Math.max(appBar.getTranslationZ(),
                 appBar.getResources().getDisplayMetrics().density));
         toolbar.setScrimAnimationDuration(0L);
+    }
+
+    private static int resolveHeaderBackgroundColor(AppBarLayout appBar) {
+        // AppBarLayout has its own Material theme overlay. Resolve the surface
+        // from the containing page instead, so it matches the host in either mode.
+        final View parent = appBar.getParent() instanceof View
+                ? (View) appBar.getParent() : null;
+        if (parent != null && parent.getBackground() instanceof ColorDrawable) {
+            final int color = ((ColorDrawable) parent.getBackground()).getColor();
+            if (Color.alpha(color) == 255) {
+                return color;
+            }
+        }
+        final Context context = parent != null ? parent.getContext() : appBar.getContext();
+        final boolean night = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        final TypedArray colors = context.obtainStyledAttributes(new int[] {
+                android.R.attr.windowBackground, android.R.attr.colorBackground});
+        try {
+            final Drawable window = colors.getDrawable(0);
+            if (window instanceof ColorDrawable) {
+                final int color = ((ColorDrawable) window).getColor();
+                if (Color.alpha(color) == 255) {
+                    return color;
+                }
+            }
+            return colors.getColor(1, night ? Color.BLACK : Color.WHITE) | 0xff000000;
+        } finally {
+            colors.recycle();
+        }
     }
 
     /** Initialize toolbar's primary button. */
