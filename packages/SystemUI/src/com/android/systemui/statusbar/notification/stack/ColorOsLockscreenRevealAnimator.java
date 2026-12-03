@@ -33,6 +33,7 @@ import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.row.ActivatableNotificationView;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
+import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -105,8 +106,8 @@ final class ColorOsLockscreenRevealAnimator {
             if (mEffectiveActive) {
                 setClippingRelaxed(true);
             }
-            mHost.invalidate();
         }
+        mHost.invalidate();
     }
 
     private boolean isDrawableChild(ExpandableView child) {
@@ -176,6 +177,7 @@ final class ColorOsLockscreenRevealAnimator {
             if (!mOrderedChildren.contains(v)) {
                 mItems.valueAt(i).snap(1f);
                 applyTransientBlur(v, 1f);
+                applyCosTileBackground(v, false);
                 mItems.removeAt(i);
             }
         }
@@ -183,6 +185,8 @@ final class ColorOsLockscreenRevealAnimator {
         final int count = mOrderedChildren.size();
         final boolean allowMotion = ValueAnimator.areAnimatorsEnabled()
                 && !dozing && dozeAmount == 0f;
+        final boolean cos = !dozing && dozeAmount == 0f
+                && AxDynamicBarColorOsController.isNowBarExpandedCosTileBackgroundEnabled();
         boolean hasMediaChild = false;
         float mediaBlurFraction = mRevealed ? 1f : 0f;
         for (int i = 0; i < count; i++) {
@@ -207,6 +211,8 @@ final class ColorOsLockscreenRevealAnimator {
             item.update(mRevealed, i, count, allowMotion);
             final float blurFraction = computeBlurFraction(item);
             applyTransientBlur(child, blurFraction);
+            applyCosTileBackground(child, cos && (mRevealed || !item.isAt(0f))
+                    && mHost.isInteractiveRevealedChild(expandable));
             if (child instanceof MediaContainerView) {
                 hasMediaChild = true;
                 mediaBlurFraction = blurFraction;
@@ -404,6 +410,7 @@ final class ColorOsLockscreenRevealAnimator {
             item.snap(1f);
         }
         applyTransientBlur(child, 1f);
+        applyCosTileBackground(child, false);
     }
 
     void cancel() {
@@ -418,6 +425,7 @@ final class ColorOsLockscreenRevealAnimator {
         for (int i = 0; i < mItems.size(); i++) {
             mItems.valueAt(i).snap(1f);
             applyTransientBlur(mItems.keyAt(i), 1f);
+            applyCosTileBackground(mItems.keyAt(i), false);
         }
         mItems.clear();
         mOrderedChildren.clear();
@@ -486,6 +494,12 @@ final class ColorOsLockscreenRevealAnimator {
         return mRevealed
                 ? smoothstep(REVEAL_BLUR_START, REVEAL_BLUR_END, tS)
                 : smoothstep(COLLAPSE_BLUR_START, COLLAPSE_BLUR_END, tS);
+    }
+
+    private static void applyCosTileBackground(View child, boolean enabled) {
+        if (child instanceof ExpandableNotificationRow row) {
+            row.setNowBarCosTileBackground(enabled);
+        }
     }
 
     private static void applyTransientBlur(View child, float fraction) {

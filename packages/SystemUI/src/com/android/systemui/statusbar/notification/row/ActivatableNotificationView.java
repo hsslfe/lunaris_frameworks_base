@@ -97,6 +97,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     private ContentObserver mColorSettingObserver;
     private boolean mCosTileBackgroundEnabled;
     private boolean mUseCosTileBackground;
+    private static final String HEADS_UP_COS_TILE_BG = "lunaris_heads_up_cos_tile_bg";
+    private boolean mHeadsUpCosTileBackground;
+    private boolean mNowBarCosTileBackground;
     private boolean mBackgroundTintNeedsUpdate;
 
     int mBgTint = NO_COLOR;
@@ -176,6 +179,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     protected void updateColors() {
         mCosTileBackgroundEnabled = QsCosTileBackground.isEnabled(mContext);
+        mHeadsUpCosTileBackground = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                HEADS_UP_COS_TILE_BG, 0, UserHandle.USER_CURRENT) != 0;
         boolean useAltColor = Settings.System.getInt(
                 mContext.getContentResolver(),
                 Settings.System.NOTIFICATION_BG_ALTERNATE_COLOR,
@@ -485,12 +490,30 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     protected boolean usesCosTileBackground() {
         // The border is a tile style, not a blur capability.
-        return mCosTileBackgroundEnabled && !mOnKeyguard && !mIsDozing
+        if (mIsDozing) return false;
+        if (supportsIndependentCosTileBackground()) {
+            if (mNowBarCosTileBackground && mOnKeyguard && !mShadeExpanded) return true;
+            if (mHeadsUpCosTileBackground && !mShadeExpanded && isHeadsUpState()) return true;
+        }
+        return mCosTileBackgroundEnabled && !mOnKeyguard
                 && (mShadeExpanded || (!isHeadsUpState() && !isPinned()));
     }
 
+    protected boolean supportsIndependentCosTileBackground() {
+        return false;
+    }
+
+    /** Route the reveal state into the existing notification background implementation. */
+    public void setNowBarCosTileBackground(boolean enabled) {
+        if (mNowBarCosTileBackground == enabled) return;
+        mNowBarCosTileBackground = enabled;
+        if (mBackgroundNormal != null) updateIfNeeded();
+    }
+
     protected void updateCosTileBackground() {
-        if ((mCosTileBackgroundEnabled || mUseCosTileBackground) && mBackgroundNormal != null) {
+        if ((mCosTileBackgroundEnabled || mUseCosTileBackground
+                || mHeadsUpCosTileBackground || mNowBarCosTileBackground)
+                && mBackgroundNormal != null) {
             updateIfNeeded();
         }
     }
@@ -1027,12 +1050,16 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
                 false,
                 mColorSettingObserver
         );
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(HEADS_UP_COS_TILE_BG),
+                false, mColorSettingObserver, UserHandle.USER_ALL);
         if (MistQsMode.isEnabled()) {
             mContext.getContentResolver().registerContentObserver(
                     Settings.Secure.getUriFor(QsCosTileBackground.SETTING),
                     false, mColorSettingObserver, UserHandle.USER_ALL);
-            updateBackgroundColors();
         }
+        // Read the independent setting even when modular QS is disabled.
+        updateBackgroundColors();
         mRowTransparencyObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override
             public void onChange(boolean selfChange) {
