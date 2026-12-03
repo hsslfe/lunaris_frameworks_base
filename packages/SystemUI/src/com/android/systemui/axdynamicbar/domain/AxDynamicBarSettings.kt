@@ -52,6 +52,7 @@ class AxDynamicBarSettings @Inject constructor(
         private const val DEFAULT_COLOROS_DIM_AMOUNT = 75
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
+        private const val KEY_MEDIA_SEEKBAR_STYLE = "ax_dynamic_bar_media_seekbar_style"
         const val KEY_STATUS_BAR_BLUR = "ax_dynamic_bar_status_bar_blur"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
     }
@@ -195,7 +196,7 @@ class AxDynamicBarSettings @Inject constructor(
             UserHandle.USER_ALL,
         )
         contentResolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.MEDIA_WAVEFORM_SEEKBAR),
+            Settings.System.getUriFor(KEY_MEDIA_SEEKBAR_STYLE),
             false,
             settingsObserver,
             UserHandle.USER_ALL,
@@ -273,7 +274,7 @@ class AxDynamicBarSettings @Inject constructor(
             secureSettings.getIntForUser(KEY_STATUS_BAR_BLUR, 1, UserHandle.USER_CURRENT) == 1
         _chipStyle.value =
             secureSettings.getIntForUser(KEY_CHIP_STYLE, 0, UserHandle.USER_CURRENT)
-        _seekBarStyle.value = MediaSeekBarStyle.read(context, userTracker.userId)
+        _seekBarStyle.value = MediaSeekBarStyle.read(context, KEY_MEDIA_SEEKBAR_STYLE, userTracker.userId)
         _compactNotifications.value =
             secureSettings.getIntForUser(KEY_COMPACT_NOTIFICATIONS, 1, UserHandle.USER_CURRENT) == 1
         _isHeadsUpEnabled.value =
