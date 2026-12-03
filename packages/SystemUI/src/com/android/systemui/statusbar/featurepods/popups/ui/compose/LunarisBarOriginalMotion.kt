@@ -328,7 +328,8 @@ internal fun LunarisBarOriginalChips(
                 Spacer(Modifier.width(reserved))
             }
         }
-        LunarisBarStableSlot(selectedChip, chips, Modifier.weight(1f, fill = false)) { chip ->
+        LunarisBarStableSlot(selectedChip, chips, Modifier.weight(1f, fill = false),
+            animateWidth = true) { chip ->
             content(chip, mainExpansion, false) {}
         }
         if (companionChip != null) {

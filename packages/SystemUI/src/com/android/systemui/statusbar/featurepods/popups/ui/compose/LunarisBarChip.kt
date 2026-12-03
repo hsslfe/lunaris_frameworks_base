@@ -158,7 +158,9 @@ internal fun LunarisBarStableSlot(
         val h = constraints.constrainHeight(child.height)
         // Leave the outer edges anchored and allow extension only into the
         // real companion gap. Even two maximally stretched chips cannot cross.
-        val stretch = minOf(DynamicIslandCompanionGap.toPx() * 0.45f, w * 0.10f)
+        val maxExtension = DynamicIslandCompanionGap.toPx() * 0.45f
+        val stretch = minOf(maxExtension, w * 0.10f)
+        val verticalLimit = 2.dp.toPx()
         val pullTowardRight = motion?.let { it.mainOnLeft != companionSlot } ?: true
         layout(w, h) {
             val x = if (pullTowardRight) 0 else w - child.width
@@ -166,7 +168,9 @@ internal fun LunarisBarStableSlot(
                 val merge = motion?.merge ?: 0f
                 val recoil = motion?.recoil ?: 0f
                 val paired = motion?.displayed?.second != null
-                val extension = if (paired) stretch * merge else -w * 0.035f * merge
+                val landingStretch = motion?.landingStretch ?: 0f
+                val extension = if (paired) minOf(maxExtension, stretch * merge + w * landingStretch)
+                    else -w * (0.035f * merge + landingStretch)
                 // Recoil contracts horizontally, never expands into adjacent
                 // status bar content. Vertical rebound is similarly bounded.
                 val contraction = w * 0.25f * recoil
@@ -179,6 +183,7 @@ internal fun LunarisBarStableSlot(
                 scaleX = (w + extension - contraction).coerceAtLeast(1f) /
                     child.width.coerceAtLeast(1)
                 scaleY = motion?.verticalScale ?: 1f
+                translationY = motion?.verticalOffset(h.toFloat(), verticalLimit) ?: 0f
                 // The unified renderer owns the whole contour during exchange.
                 // Modulated alpha avoids a rectangular offscreen clipping layer.
                 alpha = 1f - (motion?.overlayAlpha ?: 0f)
@@ -289,8 +294,7 @@ private fun LunarisBarChipContent(
         val stroke = if (effects.outlineStyle != 0) effects.outlineWidth
             else if (settings.outline(colors.dark)) settings.outlineWidth else 0f
         val palette = LiquidChipPalette(
-            fill = if (effects.backgroundStyle == 0) colors.miniSurface
-                else effects.backgroundStart.copy(alpha = colors.miniSurface.alpha),
+            fill = colors.miniSurface,
             outline = outline.copy(alpha = outline.alpha * effects.outlineOpacity),
             outlineWidth = stroke,
             glow = if (effects.glowFollowsOutline) outline else effects.glowColor,
@@ -298,6 +302,7 @@ private fun LunarisBarChipContent(
                 (effects.outerGlowTarget == 3 || effects.outerGlowTarget == if (liquidCompanion) 2 else 1))
                 effects.glowStrength else 0f,
             content = colors.miniContent,
+            effects = effects,
         )
         SideEffect {
             if (liquidCompanion) liquidMotion.companionPalette = palette
