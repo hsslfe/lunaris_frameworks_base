@@ -63,7 +63,7 @@ internal fun LunarisOneUiMediaPlayer(
         val preferredTopPadding = (maxHeight * 0.04f).coerceIn(4.dp, 10.dp)
         val preferredBottomPadding = if (hasMultipleSessions) 16.dp else 10.dp
         val metadataHeight = with(LocalDensity.current) { 20.sp.toDp().coerceAtLeast(20.dp) }
-        val configuredSeekBarStyle by viewModel.seekBarStyle.collectAsStateWithLifecycle()
+        val configuredSeekBarStyle by viewModel.lockscreenSeekBarStyle.collectAsStateWithLifecycle()
         val seekBarStyle = if (lockscreen) configuredSeekBarStyle else MediaSeekBarStyle.GLOWING
         val seekBarHeight =
             mediaSeekBarHeight(seekBarStyle, dense = true) +
@@ -134,7 +134,7 @@ internal fun LunarisOneUiMediaPlayer(
                     dense = true,
                     interactive = interactive,
                     modifier = Modifier.requiredWidth(seekBarWidth),
-                    styleOverride = if (lockscreen) null else MediaSeekBarStyle.GLOWING,
+                    styleOverride = seekBarStyle,
                     showTimestamps = lockscreen,
                     timestampsBelow = lockscreen,
                 )

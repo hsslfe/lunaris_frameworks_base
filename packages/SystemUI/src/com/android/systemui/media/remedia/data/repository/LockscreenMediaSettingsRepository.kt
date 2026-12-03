@@ -36,9 +36,16 @@ constructor(
             .map { it != 0 }
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
+    // Keep notification/QS media on the existing key; the lockscreen owns its selection.
     val seekBarStyle =
         systemSettingsRepository
             .intSetting(Settings.System.MEDIA_WAVEFORM_SEEKBAR, MediaSeekBarStyle.DEFAULT.value)
+            .map(MediaSeekBarStyle::fromValue)
+            .stateIn(applicationScope, SharingStarted.Eagerly, MediaSeekBarStyle.DEFAULT)
+
+    val lockscreenSeekBarStyle =
+        systemSettingsRepository
+            .intSetting(MediaSeekBarStyle.LOCKSCREEN_SETTING, MediaSeekBarStyle.DEFAULT.value)
             .map(MediaSeekBarStyle::fromValue)
             .stateIn(applicationScope, SharingStarted.Eagerly, MediaSeekBarStyle.DEFAULT)
 }

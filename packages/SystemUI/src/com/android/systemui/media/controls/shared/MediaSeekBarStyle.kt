@@ -41,43 +41,52 @@ enum class MediaSeekBarStyle(val value: Int) {
     SEGMENTED_BARS(8);
 
     companion object {
+        const val LOCKSCREEN_SETTING = "lockscreen_media_seekbar_style"
+        const val ISLAND_SETTING = "lunaris_island_media_seekbar_style"
+
         fun fromValue(value: Int): MediaSeekBarStyle =
             entries.firstOrNull { it.value == value } ?: DEFAULT
 
         fun read(context: Context, userId: Int = UserHandle.USER_CURRENT): MediaSeekBarStyle =
+            read(context, Settings.System.MEDIA_WAVEFORM_SEEKBAR, userId)
+
+        fun read(context: Context, setting: String, userId: Int = UserHandle.USER_CURRENT): MediaSeekBarStyle =
             fromValue(
                 Settings.System.getIntForUser(
                     context.contentResolver,
-                    Settings.System.MEDIA_WAVEFORM_SEEKBAR,
+                    setting,
                     DEFAULT.value,
                     userId,
                 )
             )
 
         fun observe(context: Context): Flow<MediaSeekBarStyle> =
+            observe(context, Settings.System.MEDIA_WAVEFORM_SEEKBAR)
+
+        fun observe(context: Context, setting: String): Flow<MediaSeekBarStyle> =
             callbackFlow {
                     val resolver = context.contentResolver
                     val userTracker = Dependency.get(UserTracker::class.java)
                     val observer =
                         object : ContentObserver(Handler(Looper.getMainLooper())) {
                             override fun onChange(selfChange: Boolean) {
-                                trySend(read(context, userTracker.userId))
+                                trySend(read(context, setting, userTracker.userId))
                             }
                         }
                     val userCallback =
                         object : UserTracker.Callback {
                             override fun onUserChanged(newUser: Int, userContext: Context) {
-                                trySend(read(context, newUser))
+                                trySend(read(context, setting, newUser))
                             }
                         }
                     resolver.registerContentObserver(
-                        Settings.System.getUriFor(Settings.System.MEDIA_WAVEFORM_SEEKBAR),
+                        Settings.System.getUriFor(setting),
                         false,
                         observer,
                         UserHandle.USER_ALL,
                     )
                     userTracker.addCallback(userCallback, context.mainExecutor)
-                    trySend(read(context, userTracker.userId))
+                    trySend(read(context, setting, userTracker.userId))
                     awaitClose {
                         resolver.unregisterContentObserver(observer)
                         userTracker.removeCallback(userCallback)

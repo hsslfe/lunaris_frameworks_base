@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.common.ui.compose.PagerDots
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
 import com.android.systemui.keyguard.shared.model.KeyguardState
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.qs.panels.ui.media.LocalMediaButtonSquish
@@ -39,6 +40,8 @@ import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 // explicitly revealed ColorOS tap path. Other media surfaces retain falsing.
 internal val LocalLockscreenMediaTransport = staticCompositionLocalOf { false }
 internal val LocalLockscreenArtworkGradient = staticCompositionLocalOf { false }
+// Scope the selection to the lockscreen host, including the native Default card.
+internal val LocalLockscreenSeekBarStyle = staticCompositionLocalOf<MediaSeekBarStyle?> { null }
 
 internal fun isRevealedColorOsLockscreenMedia(): Boolean {
     val controller = AxDynamicBarColorOsController.getOrNull() ?: return false
@@ -61,6 +64,7 @@ fun LockscreenMedia(
     val style by lockscreenViewModel.lockscreenStyle.collectAsStateWithLifecycle()
     val selectedStyle = style
     val artworkGradient by lockscreenViewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
+    val seekBarStyle by lockscreenViewModel.lockscreenSeekBarStyle.collectAsStateWithLifecycle()
     val visibilityState = remember { MutableTransitionState(false) }
     visibilityState.targetState = visible && allowed
     val currentOnVisibilityChanged by rememberUpdatedState(onVisibilityChanged)
@@ -83,6 +87,7 @@ fun LockscreenMedia(
             LocalMediaButtonSquish provides true,
             LocalLockscreenMediaTransport provides true,
             LocalLockscreenArtworkGradient provides artworkGradient,
+            LocalLockscreenSeekBarStyle provides seekBarStyle,
             LocalMediaAnimationsEnabled provides (visible && allowed && active),
         ) {
             Media(
