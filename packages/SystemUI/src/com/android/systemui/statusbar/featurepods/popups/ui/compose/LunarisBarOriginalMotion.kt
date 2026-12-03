@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -293,6 +294,7 @@ private class OriginalChipMotion(main: Boolean, side: Float) {
     val expansion = LunarisBarOriginalSpring(if (main) 1f else 0f)
     val slot = LunarisBarOriginalSpring(if (main) 0f else side)
     val visibility = LunarisBarOriginalSpring(0f)
+    var coverageVisibility by mutableFloatStateOf(1f)
 }
 
 @Composable
@@ -440,15 +442,19 @@ internal fun LunarisBarOriginalChips(
                             motions.remove(chip.chipId)
                         }
                     }
-                    Box(
-                        Modifier.graphicsLayer { alpha = motion.visibility.value.coerceIn(0f, 1f) }
-                    ) {
-                        content(
-                            chips.firstOrNull { it.chipId == chip.chipId } ?: chip,
-                            motion.expansion.asState(),
-                            peek,
+                    Box {
+                        CompositionLocalProvider(
+                            LocalLunarisBarSlotVisibility provides {
+                                motion.visibility.value.coerceIn(0f, 1f) * motion.coverageVisibility
+                            }
                         ) {
-                            sizes[chip.chipId] = it
+                            content(
+                                chips.firstOrNull { it.chipId == chip.chipId } ?: chip,
+                                motion.expansion.asState(),
+                                peek,
+                            ) {
+                                sizes[chip.chipId] = it
+                            }
                         }
                     }
                 }
@@ -480,12 +486,42 @@ internal fun LunarisBarOriginalChips(
             if (balanceCompanion) rowWidth / 2f
             else if (companionOnRight) mainWidth / 2f else reserved + mainWidth / 2f
         layout(rowWidth, height) {
+            // Evaluate the original slot spring once for every visible
+            // child. During an intersection the lower-priority chip fades
+            // behind the foreground chip instead of cutting either outline.
+            val centers = FloatArray(children.size) { index ->
+                center + motions.getValue(rendered[index].chipId).slot.value *
+                    (mainWidth / 2f + gap + compact / 2f)
+            }
+            val order = children.indices.sortedByDescending { index ->
+                val id = rendered[index].chipId
+                val motion = motions.getValue(id)
+                when {
+                    id == selectedChip.chipId && motion.visibility.value > 0.05f -> 3
+                    id == companionChip?.chipId -> 2
+                    else -> 1
+                }
+            }
+            for ((rank, index) in order.withIndex()) {
+                val motion = motions.getValue(rendered[index].chipId)
+                var coverage = 1f
+                if (motion.visibility.value > 0.005f) {
+                    for (higherRank in 0 until rank) {
+                        val other = order[higherRank]
+                        val otherMotion = motions.getValue(rendered[other].chipId)
+                        if (otherMotion.visibility.value * otherMotion.coverageVisibility <= 0.005f)
+                            continue
+                        val separation = abs(centers[index] - centers[other]) -
+                            (children[index].width + children[other].width) / 2f
+                        coverage = minOf(coverage,
+                            lunarisBarCollisionEase(separation / gap.coerceAtLeast(1f)))
+                    }
+                }
+                if (motion.coverageVisibility != coverage) motion.coverageVisibility = coverage
+            }
             children.forEachIndexed { index, child ->
                 val chip = rendered[index]
-                val motion = motions.getValue(chip.chipId)
-                val x =
-                    center + motion.slot.value * (mainWidth / 2f + gap + compact / 2f) -
-                        child.width / 2f
+                val x = centers[index] - child.width / 2f
                 val y = (height - child.height) / 2f
                 child.placeWithLayer(
                     x.roundToInt(),

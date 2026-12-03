@@ -163,6 +163,9 @@ private fun LunarisBarChipContent(
     val settings = state.settings
     val original = state.useOriginalMotion && !measuring
     val originalPopup = LocalLunarisBarOriginalPopupState.current
+    val slotVisibility = LocalLunarisBarSlotVisibility.current
+    val contentVisibility = LocalLunarisBarContentVisibility.current
+    val pageGlowVisibility = LocalLunarisBarPageGlowVisibility.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scope = rememberCoroutineScope()
@@ -411,7 +414,8 @@ private fun LunarisBarChipContent(
                 hideForPopup -> 0f
                 else -> 1f
             }
-            opacity * (shadeReveal?.value ?: 1f)
+            opacity * (shadeReveal?.value ?: 1f) * slotVisibility().coerceIn(0f, 1f) *
+                pageGlowVisibility().coerceIn(0f, 1f)
         }
     } else null
     val morphGlow = if (legacy != null && !measuring)
@@ -524,10 +528,11 @@ private fun LunarisBarChipContent(
                         if (original) originalPopup.returningChip(viewModel.chipId) else 0f
                     val reveal = if (original && popupAttached) returning else collapse
                     alpha =
-                        if (legacy != null) 1f
+                        (if (legacy != null) 1f
                         else if (original && popupAttached) returning
                         else if (settings.enabled("mini_fade", true)) reveal
-                        else if (hideForPopup) 0f else 1f
+                        else if (hideForPopup) 0f else 1f) *
+                            slotVisibility().coerceIn(0f, 1f)
                     // Avoid an offscreen alpha buffer cutting off the halo
                     // while the compact chip fades back into the status bar.
                     if (settings.enabled(barEffectKey(true, colors.dark, "outer_glow"), false)) {
@@ -588,8 +593,9 @@ private fun LunarisBarChipContent(
                             (!compactGlow || originalExpansion!!.value < 0.995f),
                     alpha = {
                         (legacy?.surfaceAlpha ?: collapse) *
-                            (shadeReveal?.value ?: 1f) *
-                            if (compactGlow) 1f - originalExpansion!!.value.coerceIn(0f, 1f) else 1f
+                            (shadeReveal?.value ?: 1f) * slotVisibility().coerceIn(0f, 1f) *
+                            pageGlowVisibility().coerceIn(0f, 1f) *
+                            (if (compactGlow) 1f - originalExpansion!!.value.coerceIn(0f, 1f) else 1f)
                     },
                 )
                 .then(
@@ -612,8 +618,9 @@ private fun LunarisBarChipContent(
             companion = companion,
             modifier =
                 Modifier.graphicsLayer {
+                        alpha = (legacy?.contentAlpha ?: 1f) *
+                            contentVisibility().coerceIn(0f, 1f)
                         if (legacy != null) {
-                            alpha = legacy.contentAlpha
                             scaleX = legacy.contentScale
                             scaleY = legacy.contentScale
                         }
