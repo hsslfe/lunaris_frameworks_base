@@ -543,13 +543,31 @@ private fun LunarisBarChipContent(
             morphRotation)
     } else Modifier
     val artwork = media?.artworkIcon ?: viewModel.icons.firstOrNull()?.icon
+    // Respect icon visibility and special text/progress-only configurations.
+    // Those slots retain their real content during a switch.
+    val primaryIconVisible = if (liquidCompanion && originalExpansion != null) {
+        utility != null || artwork != null
+    } else !resting && (
+        (utility != null && (companion || utility.type != "battery")) ||
+        (companion && artwork != null) ||
+        (utility?.type != "battery" && artwork != null &&
+            (!styledFeature || settings.integer("left_content", 0, 0, 2) != 2) &&
+            (media == null || settings.enabled("media_mini", true)))
+    )
+    SideEffect {
+        if (liquidMotion != null && !primaryIconVisible) {
+            if (liquidCompanion) liquidMotion.companionAnchor = null
+            else liquidMotion.mainAnchor = null
+        }
+    }
     fun Modifier.liquidAnchor(compact: Boolean = false): Modifier {
-        if (liquidMotion == null || measuring ||
+        if (liquidMotion == null || measuring || !primaryIconVisible ||
             (originalExpansion != null && compact != liquidCompanion)) return this
         return onGloballyPositioned { coordinates ->
             val center = coordinates.localToWindow(Offset(coordinates.size.width / 2f,
                 coordinates.size.height / 2f))
-            val anchor = LiquidIconAnchor(viewModel.chipId, center)
+            val anchor = LiquidIconAnchor(viewModel.chipId, center,
+                minOf(coordinates.size.width, coordinates.size.height).toFloat())
             if (liquidCompanion) liquidMotion.companionAnchor = anchor
             else liquidMotion.mainAnchor = anchor
         }

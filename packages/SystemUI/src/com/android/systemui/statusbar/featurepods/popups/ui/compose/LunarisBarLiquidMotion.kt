@@ -61,7 +61,11 @@ internal data class LiquidChipPalette(
     val content: Color,
 )
 
-internal data class LiquidIconAnchor(val id: PopupChipId, val center: Offset)
+internal data class LiquidIconAnchor(
+    val id: PopupChipId,
+    val center: Offset,
+    val diameter: Float,
+)
 
 private fun liquidSmooth(value: Float): Float {
     val t = value.coerceIn(0f, 1f)
@@ -73,7 +77,11 @@ internal class LiquidExchange(
     val to: Pair<PopupChipId, PopupChipId?>,
     val mainPalette: LiquidChipPalette?,
     val companionPalette: LiquidChipPalette?,
+    val mainIcon: LiquidIconAnchor?,
+    val companionIcon: LiquidIconAnchor?,
 ) {
+    val hasIcons: Boolean
+        get() = mainIcon?.id == from.first && companionIcon?.id == from.second
     val progress = Animatable(0f)
 }
 
@@ -100,8 +108,8 @@ internal class LunarisBarLiquidMotion(
     // and the actual palette. A missing companion must never blank the main chip.
     val overlayAlpha: Float
         get() {
-            if (exchange == null || displayed.second == null ||
-                mainBounds == null || companionBounds == null || gapOrigin == null ||
+            if (exchange?.hasIcons != true || displayed.second == null ||
+                mainBounds?.isEmpty != false || companionBounds?.isEmpty != false || gapOrigin == null ||
                 mainPalette == null || companionPalette == null
             ) return 0f
             return liquidSmooth((merge - 0.05f) / 0.38f)
@@ -175,7 +183,8 @@ internal fun rememberLunarisBarLiquidMotion(
         if (motion.displayed != target) {
             if (target.second != null && motion.displayed.second != null) {
                 val next = LiquidExchange(motion.displayed, target,
-                    motion.mainPalette, motion.companionPalette)
+                    motion.mainPalette, motion.companionPalette,
+                    motion.mainAnchor, motion.companionAnchor)
                 motion.exchange = next
                 complete(next)
             } else {
@@ -267,25 +276,24 @@ private fun iconCenter(motion: LunarisBarLiquidMotion, main: Boolean, bounds: Re
 }
 
 @Composable
-private fun LiquidTravelIcon(chip: PopupChipModel.Shown, iconSize: Dp) {
-    LunarisBarContentTheme(chip.popupContent, chip.chipId) {
-        val colors = LocalLunarisBarColors.current
-        val utility = (chip.popupContent as? PopupContentModel.Utility)?.card
-        val media = (chip.popupContent as? PopupContentModel.Media)?.model
-        val event = chip.popupContent as? PopupContentModel.SystemEvent
-        val glyph = media?.artworkIcon ?: chip.icons.firstOrNull()?.icon
-        Box(Modifier.size(iconSize).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            if (utility != null) {
-                androidx.compose.material3.Icon(lunarisBarUtilityGlyph(utility.type), null,
-                    Modifier.size(iconSize), tint = colors.miniContent)
-            } else if (glyph != null) {
-                Icon(glyph, Modifier.size(iconSize), tint = when {
-                    chip.popupContent is PopupContentModel.ScreenRecord -> IslandAccents.Recording
-                    event?.kind == SystemEventKind.Charging -> IslandAccents.Battery
-                    media != null || chip.icons.firstOrNull()?.tint == false -> Color.Unspecified
-                    else -> colors.miniContent
-                })
-            }
+private fun LiquidTravelIcon(chip: PopupChipModel.Shown, iconSize: Dp, tint: Color) {
+    // Reuse the resolved slot palette. Do not run the full activity theme
+    // (including artwork extraction) again for transient traveling icons.
+    val utility = (chip.popupContent as? PopupContentModel.Utility)?.card
+    val media = (chip.popupContent as? PopupContentModel.Media)?.model
+    val event = chip.popupContent as? PopupContentModel.SystemEvent
+    val glyph = media?.artworkIcon ?: chip.icons.firstOrNull()?.icon
+    Box(Modifier.size(iconSize).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        if (utility != null) {
+            androidx.compose.material3.Icon(lunarisBarUtilityGlyph(utility.type), null,
+                Modifier.size(iconSize), tint = tint)
+        } else if (glyph != null) {
+            Icon(glyph, Modifier.size(iconSize), tint = when {
+                chip.popupContent is PopupContentModel.ScreenRecord -> IslandAccents.Recording
+                event?.kind == SystemEventKind.Charging -> IslandAccents.Battery
+                media != null || chip.icons.firstOrNull()?.tint == false -> Color.Unspecified
+                else -> tint
+            })
         }
     }
 }
@@ -308,6 +316,15 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
     val incomingTarget = if (mainStays) toSide else toMain
     val sameOutgoing = fromMain?.chipId == outgoingTarget?.chipId
     val sameIncoming = fromSide?.chipId == incomingTarget?.chipId
+    val defaultTint = LocalLunarisBarColors.current.miniContent
+    val mainTint = exchange?.mainPalette?.content ?: defaultTint
+    val sideTint = exchange?.companionPalette?.content ?: defaultTint
+    fun tintFor(chip: PopupChipModel.Shown?): Color =
+        when (chip?.chipId) {
+            fromMain?.chipId -> mainTint
+            fromSide?.chipId -> sideTint
+            else -> defaultTint
+        }
 
     Layout(
         modifier = Modifier.size(width = gap, height = diameter)
@@ -363,13 +380,13 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
                 }
             },
         content = {
-            if (exchange != null) {
-                Box { fromMain?.let { LiquidTravelIcon(it, iconSize) } }
-                Box { if (!sameOutgoing) outgoingTarget?.let { LiquidTravelIcon(it, iconSize) } }
-                Box { fromSide?.let { LiquidTravelIcon(it, iconSize) } }
-                Box { if (!sameIncoming) incomingTarget?.let { LiquidTravelIcon(it, iconSize) } }
-                Box { LiquidTravelLabel(fromMain) }
-                Box { LiquidTravelLabel(toMain) }
+            if (exchange?.hasIcons == true) {
+                Box { fromMain?.let { LiquidTravelIcon(it, iconSize, mainTint) } }
+                Box { if (!sameOutgoing) outgoingTarget?.let { LiquidTravelIcon(it, iconSize, tintFor(it)) } }
+                Box { fromSide?.let { LiquidTravelIcon(it, iconSize, sideTint) } }
+                Box { if (!sameIncoming) incomingTarget?.let { LiquidTravelIcon(it, iconSize, tintFor(it)) } }
+                Box { LiquidTravelLabel(fromMain, mainTint) }
+                Box { LiquidTravelLabel(toMain, tintFor(toMain)) }
             }
         },
     ) { measurables, constraints ->
@@ -399,6 +416,12 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
             val incoming = point(sidePoint, if (incomingStartsAtMain) sidePoint else mainPoint,
                 if (mainStays) 0f else -direction)
             val scale = 1f - 0.36f * arch
+            val mainSize = exchange.mainIcon?.diameter ?: iconSize.toPx()
+            val sideSize = exchange.companionIcon?.diameter ?: iconSize.toPx()
+            val outSize = if (mainStays) mainSize else mainSize + (sideSize - mainSize) * t
+            val inSize = if (mainStays) sideSize else sideSize + (mainSize - sideSize) * t
+            val outScale = scale * outSize / iconSize.toPx().coerceAtLeast(1f)
+            val inScale = scale * inSize / iconSize.toPx().coerceAtLeast(1f)
             val fade = liquidSmooth((t - 0.22f) / 0.56f)
             val alpha = motion.overlayAlpha
             fun place(index: Int, center: Offset, opacity: Float, iconScale: Float) {
@@ -415,10 +438,10 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
                     clip = false
                 }
             }
-            place(0, outgoing, if (sameOutgoing) 1f else 1f - fade, scale)
-            place(1, outgoing, if (sameOutgoing) 0f else fade, scale)
-            place(2, incoming, if (sameIncoming) 1f else 1f - fade, scale)
-            place(3, incoming, if (sameIncoming) 0f else fade, scale)
+            place(0, outgoing, if (sameOutgoing) 1f else 1f - fade, outScale)
+            place(1, outgoing, if (sameOutgoing) 0f else fade, outScale)
+            place(2, incoming, if (sameIncoming) 1f else 1f - fade, inScale)
+            place(3, incoming, if (sameIncoming) 0f else fade, inScale)
             // Labels yield before the icons cross and return after the landing.
             // Keep them within the main lobe instead of sliding into the clock.
             val labelCenter = Offset((mainPoint.x + (m.right - origin.x)) / 2f, mainPoint.y)
@@ -432,13 +455,11 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
 }
 
 @Composable
-private fun LiquidTravelLabel(chip: PopupChipModel.Shown?) {
+private fun LiquidTravelLabel(chip: PopupChipModel.Shown?, tint: Color) {
     if (chip == null || chip.chipText.isNullOrBlank() ||
         chip.popupContent is PopupContentModel.Media) return
-    LunarisBarContentTheme(chip.popupContent, chip.chipId) {
-        Text(chip.chipText.orEmpty(), color = LocalLunarisBarColors.current.miniContent,
-            style = MaterialTheme.typography.labelLarge, maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 100.dp).clearAndSetSemantics {})
-    }
+    Text(chip.chipText.orEmpty(), color = tint,
+        style = MaterialTheme.typography.labelLarge, maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 100.dp).clearAndSetSemantics {})
 }
