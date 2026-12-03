@@ -6,6 +6,16 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -24,6 +34,7 @@ internal fun LunarisBarChipRow(
     spacing: Dp,
     companion: Boolean,
     modifier: Modifier = Modifier,
+    cameraBounds: Rect? = null,
     content: @Composable () -> Unit,
 ) {
     if (!centerCamera) {
@@ -37,7 +48,14 @@ internal fun LunarisBarChipRow(
         }
         return
     }
-    Layout(content = content, modifier = modifier) { measurables, constraints ->
+    val cameraMotion = LocalLunarisBarCameraMotion.current
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Layout(
+        content = content,
+        modifier = if (cameraBounds != null) modifier.onGloballyPositioned {
+            coordinates = it
+        } else modifier,
+    ) { measurables, constraints ->
         val gapIndex = measurables.indexOfFirst { it.layoutId == LunarisBarCameraGap }
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val gap = measurables[gapIndex].measure(childConstraints)
@@ -64,16 +82,47 @@ internal fun LunarisBarChipRow(
         val width = constraints.constrainWidth(2 * (sideWidth + space) + gap.width)
         val height = constraints.constrainHeight((start + gap + end).maxOf { it.height })
         layout(width, height) {
-            fun placeSide(children: List<Placeable>, left: Int) {
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            val fadeDistance = minOf(8.dp.toPx(),
+                ((gap.width - (cameraBounds?.width ?: 0f)) / 2f + space).coerceAtLeast(1f))
+            fun placeSide(children: List<Placeable>, left: Int, atEnd: Boolean) {
                 var x = left
-                children.forEach {
-                    it.placeRelative(x, (height - it.height) / 2)
-                    x += it.width + space
+                children.forEach { child ->
+                    val y = (height - child.height) / 2
+                    if (cameraBounds == null) {
+                        child.placeRelative(x, y)
+                    } else {
+                        val physicalX = if (rtl) width - x - child.width else x
+                        val onRight = atEnd != rtl
+                        child.placeWithLayer(physicalX, y) {
+                            // Read the shared motion state as well as the live
+                            // layout coordinates; layer translations need not
+                            // trigger a new measurement on every animation frame.
+                            cameraMotion()
+                            val position = coordinates
+                            alpha = if (position != null && position.isAttached) {
+                                val a = position.localToWindow(Offset(physicalX.toFloat(), y.toFloat()))
+                                val b = position.localToWindow(
+                                    Offset((physicalX + child.width).toFloat(),
+                                        (y + child.height).toFloat())
+                                )
+                                if (!a.x.isFinite() || !a.y.isFinite() ||
+                                    !b.x.isFinite() || !b.y.isFinite()) 1f
+                                else if (minOf(a.y, b.y) >= cameraBounds.bottom ||
+                                    maxOf(a.y, b.y) <= cameraBounds.top) 1f
+                                else lunarisBarCameraClearance(
+                                    minOf(a.x, b.x), maxOf(a.x, b.x),
+                                    cameraBounds, onRight, fadeDistance,
+                                )
+                            } else 1f
+                        }
+                    }
+                    x += child.width + space
                 }
             }
-            placeSide(start, 0)
+            placeSide(start, 0, false)
             gap.placeRelative((width - gap.width) / 2, (height - gap.height) / 2)
-            placeSide(end, width - end.rowWidth())
+            placeSide(end, width - end.rowWidth(), true)
         }
     }
 }

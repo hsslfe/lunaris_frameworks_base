@@ -23,6 +23,8 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
@@ -57,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +88,8 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotification
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
 
 /**
  * Number of concurrently active tasks at which the island starts showing an icon-only companion
@@ -589,6 +594,7 @@ private fun LunarisBarContainer(
                     balanceCompanion = balanceCompanion,
                     diameter = companionDiameter,
                     collapseForShade = collapseForShade,
+                    allowPagingPreview = showCompanionChip && !popupVisible && !mediaArrival,
                     onGesture = { x, y ->
                         val gesture =
                             when {
@@ -642,9 +648,91 @@ private fun LunarisBarContainer(
                 return@LunarisBarPositionedContent
             }
             val collapsedFrames = remember { LunarisBarCollapsedFrames() }
-            val geometryEnabled = !settings.isReducedMotion && !mediaArrival &&
-                !popupVisible && !collapseForShade && showCompanionChip
+            val geometryEnabled = !settings.isReducedMotion && ValueAnimator.areAnimatorsEnabled() &&
+                !mediaArrival && !popupVisible && !collapseForShade && showCompanionChip
             val gapPx = with(LocalDensity.current) { DynamicIslandCompanionGap.toPx() }
+            val swipeScope = rememberCoroutineScope()
+            val swipeThreshold = with(LocalDensity.current) { 36.dp.toPx() }
+            val maxFollow = with(LocalDensity.current) { 40.dp.toPx() }
+            var fingerDown by remember { mutableStateOf(false) }
+            var swipeX by remember { mutableFloatStateOf(0f) }
+            var swipeY by remember { mutableFloatStateOf(0f) }
+            var swipeOrigin by remember { mutableFloatStateOf(0f) }
+            var liveOffset by remember { mutableFloatStateOf(0f) }
+            var handingOffOffset by remember { mutableStateOf(false) }
+            var returnJob by remember { mutableStateOf<Job?>(null) }
+            val returnOffset = remember { Animatable(0f) }
+            val pageStep by remember(settings, geometryEnabled, chips.size) {
+                androidx.compose.runtime.derivedStateOf {
+                    if (fingerDown && geometryEnabled && chips.size > 1)
+                        lunarisBarSwipePageStep(settings, swipeX, swipeY) else 0
+                }
+            }
+            val previewId = if (pageStep != 0)
+                chips[(selectedIndex + pageStep).mod(chips.size)].chipId else null
+            val latestChips by rememberUpdatedState(chips)
+            val canPreview by rememberUpdatedState(geometryEnabled)
+            val seekState = remember { SeekableTransitionState(selectedChip.chipId) }
+            val pageTransition = rememberTransition(seekState, label = "dynamic_island_chip")
+            LaunchedEffect(selectedChip.chipId, previewId, fingerDown, settings.isReducedMotion,
+                collapseForShade, popupVisible) {
+                val target = previewId
+                if (target != null) {
+                    // Reversing before release crosses zero on the same page.
+                    if (seekState.currentState == selectedChip.chipId &&
+                        seekState.targetState != selectedChip.chipId &&
+                        seekState.targetState != target) {
+                        seekState.seekTo(0f, seekState.targetState)
+                        seekState.snapTo(selectedChip.chipId)
+                    }
+                    snapshotFlow {
+                        (abs(swipeX) / (swipeThreshold * 2f)).coerceIn(0f, 0.95f)
+                    }.collect { fraction -> seekState.seekTo(fraction, target) }
+                } else if (settings.isReducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+                    seekState.snapTo(selectedChip.chipId)
+                    collapsedFrames.recordRestMain(selectedChip.chipId)
+                } else {
+                    seekState.animateTo(selectedChip.chipId)
+                    collapsedFrames.recordRestMain(selectedChip.chipId)
+                }
+            }
+            val finishGesture by rememberUpdatedState<(Float, Float) -> Boolean>({ x, y ->
+                val gesture = when {
+                    abs(y) >= swipeThreshold && abs(y) > abs(x) ->
+                        if (y < 0f) "gesture_swipe_up" to "expand"
+                        else "gesture_swipe_down" to "notifications"
+                    x <= -swipeThreshold -> "gesture_swipe_left" to "next_card"
+                    x >= swipeThreshold -> "gesture_swipe_right" to "previous_card"
+                    else -> null
+                }
+                if (gesture != null) {
+                    val launchable = withIslandLaunch(selectedChip)
+                    lunarisBarAction(settings.text(gesture.first, gesture.second), context,
+                        launchable, launchable.showPopup, ::selectRelative, ::selectCard)
+                }
+                gesture != null
+            })
+            fun returnFromDrag(offset: Float, switched: Boolean) {
+                returnJob?.cancel()
+                handingOffOffset = true
+                returnJob = swipeScope.launch {
+                    returnOffset.snapTo(offset)
+                    handingOffOffset = false
+                    if (switched) returnOffset.snapTo(0f)
+                    else returnOffset.animateTo(
+                        0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium),
+                    )
+                }
+            }
+            val dragState = remember {
+                androidx.compose.runtime.derivedStateOf {
+                    if (fingerDown || handingOffOffset) liveOffset else returnOffset.value
+                }
+            }
+            LaunchedEffect(alignment, settings.offsetX, cutoutSpec.windowWidthPx) {
+                collapsedFrames.clearRestMain()
+            }
             SideEffect {
                 if (!showCompanion || !showCompanionChip || companionChip == null)
                     collapsedFrames.clearCompanion()
@@ -689,9 +777,48 @@ private fun LunarisBarContainer(
                     }
                 }
 
-                AnimatedContent(
-                    targetState = selectedChip.chipId,
-                    modifier = Modifier.weight(1f, fill = false),
+                pageTransition.AnimatedContent(
+                    modifier = Modifier.weight(1f, fill = false)
+                        .pointerInput(settings, collapseForShade, chips.size) {
+                            if (collapseForShade) return@pointerInput
+                            detectDragGestures(
+                                onDragStart = {
+                                    returnJob?.cancel()
+                                    swipeOrigin = if (handingOffOffset) liveOffset else returnOffset.value
+                                    handingOffOffset = false
+                                    liveOffset = swipeOrigin
+                                    swipeX = 0f
+                                    swipeY = 0f
+                                    fingerDown = true
+                                },
+                                onDrag = { change, amount ->
+                                    swipeX += amount.x
+                                    swipeY += amount.y
+                                    val paging = canPreview && latestChips.size > 1 &&
+                                        lunarisBarSwipePageStep(settings, swipeX, swipeY) != 0
+                                    // The seekable transition supplies the original
+                                    // slide while paging. Do not translate it twice.
+                                    liveOffset = if (paging) 0f else
+                                        (swipeOrigin + swipeX * 0.5f).coerceIn(-maxFollow, maxFollow)
+                                    if (abs(swipeX) > 8f || abs(swipeY) > 8f) change.consume()
+                                },
+                                onDragEnd = {
+                                    val offset = liveOffset
+                                    val switched = finishGesture(swipeX, swipeY)
+                                    fingerDown = false
+                                    swipeX = 0f
+                                    swipeY = 0f
+                                    returnFromDrag(offset, switched)
+                                },
+                                onDragCancel = {
+                                    val offset = liveOffset
+                                    fingerDown = false
+                                    swipeX = 0f
+                                    swipeY = 0f
+                                    returnFromDrag(offset, false)
+                                },
+                            )
+                        },
                     contentAlignment =
                         when (alignment) {
                             LunarisBarAlignment.LEFT -> AbsoluteAlignment.CenterLeft
@@ -775,16 +902,9 @@ private fun LunarisBarContainer(
                                     ))
                         }) using SizeTransform(clip = false)
                     },
-                    label = "dynamic_island_chip",
                 ) { chipId ->
                     val chip = chips.firstOrNull { it.chipId == chipId } ?: return@AnimatedContent
                     val launchableChip = withIslandLaunch(chip)
-                    val currentChip by rememberUpdatedState(launchableChip)
-                    var dragAccumulator by remember(chipId, chips.size) { mutableFloatStateOf(0f) }
-                    var verticalDragAccumulator by
-                        remember(chipId, chips.size) { mutableFloatStateOf(0f) }
-                    val dragOffset = remember(chipId, chips.size) { Animatable(0f) }
-                    val dragState = dragOffset.asState()
                     // Mirror the existing visibility clock only for drawing
                     // ownership. The slide/fade transform above is unchanged.
                     val pageOpacity = transition.animateFloat(
@@ -806,15 +926,15 @@ private fun LunarisBarContainer(
                     DisposableEffect(collapsedFrames, chipId) {
                         onDispose { collapsedFrames.removePage(chipId) }
                     }
-                    val thresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
-                    val maxFollowPx = with(LocalDensity.current) { 40.dp.toPx() }
-                    val dragScope = rememberCoroutineScope()
-
                     // This wrapper records the raw sliding footprint. The
                     // child layer can correct collision without feeding the
                     // corrected coordinate back into the next frame.
                     Box(Modifier.onGloballyPositioned {
                         collapsedFrames.updatePage(chipId, it, pageOpacity, dragState)
+                        if (!fingerDown && seekState.currentState == seekState.targetState &&
+                            chipId == selectedChip.chipId && dragState.value == 0f) {
+                            collapsedFrames.recordRestMain(chipId)
+                        }
                     }) {
                         CompositionLocalProvider(
                             LocalLunarisBarContentVisibility provides {
@@ -824,6 +944,12 @@ private fun LunarisBarContainer(
                             },
                             LocalLunarisBarPageGlowVisibility provides {
                                 if (geometryEnabled) pageOpacity.value else 1f
+                            },
+                            LocalLunarisBarCameraMotion provides {
+                                seekState.fraction
+                                pageOpacity.value
+                                dragState.value
+                                Unit
                             },
                         ) {
                             LunarisBarChip(
@@ -845,119 +971,13 @@ private fun LunarisBarContainer(
                                 onCard = ::selectCard,
                                 modifier =
                                     Modifier.graphicsLayer {
-                                        val drag = dragOffset.value
-                                        translationX = drag + if (geometryEnabled && showCompanion &&
-                                            companionChip != null) {
+                                        val drag = dragState.value
+                                        translationX = drag + if (geometryEnabled &&
+                                            (fingerDown || seekState.currentState != seekState.targetState ||
+                                                drag != 0f || (showCompanion && companionChip != null))) {
                                             collapsedFrames.correction(chipId, drag, companionOnRight, gapPx)
                                         } else 0f
-                                    }
-                                        .pointerInput(chips.size, chip.chipId, settings, collapseForShade) {
-                                            if (collapseForShade) return@pointerInput
-                                            detectDragGestures(
-                                                onDragEnd = {
-                                                    val switched =
-                                                        when {
-                                                            abs(verticalDragAccumulator) >= thresholdPx &&
-                                                                abs(verticalDragAccumulator) >
-                                                                    abs(dragAccumulator) -> {
-                                                                lunarisBarAction(
-                                                                    settings.text(
-                                                                        if (verticalDragAccumulator < 0)
-                                                                            "gesture_swipe_up"
-                                                                        else "gesture_swipe_down",
-                                                                        if (verticalDragAccumulator < 0)
-                                                                            "expand"
-                                                                        else "notifications",
-                                                                    ),
-                                                                    context,
-                                                                    currentChip,
-                                                                    currentChip.showPopup,
-                                                                    ::selectRelative,
-                                                                    ::selectCard,
-                                                                )
-                                                                true
-                                                            }
-                                                            dragAccumulator <= -thresholdPx -> {
-                                                                lunarisBarAction(
-                                                                    settings.text(
-                                                                        "gesture_swipe_left",
-                                                                        "next_card",
-                                                                    ),
-                                                                    context,
-                                                                    currentChip,
-                                                                    currentChip.showPopup,
-                                                                    ::selectRelative,
-                                                                    ::selectCard,
-                                                                )
-                                                                true
-                                                            }
-                                                            dragAccumulator >= thresholdPx -> {
-                                                                lunarisBarAction(
-                                                                    settings.text(
-                                                                        "gesture_swipe_right",
-                                                                        "previous_card",
-                                                                    ),
-                                                                    context,
-                                                                    currentChip,
-                                                                    currentChip.showPopup,
-                                                                    ::selectRelative,
-                                                                    ::selectCard,
-                                                                )
-                                                                true
-                                                            }
-                                                            else -> false
-                                                        }
-                                                    dragAccumulator = 0f
-                                                    verticalDragAccumulator = 0f
-                                                    dragScope.launch {
-                                                        if (switched) {
-                                                            dragOffset.snapTo(0f)
-                                                        } else {
-                                                            dragOffset.animateTo(
-                                                                targetValue = 0f,
-                                                                animationSpec =
-                                                                    spring(
-                                                                        dampingRatio =
-                                                                            Spring.DampingRatioMediumBouncy,
-                                                                        stiffness = Spring.StiffnessMedium,
-                                                                    ),
-                                                            )
-                                                        }
-                                                    }
-                                                },
-                                                onDragCancel = {
-                                                    dragAccumulator = 0f
-                                                    verticalDragAccumulator = 0f
-                                                    dragScope.launch {
-                                                        dragOffset.animateTo(
-                                                            targetValue = 0f,
-                                                            animationSpec =
-                                                                spring(
-                                                                    dampingRatio =
-                                                                        Spring.DampingRatioMediumBouncy,
-                                                                    stiffness = Spring.StiffnessMedium,
-                                                                ),
-                                                        )
-                                                    }
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    dragAccumulator += dragAmount.x
-                                                    verticalDragAccumulator += dragAmount.y
-                                                    val target =
-                                                        (dragAccumulator * 0.5f).coerceIn(
-                                                            -maxFollowPx,
-                                                            maxFollowPx,
-                                                        )
-                                                    dragScope.launch { dragOffset.snapTo(target) }
-                                                    if (
-                                                        abs(dragAccumulator) > 8f ||
-                                                            abs(verticalDragAccumulator) > 8f
-                                                    ) {
-                                                        change.consume()
-                                                    }
-                                                },
-                                            )
-                                        },
+                                    },
                                 onTap = { if (chip.isPopupShown) chip.hidePopup() else chip.showPopup() },
                             )
                         }

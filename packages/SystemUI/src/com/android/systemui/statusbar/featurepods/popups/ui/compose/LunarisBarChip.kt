@@ -614,6 +614,7 @@ private fun LunarisBarChipContent(
     ) {
         LunarisBarChipRow(
             centerCamera = !companion && !resting && alignment == LunarisBarAlignment.CENTER,
+            cameraBounds = if (!measuring) cutoutSpec.cutoutBounds else null,
             spacing = 5.dp * scale,
             companion = companion,
             modifier =

@@ -55,6 +55,13 @@ internal class LunarisBarCollapsedFrames {
 
     private val pages = mutableStateMapOf<PopupChipId, Page>()
     private var companion by mutableStateOf<Companion?>(null)
+    private var restMain by mutableStateOf<Rect?>(null)
+
+    fun recordRestMain(id: PopupChipId) {
+        pages[id]?.bounds?.let { if (restMain != it) restMain = it }
+    }
+
+    fun clearRestMain() { restMain = null }
 
     fun updatePage(id: PopupChipId, coordinates: LayoutCoordinates,
         opacity: State<Float>, drag: State<Float>) {
@@ -76,14 +83,38 @@ internal class LunarisBarCollapsedFrames {
     fun clearCompanion() { companion = null }
 
     private fun shift(page: Page, drag: Float, onRight: Boolean, gapPx: Float): Float {
-        val side = companion?.takeIf { it.onRight == onRight }?.bounds ?: return 0f
-        if (page.bounds.bottom <= side.top || page.bounds.top >= side.bottom) return 0f
         val delta = drag * page.scale
         val gap = gapPx * page.scale
-        return if (onRight) {
-            minOf(0f, side.left - gap - page.bounds.right - delta) / page.scale
-        } else {
-            maxOf(0f, side.right + gap - page.bounds.left - delta) / page.scale
+        val side = companion?.takeIf { it.onRight == onRight }?.bounds
+        val rest = restMain
+        // Reserve a small travel margin on the clock/status-icon side of the
+        // settled pill. This is a placement correction, never a drawing clip.
+        // Account for a changing pill width so the target can settle naturally.
+        val extra = gap + maxOf(0f, page.bounds.width - (rest?.width ?: page.bounds.width)) / 2f
+        var minLeft = rest?.let { it.left - extra } ?: Float.NEGATIVE_INFINITY
+        var maxRight = rest?.let { it.right + extra } ?: Float.POSITIVE_INFINITY
+        if (side != null && page.bounds.bottom > side.top && page.bounds.top < side.bottom) {
+            if (onRight) maxRight = side.left - gap
+            else minLeft = side.right + gap
+        }
+        if (maxRight - minLeft < page.bounds.width) {
+            // Companion separation has priority when a wide transient frame
+            // cannot fit in the previous main slot.
+            if (side != null) {
+                if (onRight) minLeft = maxRight - page.bounds.width
+                else maxRight = minLeft + page.bounds.width
+            } else {
+                val center = (minLeft + maxRight) / 2f
+                minLeft = center - page.bounds.width / 2f
+                maxRight = center + page.bounds.width / 2f
+            }
+        }
+        val left = page.bounds.left + delta
+        val right = page.bounds.right + delta
+        return when {
+            left < minLeft -> (minLeft - left) / page.scale
+            right > maxRight -> (maxRight - right) / page.scale
+            else -> 0f
         }
     }
 
@@ -109,5 +140,36 @@ internal class LunarisBarCollapsedFrames {
             }
             .maxOfOrNull { it.value.opacity.value } ?: return 1f
         return lunarisBarCollisionEase((page.opacity.value - otherOpacity) / 0.12f)
+    }
+}
+
+/** Re-evaluate real window-space camera clearance when an ancestor animates. */
+internal val LocalLunarisBarCameraMotion = compositionLocalOf<() -> Unit> { {} }
+
+/** Fade a moving label before it reaches the physical camera, without resizing it. */
+internal fun lunarisBarCameraClearance(
+    left: Float,
+    right: Float,
+    camera: Rect,
+    onRight: Boolean,
+    fadeDistance: Float,
+): Float {
+    val distance = if (onRight) left - camera.right else camera.left - right
+    return lunarisBarCollisionEase(distance / fadeDistance.coerceAtLeast(1f))
+}
+
+/** Follow only horizontal gestures which are actually configured to page. */
+internal fun lunarisBarSwipePageStep(
+    settings: com.android.internal.util.lunaris.LunarisBarSettings,
+    x: Float,
+    y: Float,
+): Int {
+    if (kotlin.math.abs(x) <= kotlin.math.abs(y) || x == 0f) return 0
+    val action = if (x < 0f) settings.text("gesture_swipe_left", "next_card")
+        else settings.text("gesture_swipe_right", "previous_card")
+    return when (action) {
+        "next_card" -> 1
+        "previous_card" -> -1
+        else -> 0
     }
 }
