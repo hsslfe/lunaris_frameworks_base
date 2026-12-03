@@ -33,7 +33,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsGradientSettings
-import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
+import com.android.systemui.qs.panels.shared.model.LunarisQsMediaAppearance
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsPhotoFrame
@@ -391,19 +391,19 @@ constructor(
     val mediaMotionArt: StateFlow<Boolean> = boolSetting(MEDIA_MOTION_ART, false)
     val mediaArtworkGradient: StateFlow<Boolean> = boolSetting(MEDIA_ARTWORK_GRADIENT, false)
     // Observe both keys for the selected user in one flow, including legacy migration.
-    val mediaPlayerAppearance: StateFlow<MediaPlayerAppearance> =
+    val mediaPlayerAppearance: StateFlow<LunarisQsMediaAppearance> =
         userRepository.selectedUserInfo.flatMapLatest { user ->
             secureSettings.observerFlow(user.id, MEDIA_PLAYER_APPEARANCE, MEDIA_ARTWORK_GRADIENT)
                 .onStart { emit(Unit) }
                 .map {
                     val value = secureSettings.getIntForUser(MEDIA_PLAYER_APPEARANCE, -1, user.id)
                     if (value == -1 && secureSettings.getIntForUser(MEDIA_ARTWORK_GRADIENT, 0, user.id) != 0) {
-                        MediaPlayerAppearance.ALBUM_ART_GRADIENT
-                    } else MediaPlayerAppearance.fromSetting(value)
+                        LunarisQsMediaAppearance.ALBUM_ART_GRADIENT
+                    } else LunarisQsMediaAppearance.fromSetting(value)
                 }
         }.flowOn(backgroundDispatcher)
             .distinctUntilChanged()
-            .stateIn(applicationScope, SharingStarted.Eagerly, MediaPlayerAppearance.ALBUM_IMAGE)
+            .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsMediaAppearance.DEFAULT)
 
     val gridColumns: StateFlow<Map<AxQsGridLayout, Int>> =
         gridSettings(AxQsGridLayout.entries, ::gridColumnsKey)
@@ -682,7 +682,7 @@ constructor(
     fun setMediaArtworkGradient(enabled: Boolean) =
         putInt(MEDIA_ARTWORK_GRADIENT, enabled.toSetting())
 
-    fun setMediaPlayerAppearance(appearance: MediaPlayerAppearance) =
+    fun setMediaPlayerAppearance(appearance: LunarisQsMediaAppearance) =
         putInt(MEDIA_PLAYER_APPEARANCE, appearance.settingValue)
 
     fun setTileGap(gap: Int) = putInt(TILE_GAP, gap.coerceIn(LunarisQsSpacing.TILE_GAP_RANGE))

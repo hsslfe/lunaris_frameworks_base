@@ -112,7 +112,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
-import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
+import com.android.systemui.qs.panels.shared.model.LunarisQsMediaAppearance
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsSpacing
@@ -364,24 +364,26 @@ fun LunariQsPanelSettings(
                     SettingsChoice(
                         title = stringResource(R.string.ax_qs_settings_media_player_appearance),
                         selected = viewModel.mediaPlayerAppearance.settingValue,
-                        options = MediaPlayerAppearance.entries.map { appearance ->
+                        options = LunarisQsMediaAppearance.entries.map { appearance ->
                             appearance.settingValue to stringResource(
                                 when (appearance) {
-                                    MediaPlayerAppearance.ALBUM_IMAGE ->
+                                    LunarisQsMediaAppearance.DEFAULT ->
+                                        R.string.ax_qs_settings_media_appearance_default
+                                    LunarisQsMediaAppearance.ALBUM_IMAGE ->
                                         R.string.ax_qs_settings_media_appearance_image
-                                    MediaPlayerAppearance.BLURRED_ALBUM_IMAGE ->
+                                    LunarisQsMediaAppearance.BLURRED_ALBUM_IMAGE ->
                                         R.string.ax_qs_settings_media_appearance_blur
-                                    MediaPlayerAppearance.ALBUM_ART_GRADIENT ->
+                                    LunarisQsMediaAppearance.ALBUM_ART_GRADIENT ->
                                         R.string.ax_qs_settings_media_artwork_gradient
-                                    MediaPlayerAppearance.SOLID_COLOR ->
+                                    LunarisQsMediaAppearance.SOLID_COLOR ->
                                         R.string.ax_qs_settings_media_appearance_solid
-                                    MediaPlayerAppearance.SOLID_GRADIENT ->
+                                    LunarisQsMediaAppearance.SOLID_GRADIENT ->
                                         R.string.ax_qs_settings_media_appearance_gradient
                                 }
                             )
                         },
                         onSelect = {
-                            viewModel.setMediaPlayerAppearance(MediaPlayerAppearance.fromSetting(it))
+                            viewModel.setMediaPlayerAppearance(LunarisQsMediaAppearance.fromSetting(it))
                         },
                     )
                 }

@@ -85,6 +85,7 @@ import com.android.systemui.qs.panels.shared.model.AxMediaSurface
 import com.android.systemui.qs.panels.shared.model.AxQsControl
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
+import com.android.systemui.qs.panels.shared.model.LunarisQsMediaAppearance
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.ui.compose.AxNotificationMediaCornerRadius
@@ -269,7 +270,11 @@ fun AxMediaPanel(
         },
         pagerIndicator = { pagerState ->
             if (span != AxQsSpan.MediaMin) {
-                val useSurfaceColors = false // Explicit media appearances are contrast-protected.
+                val appearance by viewModel.qsMediaPlayerAppearance.collectAsStateWithLifecycle()
+                val useSurfaceColors =
+                    appearance == LunarisQsMediaAppearance.DEFAULT &&
+                        surface == AxMediaSurface.SEPARATE_QQS &&
+                        notificationMediaStyle == LunarisQsNotificationMediaStyle.ALBUM_COVER
                 PagerDots(
                     pagerState = pagerState,
                     activeColor =
@@ -343,10 +348,11 @@ private fun AxMediaCard(
             else -> AxMediaLayout.Compact
         }
     val appearance by viewModel.qsMediaPlayerAppearance.collectAsStateWithLifecycle()
+    val customAppearance = appearance.background
     // Modular controls and the modular notification media surface share this setting.
     // Leave the lockscreen host, playback-only tile and empty placeholder untouched.
     val useCustomAppearance = session != null && surface != AxMediaSurface.LOCKSCREEN &&
-        layout != AxMediaLayout.SingleTile
+        layout != AxMediaLayout.SingleTile && customAppearance != null
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var showExpandedPopup by remember(session?.key, isLandscape) { mutableStateOf(false) }
     val gutsVisible =
@@ -550,14 +556,14 @@ private fun AxMediaCard(
                     )
                 } else {
                     Box(Modifier.fillMaxSize()) {
-                        if (useCustomAppearance) {
+                        if (useCustomAppearance && customAppearance != null) {
                             // Preserve animated artwork for image backgrounds, but never place
                             // a video behind a selected solid or gradient appearance.
                             val showMotionBackground =
-                                appearance == MediaPlayerAppearance.ALBUM_IMAGE &&
+                                customAppearance == MediaPlayerAppearance.ALBUM_IMAGE &&
                                     (usesBackgroundArtwork || layout == AxMediaLayout.Box)
                             MediaPlayerAppearanceBackground(
-                                appearance = appearance,
+                                appearance = customAppearance,
                                 artwork = artwork,
                                 fallback = colorScheme?.background,
                                 track = songKey,
