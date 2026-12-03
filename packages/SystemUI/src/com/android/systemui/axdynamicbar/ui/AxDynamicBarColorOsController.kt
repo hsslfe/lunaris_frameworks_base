@@ -16,6 +16,7 @@
 
 package com.android.systemui.axdynamicbar.ui
 
+import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -83,8 +84,9 @@ constructor(
         combine(
             interactor.settings.isKeyguardEnabled,
             interactor.settings.isKeyguardColorOsStyleEnabled,
-        ) { keyguardEnabled, colorOsEnabled ->
-            keyguardEnabled && colorOsEnabled
+            interactor.settings.nowBarAppearance,
+        ) { keyguardEnabled, colorOsEnabled, nowBar ->
+            AxDynamicBarSettings.resolveKeyguardColorOsMode(keyguardEnabled, colorOsEnabled, nowBar)
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
@@ -96,11 +98,12 @@ constructor(
         combine(
             interactor.uiState,
             interactor.settings.isKeyguardMusicPillEnabled,
-        ) { state, musicPillEnabled ->
+            interactor.settings.nowBarAppearance,
+        ) { state, musicPillEnabled, nowBar ->
             !state.manuallyHidden &&
                 state.events.any { event ->
                     event.hasAssociatedLockscreenNotification() &&
-                        (musicPillEnabled || event !is IslandEvent.Media)
+                        (event !is IslandEvent.Media || if (nowBar.enabled) nowBar.music else musicPillEnabled)
                 }
         }
             .distinctUntilChanged()
@@ -118,29 +121,29 @@ constructor(
 
     private val stackGatingState: StateFlow<Pair<Boolean, Boolean>> = run {
         val lockscreenOrAod =
-            combine(
-                isModeActive,
-                interactor.isOnKeyguard,
-                interactor.isBouncerShowing,
-            ) { modeActive, onKeyguard, bouncer ->
-                modeActive && onKeyguard && !bouncer
+            combine(isModeActive, interactor.isOnKeyguard) { modeActive, onKeyguard ->
+                modeActive && onKeyguard
             }
         val shadeClosed =
             combine(
                 interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
                 interactor.isPanelExpanded,
-                keyguardExpansion.isExpanded,
-            ) { qsOpen, panelExpanded, kgExpanded ->
-                !qsOpen && !panelExpanded && !kgExpanded
+                interactor.isBouncerShowing,
+            ) { qsOpen, panelExpanded, bouncer ->
+                !qsOpen && (!panelExpanded || bouncer)
             }
-        combine(
-            lockscreenOrAod,
-            shadeClosed,
-            hasRevealableEvents,
-            _isRevealed,
-        ) { onKg, closed, hasEvents, revealed ->
-            val active = onKg && closed && (hasEvents || revealed)
-            active to (active && revealed)
+        val presentation =
+            combine(_isRevealed, keyguardExpansion.isExpanded, interactor.isBouncerShowing) {
+                revealed, activityExpanded, bouncer ->
+                Triple(revealed, activityExpanded, bouncer)
+            }
+        combine(lockscreenOrAod, shadeClosed, hasRevealableEvents, presentation) {
+            onKg, closed, hasEvents, (revealed, activityExpanded, bouncer) ->
+            // Opening the activity or authentication is not a request to reveal
+            // the native stack. Keep the ColorOS animator in its tucked state
+            // instead of cancelling it (which snaps all rows to full visibility).
+            val active = onKg && closed && (hasEvents || revealed || activityExpanded || bouncer)
+            active to (active && revealed && !activityExpanded && !bouncer)
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false to false)
@@ -234,6 +237,25 @@ constructor(
 
     fun shouldUseColorOsRevealFor(event: IslandEvent): Boolean =
         isModeActive.value && event.hasAssociatedLockscreenNotification()
+
+    fun canRevealFromNowBar(): Boolean {
+        val state = interactor.uiState.value
+        val nowBar = interactor.settings.nowBarAppearance.value
+        return nowBar.enabled && nowBar.colorOsSwipeUp &&
+            isModeActive.value && !isRevealed.value &&
+            !keyguardExpansion.isExpanded.value &&
+            interactor.isOnKeyguard.value && !interactor.isDozing.value &&
+            interactor.dozeAmount.value <= 0f && !interactor.isBouncerShowing.value &&
+            !interactor.isPanelExpanded.value && interactor.qsExpansion.value <= 0f &&
+            state.shouldShow && !state.manuallyHidden &&
+            state.events.any { it.hasAssociatedLockscreenNotification() }
+    }
+
+    fun revealFromNowBar(): Boolean {
+        if (!canRevealFromNowBar()) return false
+        reveal()
+        return isRevealed.value
+    }
 
     fun reveal() {
         if (!isModeActive.value ||
