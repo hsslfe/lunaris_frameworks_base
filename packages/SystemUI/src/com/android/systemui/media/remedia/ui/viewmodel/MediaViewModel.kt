@@ -63,6 +63,11 @@ constructor(
     @Assisted private val carouselVisibility: MediaCarouselVisibility,
 ) : ExclusiveActivatable() {
     private val hydrator = Hydrator("MediaViewModel")
+    val stockQsAppearance by hydrator.hydratedStateOf(
+        traceName = "stockQsAppearance",
+        initialValue = mediaSettingsRepository.stockQsAppearance.value,
+        source = mediaSettingsRepository.stockQsAppearance,
+    )
     private val seekBarStyle by
         hydrator.hydratedStateOf(
             traceName = "seekBarStyle",

@@ -12,6 +12,7 @@ enum class MediaPlayerAppearance(val settingValue: Int) {
 
     companion object {
         const val LOCKSCREEN_SETTING = "lockscreen_media_player_appearance"
+        const val STOCK_QS_SETTING = "qs_media_player_appearance"
 
         fun fromSetting(value: Int): MediaPlayerAppearance =
             entries.firstOrNull { it.settingValue == value } ?: ALBUM_IMAGE

@@ -46,6 +46,11 @@ constructor(
         else MediaPlayerAppearance.fromSetting(value)
     }.stateIn(applicationScope, SharingStarted.Eagerly, MediaPlayerAppearance.ALBUM_IMAGE)
 
+    val stockQsAppearance = systemSettingsRepository
+        .intSetting(MediaPlayerAppearance.STOCK_QS_SETTING, MediaPlayerAppearance.ALBUM_IMAGE.settingValue)
+        .map(MediaPlayerAppearance::fromSetting)
+        .stateIn(applicationScope, SharingStarted.Eagerly, MediaPlayerAppearance.ALBUM_IMAGE)
+
     // Keep notification/QS media on the existing key; the lockscreen owns its selection.
     val seekBarStyle =
         systemSettingsRepository

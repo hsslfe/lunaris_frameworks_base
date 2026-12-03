@@ -1501,6 +1501,7 @@ private fun ContentScope.MediaObject(
                 behavior = behavior,
                 onDismissed = onSwipeToDismiss,
                 modifier = Modifier,
+                useStockQsAppearance = true,
             )
         }
     } else {
