@@ -398,7 +398,10 @@ private fun MediaSeekBar(
             seekBarStyle == MediaSeekBarStyle.GLOWING ||
                 seekBarStyle == MediaSeekBarStyle.COMET_TRAIL ||
                 seekBarStyle == MediaSeekBarStyle.GRADIENT_WAVE ||
-                seekBarStyle == MediaSeekBarStyle.COS
+                seekBarStyle == MediaSeekBarStyle.COS ||
+                seekBarStyle == MediaSeekBarStyle.DUAL_TONE_GLASS ||
+                seekBarStyle == MediaSeekBarStyle.SOFT_GRADIENT ||
+                seekBarStyle == MediaSeekBarStyle.SEGMENTED_BARS
         ) 34.dp else SeekBarHeight
     val isPlaying = event.isPlaying
     val durationMs = event.duration
@@ -490,7 +493,10 @@ private fun MediaSeekBar(
                 seekBarStyle == MediaSeekBarStyle.GLOWING ||
                     seekBarStyle == MediaSeekBarStyle.COMET_TRAIL ||
                     seekBarStyle == MediaSeekBarStyle.GRADIENT_WAVE ||
-                    seekBarStyle == MediaSeekBarStyle.COS
+                    seekBarStyle == MediaSeekBarStyle.COS ||
+                    seekBarStyle == MediaSeekBarStyle.DUAL_TONE_GLASS ||
+                    seekBarStyle == MediaSeekBarStyle.SOFT_GRADIENT ||
+                    seekBarStyle == MediaSeekBarStyle.SEGMENTED_BARS
             ) {
                 StyledMediaSeekBar(
                     style = seekBarStyle,
