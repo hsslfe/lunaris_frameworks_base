@@ -159,6 +159,7 @@ internal fun LunarisBarStableSlot(
         // Leave the outer edges anchored and allow extension only into the
         // real companion gap. Even two maximally stretched chips cannot cross.
         val gapPx = DynamicIslandCompanionGap.toPx()
+        val liftLimit = 3.dp.toPx()
         layout(w, h) {
             child.placeWithLayer(0, (h - child.height) / 2) {
                 val paired = motion?.displayed?.second != null
@@ -168,7 +169,8 @@ internal fun LunarisBarStableSlot(
                 translationX = (w - child.width) * 0.5f + shift
                 scaleX = (w + delta).coerceAtLeast(1f) / child.width.coerceAtLeast(1)
                 scaleY = motion?.verticalScale(!companionSlot) ?: 1f
-                // Depth is simulated by scale only. Never move the slot up/down.
+                translationY = motion?.verticalOffset(h.toFloat(), liftLimit) ?: 0f
+                // The shared Spring Launch lift is bounded to the status bar.
                 // The unified renderer owns the whole contour during exchange.
                 // Modulated alpha avoids a rectangular offscreen clipping layer.
                 alpha = 1f - (motion?.overlayAlpha ?: 0f)
@@ -246,6 +248,7 @@ private fun LunarisBarChipContent(
     val settings = state.settings
     val liquidMotion = LocalLunarisBarLiquidMotion.current
     val liquidCompanion = LocalLunarisBarLiquidCompanion.current
+    val unlockRestore = LocalLunarisBarUnlockRestore.current
     val original = state.useOriginalMotion && !measuring
     val originalPopup = LocalLunarisBarOriginalPopupState.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -274,9 +277,10 @@ private fun LunarisBarChipContent(
             else liquidMotion.mainPress = premiumPressState
         }
     }
-    val arrival = remember { LunarisBarOriginalSpring(if (original) 0f else 1f) }
-    LaunchedEffect(original, settings.animationSpeed, settings.bounce) {
-        if (original) arrival.animateTo(1f, lunarisBarOriginalSpring(settings, 500f, 0.72f))
+    val arrival = remember { LunarisBarOriginalSpring(if (original && !unlockRestore) 0f else 1f) }
+    LaunchedEffect(original, settings.animationSpeed, settings.bounce, unlockRestore) {
+        if (unlockRestore) arrival.snapTo(1f)
+        else if (original) arrival.animateTo(1f, lunarisBarOriginalSpring(settings, 500f, 0.72f))
         else arrival.snapTo(1f)
     }
     val isShadeCollapsed by remember(shadeReveal) { derivedStateOf { shadeReveal?.value == 0f } }
@@ -370,9 +374,9 @@ private fun LunarisBarChipContent(
         (alignment == LunarisBarAlignment.LEFT) == (layoutDirection == LayoutDirection.Ltr)
     val cameraGap = if (companion) 0.dp else cutoutSpec.embeddedGapWidth
     val appear =
-        remember(companion) { Animatable(if (companion && !settings.isReducedMotion) 0.3f else 1f) }
-    LaunchedEffect(companion, settings.isReducedMotion, measuring) {
-        if (settings.isReducedMotion || measuring) appear.snapTo(1f)
+        remember(companion) { Animatable(if (companion && !settings.isReducedMotion && !unlockRestore) 0.3f else 1f) }
+    LaunchedEffect(companion, settings.isReducedMotion, measuring, unlockRestore) {
+        if (settings.isReducedMotion || measuring || unlockRestore) appear.snapTo(1f)
         else appear.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 480f))
     }
     val hideForPopup =
