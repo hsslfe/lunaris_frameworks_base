@@ -91,6 +91,7 @@ internal fun CircleChip(
     contentColor: Color,
     progress: Float?,
     modifier: Modifier = Modifier,
+    frosted: Boolean = true,
 ) {
     Box(
         modifier = modifier.size(CircleChipSize),
@@ -140,7 +141,8 @@ internal fun CircleChip(
         }
 
         Box(modifier = Modifier.size(CircleChipIconSize), contentAlignment = Alignment.Center) {
-            IslandPillEventIcon(event, tint = contentColor, animated = false)
+            if (frosted) IslandPillEventIcon(event, tint = contentColor, animated = false)
+            else PillEventIcon(event, tint = contentColor, animated = false)
         }
     }
 }
