@@ -169,7 +169,7 @@ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
 import com.android.systemui.media.remedia.shared.model.MediaCardActionButtonLayout
 import com.android.systemui.media.remedia.shared.model.MediaColorScheme
-import com.android.systemui.qs.panels.ui.media.MediaGlassBackground
+import com.android.systemui.qs.panels.ui.media.MediaPlayerAppearanceBackground
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardGutsViewModel
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
@@ -451,14 +451,12 @@ private fun Card(
 
     Box(modifier) {
         if (stlState.currentScene != Media.Scenes.Compact) {
-            if (presentationStyle == MediaPresentationStyle.Lockscreen &&
-                LocalLockscreenArtworkGradient.current
-            ) {
-                MediaGlassBackground(
+            if (presentationStyle == MediaPresentationStyle.Lockscreen) {
+                MediaPlayerAppearanceBackground(
+                    appearance = LocalLockscreenMediaAppearance.current,
                     artwork = viewModel.background,
-                    fallback = viewModel.colorScheme?.primary,
+                    fallback = viewModel.colorScheme?.background,
                     track = Triple(viewModel.key, viewModel.title, viewModel.subtitle),
-                    artworkColors = true,
                     shape = RoundedCornerShape(32.dp),
                     modifier = Modifier.matchParentSize().sysuiResTag(MediaRes.BACKGROUND),
                 )
