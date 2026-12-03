@@ -64,6 +64,8 @@ import com.android.systemui.axdynamicbar.shared.RadiusXl
 import com.android.systemui.axdynamicbar.shared.ShapeXl
 import com.android.systemui.axdynamicbar.shared.SpaceSm
 import com.android.systemui.axdynamicbar.shared.SpaceXs
+import com.android.systemui.axdynamicbar.shared.chipAccentColorFor
+import com.android.systemui.axdynamicbar.shared.chipContentColorOn
 import com.android.systemui.axdynamicbar.shared.islandChipColorFor
 import com.android.systemui.axdynamicbar.shared.islandChipContentColorFor
 import com.android.systemui.axdynamicbar.shared.chipProgressFor
@@ -165,10 +167,10 @@ fun AxDynamicBarNowBar(
                     targetWidthPx, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "nowbar_w",
                 )
 
-                val rawAccent = islandChipColorFor(display.event)
+                val rawAccent = if (statusBarBlur) islandChipColorFor(display.event) else chipAccentColorFor(display.event)
                 val accent by animateColorAsState(rawAccent, MaterialTheme.motionScheme.fastEffectsSpec(), label = "accent")
                 val contentColor by animateColorAsState(
-                    islandChipContentColorFor(display.event), MaterialTheme.motionScheme.fastEffectsSpec(), label = "content",
+                    if (statusBarBlur) islandChipContentColorFor(display.event) else chipContentColorOn(rawAccent), MaterialTheme.motionScheme.fastEffectsSpec(), label = "content",
                 )
                 val rawProgress = chipProgressFor(display.event)
                 val progressTarget = rawProgress ?: 0f
@@ -200,15 +202,14 @@ fun AxDynamicBarNowBar(
                                 val w = if (animatedWidthPx > 0) animatedWidthPx else placeable.width
                                 layout(w, placeable.height) { placeable.placeRelative(0, 0) }
                             }
-                            .shadow(NowBarElevation, NowBarShape)
+                            .shadow(if (statusBarBlur) NowBarElevation else 6.dp, NowBarShape)
                             .clip(NowBarShape)
-                            // Same bounds as the glass fill, so blur and tint cover one shape.
-                            .islandBlur(
-                                cornerRadius = RadiusXl,
-                                fallbackColor = accent,
-                                allowBlur = statusBarBlur,
+                            .then(
+                                if (statusBarBlur) Modifier
+                                    .islandBlur(cornerRadius = RadiusXl, fallbackColor = accent)
+                                    .background(accent.copy(alpha = AlphaGlass))
+                                else Modifier.background(accent)
                             )
-                            .background(accent.copy(alpha = AlphaGlass))
                             .then(
                                 if (progress != null) {
                                     Modifier.drawWithContent {
@@ -234,7 +235,7 @@ fun AxDynamicBarNowBar(
                         if (display.isAlert && display.event is IslandEvent.Notification) {
                             AlertPillContent(display.event, contentColor)
                         } else {
-                            EventPillContent(display.event, contentColor, chipState)
+                            EventPillContent(display.event, contentColor, chipState, statusBarBlur)
                         }
                     }
                 }
@@ -285,6 +286,7 @@ private fun EventPillContent(
     event: IslandEvent,
     contentColor: Color,
     chipState: AxDynamicBarChipState,
+    frosted: Boolean,
 ) {
     val motionScheme = MaterialTheme.motionScheme
 
@@ -294,7 +296,8 @@ private fun EventPillContent(
         contentKey = { iconKeyFor(it) },
         label = "nowbar_icon",
     ) { e ->
-        IslandPillEventIcon(e, tint = contentColor)
+        if (frosted) IslandPillEventIcon(e, tint = contentColor)
+        else PillEventIcon(e, tint = contentColor)
     }
     Spacer(Modifier.width(SpaceSm))
     

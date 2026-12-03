@@ -65,6 +65,8 @@ import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.axdynamicbar.shared.ExpandedMaxWidth
 import com.android.systemui.axdynamicbar.shared.IslandMorphMotion
 import com.android.systemui.axdynamicbar.shared.boundsOnScreen
+import com.android.systemui.axdynamicbar.ui.compose.ClassicExpandedIslandContent
+import com.android.systemui.axdynamicbar.ui.compose.ClassicNotificationAlertCard
 import com.android.systemui.axdynamicbar.ui.compose.ExpandedIslandContent
 import com.android.systemui.axdynamicbar.ui.compose.NotificationAlertCard
 import com.android.systemui.dagger.SysUISingleton
@@ -409,13 +411,23 @@ private fun OverlayContent(viewModel: AxDynamicBarChipViewModel, statusBarHeight
                             onClick = {}
                         )
                 ) {
-                    ExpandedIslandContent(
-                        events = filtered,
-                        interactor = viewModel.interactor,
-                        onCollapse = { viewModel.statusBarExpansion.collapse() },
-                        pinnedEventId = state.event.id,
-                        hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
-                    )
+                    if (LocalStatusBarIslandBlur.current) {
+                        ExpandedIslandContent(
+                            events = filtered,
+                            interactor = viewModel.interactor,
+                            onCollapse = { viewModel.statusBarExpansion.collapse() },
+                            pinnedEventId = state.event.id,
+                            hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
+                        )
+                    } else {
+                        ClassicExpandedIslandContent(
+                            events = filtered,
+                            interactor = viewModel.interactor,
+                            onCollapse = { viewModel.statusBarExpansion.collapse() },
+                            pinnedEventId = state.event.id,
+                            hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
+                        )
+                    }
                 }
             }
         }
@@ -442,16 +454,29 @@ private fun OverlayContent(viewModel: AxDynamicBarChipViewModel, statusBarHeight
         ) {
             val alert = lastAlert.value
             if (alert != null) {
-                NotificationAlertCard(
-                    notification = alert,
-                    interactor = viewModel.interactor,
-                    onDismiss = { viewModel.interactor.dismissNotificationAlert() },
-                    initiallyCompact = compactNotifs,
-                    modifier =
-                        Modifier.widthIn(max = ExpandedMaxWidth)
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                )
+                if (LocalStatusBarIslandBlur.current) {
+                    NotificationAlertCard(
+                        notification = alert,
+                        interactor = viewModel.interactor,
+                        onDismiss = { viewModel.interactor.dismissNotificationAlert() },
+                        initiallyCompact = compactNotifs,
+                        modifier =
+                            Modifier.widthIn(max = ExpandedMaxWidth)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                    )
+                } else {
+                    ClassicNotificationAlertCard(
+                        notification = alert,
+                        interactor = viewModel.interactor,
+                        onDismiss = { viewModel.interactor.dismissNotificationAlert() },
+                        initiallyCompact = compactNotifs,
+                        modifier =
+                            Modifier.widthIn(max = ExpandedMaxWidth)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                    )
+                }
             }
         }
     }
