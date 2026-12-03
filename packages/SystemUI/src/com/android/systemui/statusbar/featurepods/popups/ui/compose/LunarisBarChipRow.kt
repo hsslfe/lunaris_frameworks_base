@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.LayoutDirection
@@ -98,9 +99,10 @@ internal fun LunarisBarChipRow(
                             // Read the shared motion state as well as the live
                             // layout coordinates; layer translations need not
                             // trigger a new measurement on every animation frame.
-                            cameraMotion()
+                            val moving = cameraMotion()
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
                             val position = coordinates
-                            alpha = if (position != null && position.isAttached) {
+                            alpha = if (moving && position != null && position.isAttached) {
                                 val a = position.localToWindow(Offset(physicalX.toFloat(), y.toFloat()))
                                 val b = position.localToWindow(
                                     Offset((physicalX + child.width).toFloat(),

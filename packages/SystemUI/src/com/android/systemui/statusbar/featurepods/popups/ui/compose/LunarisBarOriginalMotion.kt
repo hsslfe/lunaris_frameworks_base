@@ -12,8 +12,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -292,12 +290,6 @@ internal fun LunarisBarOriginalChipSurface(
     }
 }
 
-private data class OriginalSwipeFrame(
-    val expansion: Float,
-    val slot: Float,
-    val visibility: Float,
-)
-
 private class OriginalChipMotion(main: Boolean, side: Float) {
     val expansion = LunarisBarOriginalSpring(if (main) 1f else 0f)
     val slot = LunarisBarOriginalSpring(if (main) 0f else side)
@@ -314,55 +306,14 @@ internal fun LunarisBarOriginalChips(
     balanceCompanion: Boolean,
     diameter: Dp,
     collapseForShade: Boolean,
-    allowPagingPreview: Boolean,
     onGesture: (Float, Float) -> Unit,
     content: @Composable (PopupChipModel.Shown, State<Float>, Boolean, (IntSize) -> Unit) -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
     val scope = rememberCoroutineScope()
     var retained by remember { mutableStateOf<List<PopupChipModel.Shown>>(emptyList()) }
-    var dragging by remember { mutableStateOf(false) }
-    var gestureX by remember { mutableFloatStateOf(0f) }
-    var dragY by remember { mutableFloatStateOf(0f) }
-    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 36.dp.toPx() }
-    val step by remember(settings, allowPagingPreview, chips.size) {
-        derivedStateOf {
-            if (dragging && allowPagingPreview && chips.size > 1)
-                lunarisBarSwipePageStep(settings, gestureX, dragY) else 0
-        }
-    }
-    val index = chips.indexOfFirst { it.chipId == selectedChip.chipId }.coerceAtLeast(0)
-    val previewMain = if (step != 0) chips[(index + step).mod(chips.size)] else null
-    val previewCompanion = if (step != 0 && companionChip != null)
-        chips[(index + step * 2).mod(chips.size)] else null
-    val previewSide = if (balanceCompanion && step != 0) step.toFloat()
-        else if (companionOnRight) 1f else -1f
-    val currentPreviewMain by rememberUpdatedState(previewMain?.chipId)
-    val currentPreviewCompanion by rememberUpdatedState(previewCompanion?.chipId)
-    val currentPreviewSide by rememberUpdatedState(previewSide)
     val desired = listOfNotNull(selectedChip, companionChip)
-    val rendered = (desired + retained + listOfNotNull(previewMain, previewCompanion))
-        .distinctBy { it.chipId }
-    val currentRendered by rememberUpdatedState(rendered)
-    val currentThreshold by rememberUpdatedState(threshold)
-    fun progress(): Float = if (dragging && currentPreviewMain != null)
-        (abs(gestureX) / (currentThreshold * 2f)).coerceIn(0f, 0.95f) else 0f
-    var frozenFrame by remember { mutableStateOf<Map<PopupChipId, OriginalSwipeFrame>?>(null) }
-    var frozenWidth by remember { mutableFloatStateOf(0f) }
-    fun blend(from: Float, to: Float): Float = from + (to - from) * progress()
-    fun expansion(id: PopupChipId, motion: OriginalChipMotion): Float =
-        frozenFrame?.get(id)?.expansion ?:
-            blend(motion.expansion.value, if (id == currentPreviewMain) 1f else 0f)
-    fun slot(id: PopupChipId, motion: OriginalChipMotion): Float =
-        frozenFrame?.get(id)?.slot ?: blend(motion.slot.value, when (id) {
-            currentPreviewMain -> 0f
-            currentPreviewCompanion -> currentPreviewSide
-            else -> -currentPreviewSide
-        })
-    fun visibility(id: PopupChipId, motion: OriginalChipMotion): Float =
-        frozenFrame?.get(id)?.visibility ?: blend(motion.visibility.value,
-            if (id == currentPreviewMain || id == currentPreviewCompanion) 1f else 0f)
-
+    val rendered = (desired + retained).distinctBy { it.chipId }
     val currentDesired by rememberUpdatedState(desired.map { it.chipId })
     val currentGesture by rememberUpdatedState(onGesture)
     val sizes = remember { mutableStateMapOf<PopupChipId, IntSize>() }
@@ -370,8 +321,8 @@ internal fun LunarisBarOriginalChips(
     var releaseVelocity by remember { mutableFloatStateOf(0f) }
     val width = remember { LunarisBarOriginalSpring(0f) }
     val targetWidth = (sizes[selectedChip.chipId]?.width ?: 0).toFloat()
-    LaunchedEffect(targetWidth, settings, dragging) {
-        if (dragging || targetWidth <= 0f) return@LaunchedEffect
+    LaunchedEffect(targetWidth, settings) {
+        if (targetWidth <= 0f) return@LaunchedEffect
         if (width.value == 0f) width.snapTo(targetWidth)
         else width.animateTo(targetWidth, lunarisBarOriginalSpring(settings, threshold = 0.5f))
     }
@@ -384,37 +335,13 @@ internal fun LunarisBarOriginalChips(
     val motions = remember { mutableMapOf<PopupChipId, OriginalChipMotion>() }
     LaunchedEffect(desired.map { it.chipId }) { retained = rendered }
     val follow = remember { LunarisBarOriginalSpring(0f) }
+    var dragging by remember { mutableStateOf(false) }
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragOriginX by remember { mutableFloatStateOf(0f) }
+    var gestureX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
     var followJob by remember { mutableStateOf<Job?>(null) }
     val tracker = remember { VelocityTracker() }
-    // Freeze the visible gesture frame before returning ownership to the
-    // original release springs. The models and gesture threshold are unchanged.
-    suspend fun commitPreviewFrame() {
-        if (currentPreviewMain == null) return
-        val frame = currentRendered.mapNotNull { chip ->
-            val id = chip.chipId
-            motions[id]?.let { motion ->
-                id to OriginalSwipeFrame(expansion(id, motion),
-                    slot(id, motion), visibility(id, motion))
-            }
-        }.toMap()
-        retained = currentRendered
-        val measuredWidth = currentPreviewMain?.let { sizes[it]?.width?.toFloat() } ?: width.value
-        val frameWidth = blend(width.value, measuredWidth)
-        frozenWidth = frameWidth
-        frozenFrame = frame
-        // Keep drawing the sampled frame until every spring owns its value.
-        coroutineScope {
-            frame.forEach { (id, sample) ->
-                val motion = motions[id] ?: return@forEach
-                launch { motion.expansion.snapTo(sample.expansion) }
-                launch { motion.slot.snapTo(sample.slot) }
-                launch { motion.visibility.snapTo(sample.visibility) }
-            }
-            if (frameWidth > 0f) launch { width.snapTo(frameWidth) }
-        }
-    }
     Layout(
         modifier =
             Modifier.pointerInput(collapseForShade, settings.animationSpeed, settings.bounce) {
@@ -423,7 +350,6 @@ internal fun LunarisBarOriginalChips(
                 detectDragGestures(
                     onDragStart = {
                         followJob?.cancel()
-                        frozenFrame = null
                         dragging = true
                         dragOriginX = follow.value
                         dragX = dragOriginX
@@ -434,9 +360,10 @@ internal fun LunarisBarOriginalChips(
                     onDrag = { change, amount ->
                         tracker.addPosition(change.uptimeMillis, change.position)
                         gestureX += amount.x
-                        val offset = gestureX * 0.5f
-                        dragX = dragOriginX + offset / (1f + abs(offset) / maxFollow)
                         dragY += amount.y
+                        val offset = if (abs(gestureX) >= abs(dragY) * 1.25f)
+                            gestureX * 0.5f else 0f
+                        dragX = dragOriginX + offset / (1f + abs(offset) / maxFollow)
                         change.consume()
                     },
                     onDragEnd = {
@@ -447,10 +374,8 @@ internal fun LunarisBarOriginalChips(
                         followJob =
                             scope.launch {
                                 follow.snapTo(offset)
-                                commitPreviewFrame()
-                                currentGesture(x, y)
                                 dragging = false
-                                frozenFrame = null
+                                currentGesture(x, y)
                                 follow.animateTo(
                                     0f,
                                     lunarisBarOriginalSpring(settings, 520f, threshold = 0.5f),
@@ -464,9 +389,7 @@ internal fun LunarisBarOriginalChips(
                         followJob =
                             scope.launch {
                                 follow.snapTo(dragX)
-                                commitPreviewFrame()
                                 dragging = false
-                                frozenFrame = null
                                 follow.animateTo(
                                     0f,
                                     lunarisBarOriginalSpring(settings, 520f, threshold = 0.5f),
@@ -480,23 +403,9 @@ internal fun LunarisBarOriginalChips(
                 key(chip.chipId) {
                     val main = chip.chipId == selectedChip.chipId
                     val peek = chip.chipId == companionChip?.chipId
-                    val motion = remember {
-                        OriginalChipMotion(main, if (main || peek) side else previewSide)
-                    }
+                    val motion = remember { OriginalChipMotion(main, side) }
                     motions[chip.chipId] = motion
-                    DisposableEffect(motion) {
-                        onDispose {
-                            if (motions[chip.chipId] === motion) {
-                                motions.remove(chip.chipId)
-                                sizes.remove(chip.chipId)
-                            }
-                        }
-                    }
-                    val expansionState = remember(motion) {
-                        derivedStateOf { expansion(chip.chipId, motion) }
-                    }
-                    LaunchedEffect(main, peek, side, settings, dragging) {
-                        if (dragging) return@LaunchedEffect
+                    LaunchedEffect(main, peek, side, settings) {
                         val impulse =
                             (abs(releaseVelocity) / width.value.coerceAtLeast(100f)).coerceAtMost(
                                 2f
@@ -530,24 +439,24 @@ internal fun LunarisBarOriginalChips(
                         }
                         if (!main && !peek && chip.chipId !in currentDesired) {
                             retained = retained.filter { it.chipId != chip.chipId }
+                            sizes.remove(chip.chipId)
+                            motions.remove(chip.chipId)
                         }
                     }
                     Box {
                         CompositionLocalProvider(
                             LocalLunarisBarSlotVisibility provides {
-                                visibility(chip.chipId, motion).coerceIn(0f, 1f) *
-                                    motion.coverageVisibility
+                                motion.visibility.value.coerceIn(0f, 1f) * motion.coverageVisibility
                             },
                             LocalLunarisBarCameraMotion provides {
-                                expansionState.value
-                                slot(chip.chipId, motion)
-                                if (dragging) dragX else follow.value
-                                Unit
+                                val movingSlot = abs(motion.slot.value - (if (main) 0f else if (peek) side else -side)) > 0.001f
+                                val movingExpansion = abs(motion.expansion.value - (if (main) 1f else 0f)) > 0.001f
+                                movingSlot || movingExpansion || abs(if (dragging) dragX else follow.value) > 0.5f
                             },
                         ) {
                             content(
                                 chips.firstOrNull { it.chipId == chip.chipId } ?: chip,
-                                expansionState,
+                                motion.expansion.asState(),
                                 peek,
                             ) {
                                 sizes[chip.chipId] = it
@@ -574,12 +483,9 @@ internal fun LunarisBarOriginalChips(
                     )
                 )
             }
-        val restingWidth =
+        val mainWidth =
             if (width.value > 0f) width.value.coerceAtLeast(1f)
             else (sizes[selectedChip.chipId]?.width ?: compact.roundToInt()).toFloat()
-        val mainWidth = if (frozenFrame != null && frozenWidth > 0f) frozenWidth
-            else blend(restingWidth,
-                currentPreviewMain?.let { sizes[it]?.width?.toFloat() } ?: restingWidth)
         val rowWidth = constraints.constrainWidth((mainWidth + reserved * spaceCount).roundToInt())
         val height = constraints.constrainHeight(children.maxOfOrNull { it.height } ?: 0)
         val center =
@@ -589,41 +495,27 @@ internal fun LunarisBarOriginalChips(
             // Evaluate the original slot spring once for every visible
             // child. During an intersection the lower-priority chip fades
             // behind the foreground chip instead of cutting either outline.
-            val offset = if (dragging) dragX else follow.value
-            val previewOnLeft = currentPreviewMain != null && currentPreviewSide < 0f
-            val previewOnRight = currentPreviewMain != null && currentPreviewSide > 0f
-            val leftReserve = if (!companionOnRight || previewOnLeft) reserved else 0f
-            val rightReserve = if (companionOnRight || previewOnRight) reserved else 0f
-            val laneLeft = center - mainWidth / 2f - leftReserve - gap
-            val laneRight = center + mainWidth / 2f + rightReserve + gap
             val centers = FloatArray(children.size) { index ->
-                val id = rendered[index].chipId
-                val position = center + slot(id, motions.getValue(id)) *
-                    (mainWidth / 2f + gap + compact / 2f) + offset
-                val half = children[index].width / 2f
-                if (laneLeft + half <= laneRight - half)
-                    position.coerceIn(laneLeft + half, laneRight - half)
-                else position
+                center + motions.getValue(rendered[index].chipId).slot.value *
+                    (mainWidth / 2f + gap + compact / 2f)
             }
             val order = children.indices.sortedByDescending { index ->
                 val id = rendered[index].chipId
                 val motion = motions.getValue(id)
                 when {
-                    id == (if (progress() >= 0.5f) currentPreviewMain else selectedChip.chipId) &&
-                        visibility(id, motion) > 0.05f -> 3
-                    id == (if (progress() >= 0.5f) currentPreviewCompanion else companionChip?.chipId) -> 2
+                    id == selectedChip.chipId && motion.visibility.value > 0.05f -> 3
+                    id == companionChip?.chipId -> 2
                     else -> 1
                 }
             }
             for ((rank, index) in order.withIndex()) {
                 val motion = motions.getValue(rendered[index].chipId)
                 var coverage = 1f
-                if (visibility(rendered[index].chipId, motion) > 0.005f) {
+                if (motion.visibility.value > 0.005f) {
                     for (higherRank in 0 until rank) {
                         val other = order[higherRank]
                         val otherMotion = motions.getValue(rendered[other].chipId)
-                        if (visibility(rendered[other].chipId, otherMotion) *
-                            otherMotion.coverageVisibility <= 0.005f)
+                        if (otherMotion.visibility.value * otherMotion.coverageVisibility <= 0.005f)
                             continue
                         val separation = abs(centers[index] - centers[other]) -
                             (children[index].width + children[other].width) / 2f
@@ -640,10 +532,9 @@ internal fun LunarisBarOriginalChips(
                 child.placeWithLayer(
                     x.roundToInt(),
                     y.roundToInt(),
-                    zIndex = if (chip.chipId ==
-                        (if (progress() >= 0.5f) currentPreviewMain else selectedChip.chipId)) 1f else 0f,
+                    zIndex = if (chip.chipId == selectedChip.chipId) 1f else 0f,
                 ) {
-                    translationX = x - x.roundToInt()
+                    translationX = x - x.roundToInt() + if (dragging) dragX else follow.value
                     translationY = y - y.roundToInt()
                     transformOrigin = TransformOrigin.Center
                 }
