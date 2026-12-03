@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -98,6 +99,7 @@ internal data class BarEffects(
     val animateProgress: Boolean,
     val callPulse: Boolean,
     val reducedMotion: Boolean,
+    val outerGlowTarget: Int = 3,
 )
 
 @Composable
@@ -159,6 +161,7 @@ internal fun rememberBarEffects(
         glowFollowsOutline = flag("glow_follows_outline"),
         innerGlow = flag("inner_glow"),
         outerGlow = flag("outer_glow"),
+        outerGlowTarget = if (mini) number("outer_glow_target", 3, 3) else 3,
         glowColor = if (flag("glow_activity_colors")) activityColor
             else if (automaticGlow) primary else tint("glow_color", colors.accent),
         glowStrength = number("glow_strength", 45, 100) / 100f,
@@ -216,7 +219,7 @@ private fun effectGradient(
     }
 }
 
-private fun outlineBrush(effects: BarEffects, width: Float, height: Float, angle: Int): Brush {
+internal fun outlineBrush(effects: BarEffects, width: Float, height: Float, angle: Int): Brush {
     val colors = when (effects.outlineStyle) {
         3 -> listOfNotNull(effects.outlineStart, effects.outlineMiddle, effects.outlineEnd)
         4 -> listOf(effects.outlineStart, Color(0xFFE0E0E0), Color(0xFF535359),
@@ -281,7 +284,9 @@ internal fun Modifier.barOuterGlow(
                 outlineBrush(effects, size.width, size.height,
                     (effects.outlineAngle + rotation.value.toInt()) % 360)
             else brush
-            drawContourGlow(path, effects, radius, current, false)
+            clipPath(path, clipOp = androidx.compose.ui.graphics.ClipOp.Difference) {
+                drawContourGlow(path, effects, radius, current, false)
+            }
         }
     }
 
