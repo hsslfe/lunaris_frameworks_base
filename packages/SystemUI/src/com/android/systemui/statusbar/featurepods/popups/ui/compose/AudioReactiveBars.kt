@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -102,7 +104,17 @@ fun AudioReactiveBars(
     maxBarHeight: Dp = 13.dp,
     spacing: Dp = 1.6.dp,
     startPadding: Dp = 0.dp,
+    barCount: Int = BAR_COUNT,
+    barStyle: Int = 0,
+    glow: Boolean = false,
+    motionEnabled: Boolean = true,
 ) {
+    val count = barCount.coerceIn(2, 6)
+    val active = isPlaying && motionEnabled
+    val rest = remember(count) {
+        FloatArray(count) { i -> PausedRestLevels[(i * (BAR_COUNT - 1f) / (count - 1)).toInt()] }
+    }
+    val currentActive by rememberUpdatedState(active)
 
     var rawAccentColor by remember { mutableStateOf<Color?>(null) }
 
@@ -135,12 +147,9 @@ fun AudioReactiveBars(
         label = "visualizer_accent",
     )
 
-    val rawLevels = remember {
-        mutableStateListOf(*PausedRestLevels.toTypedArray())
-    }
-
-    val animatedLevels: List<Animatable<Float, AnimationVector1D>> = remember {
-        List(BAR_COUNT) { i -> Animatable(PausedRestLevels[i]) }
+    val rawLevels = remember(count) { mutableStateListOf(*rest.toTypedArray()) }
+    val animatedLevels: List<Animatable<Float, AnimationVector1D>> = remember(count) {
+        List(count) { i -> Animatable(rest[i]) }
     }
 
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -148,12 +157,15 @@ fun AudioReactiveBars(
     var lastCaptureUptimeMs by remember { mutableStateOf(0L) }
     var reactiveActive by remember { mutableStateOf(false) }
 
-    DisposableEffect(isPlaying) {
-        if (!isPlaying) {
-            PausedRestLevels.forEachIndexed { i, v -> rawLevels[i] = v }
+    DisposableEffect(active, count, barStyle) {
+        lastCaptureUptimeMs = 0L
+        reactiveActive = false
+        if (!active) {
+            rest.forEachIndexed { i, v -> rawLevels[i] = v }
             onDispose {}
         } else {
             var visualizer: Visualizer? = null
+            var disposed = false
             val listener = object : Visualizer.OnDataCaptureListener {
                 override fun onWaveFormDataCapture(
                     visualizer: Visualizer?,
@@ -163,21 +175,16 @@ fun AudioReactiveBars(
                     val safe = waveform ?: return
                     if (safe.isEmpty()) return
 
-                    val half = safe.size / 2
-                    val windowSize = half / (BAR_COUNT / 2)
-                    val leftBands = FloatArray(BAR_COUNT / 2) { idx ->
-                        val s = idx * windowSize
-                        val e = if (idx == BAR_COUNT / 2 - 1) half else s + windowSize
-                        safe.windowEnergy(s, e)
+                    val bands = if (barStyle == 0) (count + 1) / 2 else count
+                    val sampleSize = if (barStyle == 0) safe.size / 2 else safe.size
+                    val energies = FloatArray(bands) { idx ->
+                        safe.windowEnergy(idx * sampleSize / bands, (idx + 1) * sampleSize / bands)
                     }
-                    val mirrored = floatArrayOf(
-                        leftBands[0],
-                        leftBands[1],
-                        leftBands[1],
-                        leftBands[0],
-                    )
-
+                    val mirrored = FloatArray(count) { i ->
+                        energies[if (barStyle == 0) minOf(i, count - 1 - i) else i]
+                    }
                     mainHandler.post {
+                        if (disposed) return@post
                         lastCaptureUptimeMs = SystemClock.uptimeMillis()
                         for (i in mirrored.indices) {
                             rawLevels[i] = (rawLevels[i] * 0.55f + mirrored[i] * 0.45f)
@@ -206,20 +213,22 @@ fun AudioReactiveBars(
                     enabled = true
                 }
             }.onFailure {
-                PausedRestLevels.forEachIndexed { i, v -> rawLevels[i] = v }
+                rest.forEachIndexed { i, v -> rawLevels[i] = v }
             }
 
             onDispose {
+                disposed = true
                 runCatching { visualizer?.enabled = false }
                 runCatching { visualizer?.release() }
             }
         }
     }
 
-    LaunchedEffect(Unit) {
-        snapshotFlow { rawLevels.toList() to isPlaying }
+    LaunchedEffect(count, motionEnabled) {
+        if (!motionEnabled) return@LaunchedEffect
+        snapshotFlow { rawLevels.toList() to currentActive }
             .distinctUntilChanged()
-            .collect { (targets, playing) ->
+            .collectLatest { (targets, playing) ->
                 val spec = if (playing) BeatSpring else SettleSpring
                 coroutineScope {
                     targets.forEachIndexed { index, target ->
@@ -231,48 +240,38 @@ fun AudioReactiveBars(
             }
     }
 
-    val idleTransition = rememberInfiniteTransition(label = "visualizer_idle")
-    val idleFloats = Array(BAR_COUNT) { index ->
-        val cfg = IdleConfigs[index]
-        val start = if (index % 2 == 0) cfg.minLevel else cfg.maxLevel
-        val end   = if (index % 2 == 0) cfg.maxLevel else cfg.minLevel
-        idleTransition.animateFloat(
-            initialValue = start,
-            targetValue = end,
-            animationSpec = InfiniteRepeatableSpec(
-                animation = tween(
-                    durationMillis = cfg.durationMs,
-                    delayMillis = cfg.phaseOffsetMs,
-                    easing = FastOutSlowInEasing,
+    val idleFloats = if (motionEnabled) {
+        val idleTransition = rememberInfiniteTransition(label = "visualizer_idle")
+        List(count) { index ->
+            val cfg = IdleConfigs[index * (BAR_COUNT - 1) / (count - 1)]
+            val start = if (index % 2 == 0) cfg.minLevel else cfg.maxLevel
+            val end = if (index % 2 == 0) cfg.maxLevel else cfg.minLevel
+            idleTransition.animateFloat(
+                initialValue = start,
+                targetValue = end,
+                animationSpec = InfiniteRepeatableSpec(
+                    animation = tween(cfg.durationMs, delayMillis = cfg.phaseOffsetMs,
+                        easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
                 ),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "idle_$index",
-        )
-    }
-
-    LaunchedEffect(isPlaying) {
-        if (isPlaying) return@LaunchedEffect
-        while (true) {
-            for (i in 0 until BAR_COUNT) {
-                rawLevels[i] = idleFloats[i].value
-            }
-            kotlinx.coroutines.delay(32L)
+                label = "idle_$index",
+            )
         }
-    }
+    } else emptyList()
 
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) {
+    LaunchedEffect(active, count) {
+        if (!active) {
             reactiveActive = false
             return@LaunchedEffect
         }
         while (true) {
-            reactiveActive =
+            reactiveActive = lastCaptureUptimeMs != 0L &&
                 (SystemClock.uptimeMillis() - lastCaptureUptimeMs) < STALE_SIGNAL_TIMEOUT_MS
             kotlinx.coroutines.delay(120L)
         }
     }
 
+    // Preserve the current indicator footprint even with six bars.
     val totalWidth = barWidth * BAR_COUNT + spacing * (BAR_COUNT - 1)
 
     Canvas(
@@ -280,41 +279,51 @@ fun AudioReactiveBars(
             .padding(start = startPadding)
             .size(width = totalWidth, height = maxBarHeight),
     ) {
-        val barPx = barWidth.toPx()
-        val spacingPx = spacing.toPx()
+        val spacingPx = (spacing.toPx() * (4f / count)).coerceAtMost(size.width / (count * 2f))
+        val barPx = ((size.width - spacingPx * (count - 1)) / count)
+            .coerceAtLeast(0.5f).coerceAtMost(barWidth.toPx() * 1.35f)
         val maxH = size.height
-        val radius = CornerRadius(barPx / 2f, barPx / 2f)
-
-        for (index in 0 until BAR_COUNT) {
-            val springLevel = animatedLevels[index].value
-            val idleLevel = idleFloats[index].value
-
-            val level =
-                (if (isPlaying && reactiveActive) springLevel else idleLevel)
-                    .coerceIn(0.08f, 1f)
-
-            val barH = maxH * level
-            val left = index * (barPx + spacingPx)
-            val top = (maxH - barH) / 2f
-
-            val peakAlpha = (0.65f + level * 0.35f).coerceIn(0.65f, 1.00f)
-            val rootAlpha = (0.22f + level * 0.18f).coerceIn(0.22f, 0.40f)
-
+        val groupWidth = count * barPx + (count - 1) * spacingPx
+        val startX = (size.width - groupWidth) / 2f
+        for (index in 0 until count) {
+            val idle = idleFloats.getOrNull(index)?.value ?: rest[index]
+            val level = (if (active && reactiveActive) animatedLevels[index].value else idle)
+                .coerceIn(0.08f, 1f)
+            val position = index.toFloat() / (count - 1)
+            val centerWeight = 1f - kotlin.math.abs(position * 2f - 1f)
+            val heightLevel = when (barStyle) {
+                1 -> (level * 0.85f + 0.15f)
+                2 -> (level * (0.75f + 0.25f * centerWeight) + 0.08f)
+                3 -> (level * (0.45f + 0.55f * centerWeight) + 0.10f)
+                4 -> (level * (0.60f + 0.40f * position) + 0.12f)
+                5 -> (0.65f + level * 0.35f) * barPx / maxH.coerceAtLeast(1f)
+                else -> level
+            }.coerceIn(0.04f, 1f)
+            val barH = (maxH * heightLevel).coerceAtLeast(barPx * 0.45f).coerceAtMost(maxH)
+            val left = startX + index * (barPx + spacingPx)
+            val top = if (barStyle == 4) maxH - barH else (maxH - barH) / 2f
+            val radius = CornerRadius(if (barStyle == 4) barPx * 0.2f else barPx / 2f)
+            val peakAlpha = if (barStyle == 2) (0.5f + level * 0.5f) else (0.65f + level * 0.35f)
+            val rootAlpha = if (barStyle == 1 || barStyle == 5) peakAlpha * 0.85f else (0.22f + level * 0.18f)
             val brush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0f to accentColor.copy(alpha = peakAlpha * accentColor.alpha),
                     1f to color.copy(alpha = rootAlpha * color.alpha),
                 ),
-                startY = top,
-                endY = top + barH,
+                startY = top, endY = top + barH,
             )
-
-            drawRoundRect(
-                brush = brush,
-                topLeft = Offset(left, top),
-                size = Size(barPx, barH),
-                cornerRadius = radius,
-            )
+            if (glow) {
+                // A small soft halo around each glyph, independent of the chosen style.
+                for (step in 3 downTo 1) {
+                    val spread = step * 0.65.dp.toPx()
+                    drawRoundRect(accentColor.copy(alpha = accentColor.alpha * (0.07f + level * 0.06f)),
+                        topLeft = Offset(left - spread, top - spread),
+                        size = Size(barPx + 2 * spread, barH + 2 * spread),
+                        cornerRadius = CornerRadius(radius.x + spread))
+                }
+            }
+            drawRoundRect(brush = brush, topLeft = Offset(left, top),
+                size = Size(barPx, barH), cornerRadius = radius)
         }
     }
 }
