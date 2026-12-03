@@ -16,7 +16,6 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
-import android.animation.ValueAnimator
 import android.graphics.drawable.Drawable
 import android.media.audiofx.Visualizer
 import android.os.Handler
@@ -24,8 +23,9 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.InfiniteRepeatableSpec
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -50,17 +50,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.coroutineScope
@@ -86,15 +80,19 @@ private val SettleSpring = spring<Float>(
     stiffness = 140f,
 )
 
-// Original four-bar footprint: 4 × 2.5 dp + 3 × 1.6 dp.
-internal val MUSIC_INDICATOR_SLOT_WIDTH = 14.8.dp
-internal const val MUSIC_INDICATOR_DEFAULT_HEIGHT = 18
+private data class IdleConfig(
+    val minLevel: Float,
+    val maxLevel: Float,
+    val durationMs: Int,
+    val phaseOffsetMs: Int,
+)
 
-// Preserve the IDs of Rounded, Spectrum and Dots.
-private fun indicatorStyle(value: Int): Int = when (value) {
-    1, 4, 5, in 6..13 -> value
-    else -> 1
-}
+private val IdleConfigs = arrayOf(
+    IdleConfig(minLevel = 0.14f, maxLevel = 0.26f, durationMs = 2600, phaseOffsetMs = 300),
+    IdleConfig(minLevel = 0.22f, maxLevel = 0.42f, durationMs = 2200, phaseOffsetMs = 0),
+    IdleConfig(minLevel = 0.22f, maxLevel = 0.42f, durationMs = 2200, phaseOffsetMs = 150),
+    IdleConfig(minLevel = 0.14f, maxLevel = 0.26f, durationMs = 2600, phaseOffsetMs = 450),
+)
 
 @Composable
 fun AudioReactiveBars(
@@ -107,21 +105,17 @@ fun AudioReactiveBars(
     spacing: Dp = 1.6.dp,
     startPadding: Dp = 0.dp,
     barCount: Int = BAR_COUNT,
-    barStyle: Int = 1,
+    barStyle: Int = 0,
     glow: Boolean = false,
     motionEnabled: Boolean = true,
-    colorMode: Int = 2,
-    customColor: Color = Color.White,
+    drawingHeight: Dp = maxBarHeight,
+    drawingHeightLimit: Dp = maxBarHeight,
     horizontalOffset: Dp = 0.dp,
-    slotWidth: Dp = barWidth * BAR_COUNT + spacing * (BAR_COUNT - 1) + 4.dp,
-    slotHeight: Dp = maxBarHeight,
-    drawingWidth: Dp = 20.dp,
-    drawingScale: Float = 1f,
+    horizontalInset: Dp = 0.dp,
+    customColor: Color? = null,
 ) {
-    val count = barCount.coerceIn(2, 8)
-    val style = indicatorStyle(barStyle)
-    val active = isPlaying && motionEnabled && ValueAnimator.areAnimatorsEnabled()
-    val artwork = if (colorMode == 2) artworkDrawable else null
+    val count = barCount.coerceIn(2, 6)
+    val active = isPlaying && motionEnabled
     val rest = remember(count) {
         FloatArray(count) { i -> PausedRestLevels[(i * (BAR_COUNT - 1f) / (count - 1)).toInt()] }
     }
@@ -129,12 +123,13 @@ fun AudioReactiveBars(
 
     var rawAccentColor by remember { mutableStateOf<Color?>(null) }
 
-    LaunchedEffect(artwork) {
+    val paletteArtwork = if (customColor == null) artworkDrawable else null
+    LaunchedEffect(paletteArtwork) {
         rawAccentColor = null
-        if (artwork == null) return@LaunchedEffect
+        if (paletteArtwork == null) return@LaunchedEffect
         val extracted = withContext(Dispatchers.Default) {
             runCatching {
-                val bmp = artwork.toBitmap(width = 64, height = 64)
+                val bmp = paletteArtwork.toBitmap(width = 64, height = 64)
                 val palette = Palette.from(bmp).generate()
                 palette.vibrantSwatch?.rgb
                     ?: palette.lightVibrantSwatch?.rgb
@@ -146,12 +141,15 @@ fun AudioReactiveBars(
     }
 
     val accentColor by animateColorAsState(
-        targetValue = when (colorMode) {
-            1 -> customColor
-            2 -> rawAccentColor ?: color
-            else -> color
-        },
-        animationSpec = tween(durationMillis = if (active) 400 else 0),
+        targetValue = customColor ?: rawAccentColor?.let { accent ->
+            Color(
+                red = color.red * 0.70f + accent.red * 0.30f,
+                green = color.green * 0.70f + accent.green * 0.30f,
+                blue = color.blue * 0.70f + accent.blue * 0.30f,
+                alpha = color.alpha,
+            )
+        } ?: color,
+        animationSpec = tween(durationMillis = 600),
         label = "visualizer_accent",
     )
 
@@ -165,7 +163,7 @@ fun AudioReactiveBars(
     var lastCaptureUptimeMs by remember { mutableStateOf(0L) }
     var reactiveActive by remember { mutableStateOf(false) }
 
-    DisposableEffect(active, count) {
+    DisposableEffect(active, count, barStyle) {
         lastCaptureUptimeMs = 0L
         reactiveActive = false
         if (!active) {
@@ -183,14 +181,19 @@ fun AudioReactiveBars(
                     val safe = waveform ?: return
                     if (safe.isEmpty()) return
 
-                    val energies = FloatArray(count) { idx ->
-                        safe.windowEnergy(idx * safe.size / count, (idx + 1) * safe.size / count)
+                    val bands = if (barStyle == 0) (count + 1) / 2 else count
+                    val sampleSize = if (barStyle == 0) safe.size / 2 else safe.size
+                    val energies = FloatArray(bands) { idx ->
+                        safe.windowEnergy(idx * sampleSize / bands, (idx + 1) * sampleSize / bands)
+                    }
+                    val mirrored = FloatArray(count) { i ->
+                        energies[if (barStyle == 0) minOf(i, count - 1 - i) else i]
                     }
                     mainHandler.post {
                         if (disposed) return@post
                         lastCaptureUptimeMs = SystemClock.uptimeMillis()
-                        for (i in energies.indices) {
-                            rawLevels[i] = (rawLevels[i] * 0.55f + energies[i] * 0.45f)
+                        for (i in mirrored.indices) {
+                            rawLevels[i] = (rawLevels[i] * 0.55f + mirrored[i] * 0.45f)
                                 .coerceIn(0.08f, 1f)
                         }
                     }
@@ -216,8 +219,6 @@ fun AudioReactiveBars(
                     enabled = true
                 }
             }.onFailure {
-                runCatching { visualizer?.release() }
-                visualizer = null
                 rest.forEachIndexed { i, v -> rawLevels[i] = v }
             }
 
@@ -229,8 +230,8 @@ fun AudioReactiveBars(
         }
     }
 
-    LaunchedEffect(count, active) {
-        if (!active) return@LaunchedEffect
+    LaunchedEffect(count, motionEnabled) {
+        if (!motionEnabled) return@LaunchedEffect
         snapshotFlow { rawLevels.toList() to currentActive }
             .distinctUntilChanged()
             .collectLatest { (targets, playing) ->
@@ -245,11 +246,24 @@ fun AudioReactiveBars(
             }
     }
 
-    val phase = if (active) rememberInfiniteTransition(label = "indicator_motion").animateFloat(
-        initialValue = 0f, targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing)),
-        label = "indicator_phase",
-    ) else null
+    val idleFloats = if (motionEnabled) {
+        val idleTransition = rememberInfiniteTransition(label = "visualizer_idle")
+        List(count) { index ->
+            val cfg = IdleConfigs[index * (BAR_COUNT - 1) / (count - 1)]
+            val start = if (index % 2 == 0) cfg.minLevel else cfg.maxLevel
+            val end = if (index % 2 == 0) cfg.maxLevel else cfg.minLevel
+            idleTransition.animateFloat(
+                initialValue = start,
+                targetValue = end,
+                animationSpec = InfiniteRepeatableSpec(
+                    animation = tween(cfg.durationMs, delayMillis = cfg.phaseOffsetMs,
+                        easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "idle_$index",
+            )
+        }
+    } else emptyList()
 
     LaunchedEffect(active, count) {
         if (!active) {
@@ -263,172 +277,72 @@ fun AudioReactiveBars(
         }
     }
 
-    val ribbonPath = remember { Path() }
-    Canvas(modifier.padding(start = startPadding).size(width = slotWidth, height = slotHeight)) {
-        // Keep the entire indicator, including its halo, within the measured slot.
-        val halo = if (glow) 1.5.dp.toPx() else 0f
-        val margin = halo + 0.5.dp.toPx()
-        // Scale artwork, never the measured footprint. Reserve halo space before shifting.
-        val visualScale = drawingScale.coerceIn(0.5f, 1.5f)
-        val w = minOf(drawingWidth.toPx() * visualScale, size.width - margin * 2)
-        val h = minOf(maxBarHeight.toPx() * visualScale, size.height - margin * 2)
-        if (w <= 0f || h <= 0f) return@Canvas
-        val maxShift = ((size.width - w) / 2 - margin).coerceAtLeast(0f)
-        val cx = size.width / 2 + horizontalOffset.toPx().coerceIn(-maxShift, maxShift)
-        val cy = size.height / 2
-        val left = cx - w / 2
-        val bottom = cy + h / 2
-        val t = phase?.value ?: 0f
-        val tau = (2 * PI).toFloat()
-        fun level(n: Int): Float = when {
-            !active -> rest[n]
-            reactiveActive -> animatedLevels[n].value
-            else -> 0.24f + 0.42f * (0.5f + 0.5f * sin(t * 5 + n * 1.2f))
-        }.coerceIn(0.08f, 1f)
-        var sum = 0f
-        for (n in 0 until count) sum += level(n)
-        val energy = sum / count
-        fun tint(n: Int): Color = when (colorMode) {
-            3 -> Color.hsv((n * 300f / (count - 1) + t / tau * 360f) % 360f, 0.78f, 1f)
-            2 -> lerp(accentColor, Color.White, n * 0.36f / (count - 1))
-            else -> accentColor
-        }
-        fun rounded(x: Float, y: Float, bw: Float, bh: Float, c: Color, r: Float, a: Float = 1f) {
-            if (bw <= 0f || bh <= 0f) return
-            if (glow && a > 0.35f) {
-                for (step in 2 downTo 1) {
-                    val spread = halo * step / 2f
-                    drawRoundRect(c, Offset(x - spread, y - spread),
-                        Size(bw + spread * 2, bh + spread * 2), CornerRadius(r + spread),
-                        alpha = a * 0.10f)
+    // Preserve the current indicator footprint even with six bars.
+    val totalWidth = barWidth * BAR_COUNT + spacing * (BAR_COUNT - 1)
+
+    Canvas(
+        modifier = modifier
+            .padding(start = startPadding)
+            .size(width = totalWidth, height = maxBarHeight),
+    ) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
+        // Keep the measured footprint unchanged. Insets and offsets are draw-only.
+        val inset = horizontalInset.toPx().coerceIn(0f, size.width / 4f)
+        val usableWidth = size.width - 2f * inset
+        val spacingPx = (spacing.toPx() * (4f / count)).coerceAtMost(usableWidth / (count * 2f))
+        val barPx = ((usableWidth - spacingPx * (count - 1)) / count)
+            .coerceAtLeast(0f).coerceAtMost(barWidth.toPx() * 1.35f)
+        if (barPx <= 0f) return@Canvas
+        // A compact caller may draw taller inside its already reserved row height.
+        // If the canvas itself was constrained, do not draw outside that constraint.
+        val heightLimit = if (size.height + 0.5f < maxBarHeight.toPx()) size.height
+            else drawingHeightLimit.toPx()
+        val maxH = drawingHeight.toPx().coerceIn(0f, heightLimit.coerceAtLeast(0f))
+        if (maxH <= 0f) return@Canvas
+        val originY = (size.height - maxH) / 2f
+        val groupWidth = count * barPx + (count - 1) * spacingPx
+        val maxShift = ((size.width - groupWidth) / 2f).coerceAtLeast(0f)
+        val startX = maxShift + horizontalOffset.toPx().coerceIn(-maxShift, maxShift)
+        val rootColor = customColor ?: color
+        for (index in 0 until count) {
+            val idle = idleFloats.getOrNull(index)?.value ?: rest[index]
+            val level = (if (active && reactiveActive) animatedLevels[index].value else idle)
+                .coerceIn(0.08f, 1f)
+            val position = index.toFloat() / (count - 1)
+            val centerWeight = 1f - kotlin.math.abs(position * 2f - 1f)
+            val heightLevel = when (barStyle) {
+                1 -> (level * 0.85f + 0.15f)
+                2 -> (level * (0.75f + 0.25f * centerWeight) + 0.08f)
+                3 -> (level * (0.45f + 0.55f * centerWeight) + 0.10f)
+                4 -> (level * (0.60f + 0.40f * position) + 0.12f)
+                5 -> (0.65f + level * 0.35f) * barPx / maxH.coerceAtLeast(1f)
+                else -> level
+            }.coerceIn(0.04f, 1f)
+            val barH = (maxH * heightLevel).coerceAtLeast(barPx * 0.45f).coerceAtMost(maxH)
+            val left = startX + index * (barPx + spacingPx)
+            val top = originY + if (barStyle == 4) maxH - barH else (maxH - barH) / 2f
+            val radius = CornerRadius(if (barStyle == 4) barPx * 0.2f else barPx / 2f)
+            val peakAlpha = if (barStyle == 2) (0.5f + level * 0.5f) else (0.65f + level * 0.35f)
+            val rootAlpha = if (barStyle == 1 || barStyle == 5) peakAlpha * 0.85f else (0.22f + level * 0.18f)
+            val brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to accentColor.copy(alpha = peakAlpha * accentColor.alpha),
+                    1f to rootColor.copy(alpha = rootAlpha * rootColor.alpha),
+                ),
+                startY = top, endY = top + barH,
+            )
+            if (glow) {
+                // A small soft halo around each glyph, independent of the chosen style.
+                for (step in 3 downTo 1) {
+                    val spread = step * 0.65.dp.toPx()
+                    drawRoundRect(accentColor.copy(alpha = accentColor.alpha * (0.07f + level * 0.06f)),
+                        topLeft = Offset(left - spread, top - spread),
+                        size = Size(barPx + 2 * spread, barH + 2 * spread),
+                        cornerRadius = CornerRadius(radius.x + spread))
                 }
             }
-            drawRoundRect(c, Offset(x, y), Size(bw, bh), CornerRadius(r), alpha = a)
-        }
-        fun dot(x: Float, y: Float, r: Float, c: Color, a: Float = 1f) {
-            if (r <= 0f) return
-            if (glow && a > 0.35f) {
-                drawCircle(c, r + halo, Offset(x, y), alpha = a * 0.10f)
-                drawCircle(c, r + halo / 2, Offset(x, y), alpha = a * 0.14f)
-            }
-            drawCircle(c, r, Offset(x, y), alpha = a)
-        }
-        fun segment(a: Offset, b: Offset, sw: Float, c: Color, alpha: Float = 1f) {
-            if (glow && alpha > 0.35f) drawLine(c, a, b, sw + halo * 2,
-                StrokeCap.Round, alpha = alpha * 0.12f)
-            drawLine(c, a, b, sw, StrokeCap.Round, alpha = alpha)
-        }
-        when (style) {
-            6 -> { // Orbit Pulse
-                val r = minOf(w, h) * 0.34f
-                val rx = r * 1.12f
-                val ry = r * 0.70f
-                drawOval(tint(0), Offset(cx - rx, cy - ry), Size(rx * 2, ry * 2),
-                    alpha = 0.40f, style = Stroke(r * 0.10f))
-                dot(cx, cy, r * (0.23f + energy * 0.28f), tint(0))
-                for (n in 0 until count) {
-                    val a = t * 3 + n * tau / count
-                    dot(cx + cos(a) * rx, cy + sin(a) * ry,
-                        r * (0.10f + level(n) * 0.09f), tint(n))
-                }
-            }
-            7 -> { // Aurora Ribbon
-                for (n in 0 until count) {
-                    ribbonPath.reset()
-                    val amplitude = h * (0.13f + energy * 0.22f) * (1f - n * 0.045f)
-                    fun y(u: Float): Float = cy + sin(u * tau * 1.35f - t * 4 + n * 0.9f) *
-                        amplitude * sin(u * PI.toFloat())
-                    for (i in 0..24) {
-                        val u = i / 24f
-                        val x = left + w * u
-                        if (i == 0) ribbonPath.moveTo(x, y(u)) else ribbonPath.lineTo(x, y(u))
-                    }
-                    for (i in 24 downTo 0) {
-                        val u = i / 24f
-                        ribbonPath.lineTo(left + w * u, y(u) + h * 0.12f * sin(u * PI.toFloat()))
-                    }
-                    ribbonPath.close()
-                    val a = (0.64f - n * 0.055f).coerceAtLeast(0.24f)
-                    if (glow) drawPath(ribbonPath, tint(n), alpha = a * 0.18f,
-                        style = Stroke(halo * 1.5f))
-                    drawPath(ribbonPath, Brush.horizontalGradient(listOf(tint(n), tint((n + 1) % count)),
-                        left, left + w), alpha = a)
-                }
-            }
-            8, 13 -> { // Equalizer Dots / Lumen Grid
-                val rows = if (style == 8) 5 else 4
-                val cell = minOf(w / count, h / rows)
-                val r = cell * 0.33f
-                for (n in 0 until count) {
-                    val x = left + w * (n + 0.5f) / count
-                    val lit = level(n) * rows
-                    for (row in 0 until rows) {
-                        val y = bottom - cell * (row + 0.5f)
-                        val a = (lit - row).coerceIn(0.10f, 1f)
-                        if (style == 8) dot(x, y, r, tint(n), a)
-                        else rounded(x - r, y - r, r * 2, r * 2, tint(n), r * 0.35f, a)
-                    }
-                }
-            }
-            9 -> { // Arc Meter
-                val r = minOf(w / 2f, h * 0.65f) * 0.84f
-                val sw = (r * 0.18f).coerceAtMost(w / count * 0.65f)
-                val y = cy + r * 0.45f
-                for (n in 0 until count) {
-                    val a = PI.toFloat() + n * PI.toFloat() / (count - 1)
-                    val inner = r * 0.67f
-                    segment(Offset(cx + cos(a) * inner, y + sin(a) * inner),
-                        Offset(cx + cos(a) * r, y + sin(a) * r), sw, tint(n),
-                        (energy * count * 1.7f - n).coerceIn(0.16f, 1f))
-                }
-            }
-            10 -> { // Pulse Ring
-                val r = minOf(w, h) * (0.30f + energy * 0.12f)
-                val sw = r * 0.19f
-                val sweep = 360f / count * 0.69f
-                dot(cx, cy, r * (0.21f + energy * 0.23f), tint(0))
-                for (n in 0 until count) {
-                    val a = t / tau * 720f + n * 360f / count
-                    val tl = Offset(cx - r, cy - r)
-                    val sz = Size(r * 2, r * 2)
-                    if (glow) drawArc(tint(n), a, sweep, false, tl, sz,
-                        alpha = 0.15f, style = Stroke(sw + halo * 1.3f, cap = StrokeCap.Round))
-                    drawArc(tint(n), a, sweep, false, tl, sz,
-                        style = Stroke(sw, cap = StrokeCap.Round))
-                }
-            }
-            11 -> { // Comet Trail
-                val lane = h / count
-                for (n in 0 until count) {
-                    val f = (t / tau * 5f + n.toFloat() / count) % 1f
-                    val r = minOf(lane * 0.31f, w * 0.075f)
-                    val x = left + r + (w - 2 * r) * f
-                    val y = cy - h / 2 + lane * (n + 0.5f)
-                    val tail = minOf(x - left - r * 0.65f, w * (0.20f + 0.32f * level(n)))
-                    val a = sin(f * PI.toFloat()).coerceAtLeast(0.12f)
-                    if (tail > 0.1f) drawLine(
-                        Brush.horizontalGradient(listOf(Color.Transparent, tint(n)), x - tail, x),
-                        Offset(x - tail, y), Offset(x, y), strokeWidth = r * 1.25f,
-                        cap = StrokeCap.Round, alpha = a)
-                    dot(x, y, r, tint(n), a)
-                }
-            }
-            else -> { // Rounded, Spectrum, Dots and Stacked Capsules
-                val cell = w / count
-                val bar = cell * if (style == 12) 0.72f else 0.56f
-                for (n in 0 until count) {
-                    val l = level(n)
-                    val x = left + cell * (n + 0.5f)
-                    if (style == 5) {
-                        dot(x, cy, minOf(bar / 2, h / 2) * (0.65f + l * 0.35f), tint(n))
-                    } else {
-                        val bh = h * (0.17f + 0.83f * l)
-                        val y = if (style == 4 || style == 12) bottom - bh else cy - bh / 2
-                        rounded(x - bar / 2, y, bar, bh, tint(n),
-                            if (style == 4) bar * 0.16f else bar / 2)
-                    }
-                }
-            }
+            drawRoundRect(brush = brush, topLeft = Offset(left, top),
+                size = Size(barPx, barH), cornerRadius = radius)
         }
     }
 }
