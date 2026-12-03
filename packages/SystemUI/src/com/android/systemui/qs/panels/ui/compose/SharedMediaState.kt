@@ -94,8 +94,8 @@ internal fun rememberMediaState(): SharedMediaState {
         var controllerCallback: MediaController.Callback? = null
         var currentController: MediaController? = null
 
-        fun refreshActiveSessions() {
-            val sessions: List<MediaController> = try {
+        fun refreshActiveSessions(updatedSessions: List<MediaController>? = null) {
+            val sessions = updatedSessions ?: try {
                 sessionManager?.getActiveSessions(null) ?: emptyList()
             } catch (_: SecurityException) {
                 emptyList()
@@ -148,7 +148,8 @@ internal fun rememberMediaState(): SharedMediaState {
                 packageName = controller.packageName,
                 durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L,
                 positionMs = playback?.position?.coerceAtLeast(0L) ?: 0L,
-                positionAnchorMs = SystemClock.elapsedRealtime(),
+                positionAnchorMs = playback?.lastPositionUpdateTime?.takeIf { it > 0L }
+                    ?: SystemClock.elapsedRealtime(),
                 playbackSpeed = playback?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
                 albumArtTint = if (stopped) null else mediaState.albumArtTint,
             )
@@ -156,8 +157,8 @@ internal fun rememberMediaState(): SharedMediaState {
 
         refreshActiveSessions()
 
-        val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener {
-            refreshActiveSessions()
+        val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { sessions ->
+            refreshActiveSessions(sessions)
         }
         try {
             sessionManager?.addOnActiveSessionsChangedListener(sessionListener, null)

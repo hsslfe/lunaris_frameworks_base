@@ -1047,12 +1047,11 @@ constructor(
     private fun ContentScope.QuickQuickSettingsElement(modifier: Modifier = Modifier) {
         val qqsPadding = viewModel.qqsHeaderHeight
         val bottomPadding = viewModel.qqsBottomPadding
-        val compactHeaderOffset =
-            if (useCompactQsStyle()) {
-                val currentPadding = quickSettingsContentTopPadding(viewModel.expansionState.progress)
-                val collapsedPadding = quickSettingsContentTopPadding()
-                with(LocalDensity.current) { currentPadding.roundToPx() - collapsedPadding.roundToPx() }
-            } else 0
+        val compactStyle = useCompactQsStyle()
+        val collapsedPadding = if (compactStyle) quickSettingsContentTopPadding() else 0.dp
+        val headerGrowth = if (compactStyle) {
+            AxCompactHeaderDimensions.height(1f) - AxCompactHeaderDimensions.height(0f)
+        } else 0.dp
         val squishiness by
             viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness
                 .collectAsStateWithLifecycle()
@@ -1136,7 +1135,12 @@ constructor(
                                     animationResetSequence = { miuiAnimationResetSequence },
                                     modifier =
                                         Modifier.fillMaxWidth()
-                                            .offset { IntOffset(0, compactHeaderOffset) },
+                                            .offset {
+                                                if (!compactStyle) return@offset IntOffset.Zero
+                                                val progress = viewModel.expansionState.progress.coerceIn(0f, 1f)
+                                                val padding = collapsedPadding + headerGrowth * progress
+                                                IntOffset(0, padding.roundToPx() - collapsedPadding.roundToPx())
+                                            },
                                 )
                             }
                         }
@@ -1155,17 +1159,19 @@ constructor(
         val qsExtraPadding = dimensionResource(R.dimen.qs_panel_padding_top)
         val overlayShadeHeader = useOverlayShadeHeader()
         val compactStyle = useCompactQsStyle()
-        val topPadding =
-            if (overlayShadeHeader) {
-                quickSettingsContentTopPadding(
-                    expansionProgress =
-                        if (sharedLayout && compactStyle) viewModel.expansionState.progress else 1f
-                )
-            } else qsExtraPadding
         val collapsedTopPadding =
-            if (compactStyle) quickSettingsContentTopPadding() else topPadding
-        val topPaddingPx = with(LocalDensity.current) { collapsedTopPadding.roundToPx() }
-        val collapsedHeaderOffset = with(LocalDensity.current) { topPadding.roundToPx() } - topPaddingPx
+            if (overlayShadeHeader) quickSettingsContentTopPadding() else qsExtraPadding
+        val headerGrowth = if (compactStyle && overlayShadeHeader) {
+            AxCompactHeaderDimensions.height(1f) - AxCompactHeaderDimensions.height(0f)
+        } else 0.dp
+        val density = LocalDensity.current
+        val topPaddingPx = with(density) { collapsedTopPadding.roundToPx() }
+        val contentTopPaddingPx = {
+            val progress = if (sharedLayout && headerGrowth != 0.dp) {
+                viewModel.expansionState.progress.coerceIn(0f, 1f)
+            } else 1f
+            with(density) { (collapsedTopPadding + headerGrowth * progress).roundToPx() }
+        }
         val bottomPadding = viewModel.qqsBottomPadding
         val navigationBarPadding = WindowInsets.navigationBars.getBottom(LocalDensity.current)
         val onCollapsedHeightChanged: (Int) -> Unit = remember(topPaddingPx, bottomPadding) {
@@ -1198,9 +1204,7 @@ constructor(
                 if (overlayShadeHeader) {
                     Spacer(
                         modifier =
-                            Modifier.requiredHeight(
-                                topPadding
-                            )
+                            Modifier.height { contentTopPaddingPx() }
                     )
                 } else {
                     Spacer(
@@ -1270,7 +1274,7 @@ constructor(
                                     sceneExpansionState.progress == 1f
                             },
                             onCollapsedHeightChanged = onCollapsedHeightChanged,
-                            collapsedHeaderOffset = collapsedHeaderOffset,
+                            collapsedHeaderOffset = { contentTopPaddingPx() - topPaddingPx },
                             panelSwipeProgress = { currentPanelSwipeProgress },
                             panelSwipeFromQs = { panelSwipeFromQs },
                             expansionFromLeft = { qsGestureFromLeft },

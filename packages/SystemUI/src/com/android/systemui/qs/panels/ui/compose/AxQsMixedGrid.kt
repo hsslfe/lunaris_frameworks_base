@@ -98,7 +98,7 @@ internal fun ContentScope.AxQsMixedGrid(
     sharedLayout: Boolean = false,
     holdExpandedContent: () -> Boolean = { false },
     onCollapsedHeightChanged: (Int) -> Unit = {},
-    collapsedHeaderOffset: Int = 0,
+    collapsedHeaderOffset: () -> Int = { 0 },
     panelSwipeProgress: () -> Float = { -1f },
     panelSwipeFromQs: () -> Boolean = { false },
     expansionFromLeft: () -> Boolean = { false },

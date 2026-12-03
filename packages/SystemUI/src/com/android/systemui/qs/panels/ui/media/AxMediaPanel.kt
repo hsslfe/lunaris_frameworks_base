@@ -164,11 +164,10 @@ fun AxMediaPanel(
         return
     }
 
-    val sessions = viewModel.visibleSessions(surface)
+    val sessionCount = viewModel.visibleSessionCount(surface)
     val currentSession = viewModel.currentSession(surface)
     val lastMediaPackage by viewModel.lastMediaPackage.collectAsStateWithLifecycle()
-    val expandedMediaState = rememberMediaState()
-    val hasVisibleMedia = sessions.isNotEmpty() || showPlaceholder
+    val hasVisibleMedia = sessionCount > 0 || showPlaceholder
 
     LaunchedEffect(viewModel, currentSession?.key) {
         viewModel.synchronizeSession(currentSession?.key)
@@ -176,8 +175,11 @@ fun AxMediaPanel(
 
     if (!hasVisibleMedia) return
 
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val expandedMediaState =
+        if (interactive && !landscape && sessionCount > 0) rememberMediaState() else null
     val factory = mediaViewModelFactory
-    if (factory == null || (sessions.isEmpty() && showPlaceholder)) {
+    if (factory == null || (sessionCount == 0 && showPlaceholder)) {
         AxMediaCard(
             viewModel = viewModel,
             session = currentSession,
@@ -206,7 +208,7 @@ fun AxMediaPanel(
         )
     val gesturesEnabled = interactive && !viewModel.hasVisibleGuts()
     val carouselScrollingEnabled =
-        gesturesEnabled && (surface != AxMediaSurface.LOCKSCREEN || sessions.size > 1)
+        gesturesEnabled && (surface != AxMediaSurface.LOCKSCREEN || sessionCount > 1)
     val behavior =
         remember(viewModel, surface, carouselScrollingEnabled) {
             MediaUiBehavior(
@@ -258,7 +260,7 @@ fun AxMediaPanel(
                     interactive = interactive,
                     allowGuts = allowGuts,
                     surface = surface,
-                    hasMultipleSessions = sessions.size > 1,
+                    hasMultipleSessions = sessionCount > 1,
                     motionArtVisible = motionArtVisible && isCurrentCard,
                     motionArtAllowedToPlay = motionArtPlaying,
                     modifier = cardModifier.fillMaxSize(),
@@ -292,7 +294,7 @@ fun AxMediaPanel(
 private fun AxMediaCard(
     viewModel: AxMediaViewModel,
     session: MediaSessionModel?,
-    expandedMediaState: SharedMediaState,
+    expandedMediaState: SharedMediaState?,
     lastMediaPackage: String?,
     span: AxQsSpan,
     interactive: Boolean,
@@ -513,7 +515,7 @@ private fun AxMediaCard(
                             viewModel.closeGuts()
                         } else if (session != null && isLandscape) {
                             viewModel.openSession(session, expandable)
-                        } else if (session != null && expandedMediaState.controller != null) {
+                        } else if (session != null && expandedMediaState?.controller != null) {
                             showExpandedPopup = true
                         } else if (session == null) {
                             viewModel.openLastMediaApp(expandable)
@@ -676,7 +678,7 @@ private fun AxMediaCard(
         !isLandscape &&
             showExpandedPopup &&
             session != null &&
-            expandedMediaState.controller != null
+            expandedMediaState?.controller != null
     ) {
         MaterialMediaExpandedPopup(
             mediaState = expandedMediaState,
