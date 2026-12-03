@@ -158,32 +158,19 @@ internal fun LunarisBarStableSlot(
         val h = constraints.constrainHeight(child.height)
         // Leave the outer edges anchored and allow extension only into the
         // real companion gap. Even two maximally stretched chips cannot cross.
-        val maxExtension = DynamicIslandCompanionGap.toPx() * 0.45f
-        val stretch = minOf(maxExtension, w * 0.10f)
-        val verticalLimit = 3.5.dp.toPx()
+        val gapPx = DynamicIslandCompanionGap.toPx()
         val pullTowardRight = motion?.let { it.mainOnLeft != companionSlot } ?: true
         layout(w, h) {
-            val x = if (pullTowardRight) 0 else w - child.width
-            child.placeWithLayer(x, (h - child.height) / 2) {
-                val merge = motion?.merge ?: 0f
-                val recoil = motion?.recoil ?: 0f
+            child.placeWithLayer(0, (h - child.height) / 2) {
                 val paired = motion?.displayed?.second != null
-                val landingStretch = motion?.landingStretch ?: 0f
-                val extension = if (paired) minOf(maxExtension, stretch * merge + w * landingStretch)
-                    else -w * (0.035f * merge + landingStretch)
-                // Recoil contracts horizontally, never expands into adjacent
-                // status bar content. Vertical rebound is similarly bounded.
-                val contraction = w * 0.25f * recoil + (motion?.retreatWidth(w.toFloat()) ?: 0f)
-                transformOrigin = TransformOrigin(if (paired) {
-                    if (pullTowardRight) 0f else 1f
-                } else 0.5f, 0.5f)
-                // Keep the measured slot anchored even while the natural width
-                // of the newly selected content is changing.
-                if (!paired) translationX = (w - child.width) / 2f - x
-                scaleX = (w + extension - contraction).coerceAtLeast(1f) /
-                    child.width.coerceAtLeast(1)
-                scaleY = motion?.verticalScale ?: 1f
-                translationY = motion?.verticalOffset(h.toFloat(), verticalLimit) ?: 0f
+                val delta = motion?.widthDelta(w.toFloat(), gapPx, !companionSlot, paired) ?: 0f
+                val shift = if (paired) maxOf(delta, 0f) * 0.5f *
+                    (if (pullTowardRight) 1f else -1f) else 0f
+                transformOrigin = TransformOrigin.Center
+                translationX = (w - child.width) * 0.5f + shift
+                scaleX = (w + delta).coerceAtLeast(1f) / child.width.coerceAtLeast(1)
+                scaleY = motion?.verticalScale(!companionSlot) ?: 1f
+                // Depth is simulated by scale only. Never move the slot up/down.
                 // The unified renderer owns the whole contour during exchange.
                 // Modulated alpha avoids a rectangular offscreen clipping layer.
                 alpha = 1f - (motion?.overlayAlpha ?: 0f)
@@ -269,25 +256,26 @@ private fun LunarisBarChipContent(
     var tapStretch by remember { mutableStateOf(false) }
     var tapJob by remember { mutableStateOf<Job?>(null) }
     var tapVersion by remember { mutableIntStateOf(0) }
-    val premiumPress by animateFloatAsState(
+    val premiumPressState = animateFloatAsState(
         targetValue = if (!measuring && !settings.isReducedMotion &&
             android.animation.ValueAnimator.areAnimatorsEnabled() && settings.bounce != 0 &&
             (isPressed || tapStretch)) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = if (isPressed) 0.9f else 0.76f,
-            stiffness = (if (isPressed) 650f else 420f) *
+            dampingRatio = if (isPressed || tapStretch) 0.88f else 0.70f,
+            stiffness = (if (isPressed || tapStretch) 720f else 460f) *
                 settings.animationSpeed.coerceIn(0.1f, 4f) *
                 settings.animationSpeed.coerceIn(0.1f, 4f),
             visibilityThreshold = 0.003f,
         ),
         label = "lunaris_premium_press_retreat",
     )
-    val press by
-        animateFloatAsState(
-            if (original && (isPressed || tapStretch)) 1f else 0f,
-            lunarisBarOriginalSpring(settings, if (isPressed || tapStretch) 1100f else 500f, 0.78f),
-            label = "lunarisbar_original_press",
-        )
+    val premiumPress by premiumPressState
+    SideEffect {
+        if (!measuring && liquidMotion != null) {
+            if (liquidCompanion) liquidMotion.companionPress = premiumPressState
+            else liquidMotion.mainPress = premiumPressState
+        }
+    }
     val arrival = remember { LunarisBarOriginalSpring(if (original) 0f else 1f) }
     LaunchedEffect(original, settings.animationSpeed, settings.bounce) {
         if (original) arrival.animateTo(1f, lunarisBarOriginalSpring(settings, 500f, 0.72f))
@@ -443,7 +431,9 @@ private fun LunarisBarChipContent(
     fun perform(action: String) {
         if (settings.isHapticsEnabled)
             view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
-        if (!original) {
+        val animatePress = !measuring && !settings.isReducedMotion &&
+            settings.bounce != 0 && android.animation.ValueAnimator.areAnimatorsEnabled()
+        if (!original && !animatePress) {
             currentPerform(action)
             return
         }
@@ -454,10 +444,16 @@ private fun LunarisBarChipContent(
         tapJob =
             scope.launch {
                 try {
-                    delay((55 / settings.animationSpeed).roundToInt().toLong())
-                    originalPopup.launchChipId = viewModel.chipId
-                    originalPopup.launchScaleX = 1f + 0.028f * press
-                    originalPopup.launchScaleY = 1f - 0.018f * press
+                    if (animatePress) {
+                        val speed = settings.animationSpeed.coerceIn(0.1f, 4f)
+                        delay((80f / speed).roundToInt().coerceIn(20, 140).toLong())
+                    }
+                    if (original) {
+                        val p = premiumPress.coerceIn(-0.25f, 1f)
+                        originalPopup.launchChipId = viewModel.chipId
+                        originalPopup.launchScaleX = 1f - 0.09f * p
+                        originalPopup.launchScaleY = 1f - 0.11f * p
+                    }
                     currentPerform(action)
                 } finally {
                     if (version == tapVersion) tapStretch = false
@@ -721,10 +717,10 @@ private fun LunarisBarChipContent(
                         val rebound = 4f * returning * (1f - returning)
                         scaleX =
                             (0.84f + 0.16f * arrival.value) *
-                                (1f + 0.028f * press + 0.024f * rebound)
+                                (1f + 0.024f * rebound)
                         scaleY =
                             (0.76f + 0.24f * arrival.value) *
-                                (1f - 0.018f * press - 0.012f * rebound)
+                                (1f - 0.012f * rebound)
                     } else {
                         scaleX =
                             appear.value * (if (legacy != null) 1f else 0.78f + 0.22f * collapse)
@@ -732,9 +728,13 @@ private fun LunarisBarChipContent(
                     }
                     // A press recedes into the surface, then returns with
                     // a damped recoil. It is separate from popup semantics.
-                    val retreat = premiumPress.coerceIn(-0.08f, 1f)
-                    scaleX *= 1f - 0.075f * retreat
-                    scaleY *= 1f - 0.10f * retreat
+                    // Active liquid slots already own the press depth.
+                    // Standalone chips use the equivalent local scale only.
+                    if (liquidMotion == null) {
+                        val retreat = premiumPress.coerceIn(-0.25f, 1f)
+                        scaleX *= 1f - 0.09f * retreat
+                        scaleY *= 1f - 0.11f * retreat
+                    }
                     transformOrigin =
                         TransformOrigin(
                             0.5f,
