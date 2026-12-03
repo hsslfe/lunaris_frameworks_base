@@ -1417,9 +1417,12 @@ constructor(
             .padding(top = quickSettingsHeaderTopPadding())
             .onSizeChanged { if (it.height > 0) overlayHeaderContentHeightPx = it.height }
         if (useTwoRowHeader) {
+            val showQsHeader by remember {
+                derivedStateOf { sceneExpansionState.progress >= 0.5f }
+            }
             AxSeparatePanelHeader(
                 viewModel = headerViewModel,
-                quickSettings = sceneExpansionState.progress >= 0.5f,
+                quickSettings = showQsHeader,
                 isTransitioning = isTransitioning,
                 carrierText = axQsViewModel.carrierText,
                 sidePadding = axQsViewModel.spacing.sidePadding.dp,
