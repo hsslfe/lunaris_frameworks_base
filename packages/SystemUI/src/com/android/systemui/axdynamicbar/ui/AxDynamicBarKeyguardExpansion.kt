@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -94,6 +95,13 @@ constructor(
                 null -> event ?: battery
             }
         }.stateIn(applicationScope, SharingStarted.Eagerly, null)
+
+    // Keep the backdrop matched to the retained panel during brief metadata gaps.
+    val isNowBarMediaPanel = combine(
+        panelEvent.filterNotNull().map { it is IslandEvent.Media }.distinctUntilChanged(),
+        interactor.settings.nowBarAppearance.map { it.enabled }.distinctUntilChanged(),
+    ) { media, nowBar -> media && nowBar }
+        .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
     val canShow: StateFlow<Boolean> = run {
         val contextAndDoze =
