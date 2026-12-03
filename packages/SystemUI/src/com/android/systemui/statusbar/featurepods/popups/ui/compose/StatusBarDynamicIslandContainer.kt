@@ -179,6 +179,7 @@ private fun LunarisBarContainer(
     var selectedChipId by remember { mutableStateOf<PopupChipId?>(null) }
     var popupAnchorChip by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
     var popupVisible by remember { mutableStateOf(false) }
+    var popupGeneration by remember { mutableIntStateOf(0) }
     var pagedPopup by remember { mutableStateOf(false) }
     var requestedPopupPageId by remember { mutableStateOf<PopupChipId?>(null) }
     var popupPageRequestVersion by remember { mutableIntStateOf(0) }
@@ -224,6 +225,8 @@ private fun LunarisBarContainer(
     }
 
     LaunchedEffect(state.userId) {
+        popupGeneration++
+        popupPageRequestVersion++
         popupAnchorChip = null
         popupVisible = false
         pagedPopup = false
@@ -325,7 +328,9 @@ private fun LunarisBarContainer(
 
     LaunchedEffect(shownChip?.chipId, shownChip?.popupContent?.isNotificationPopup,
         visiblePillBounds, isPopupAnchorRedacted, requestedPopupPageId, popupPageRequestVersion) {
-        if (isPopupAnchorRedacted) {
+        if (isPopupAnchorRedacted && unlockShown == null) {
+            popupGeneration++
+            popupPageRequestVersion++
             popupAnchorChip = null
             popupVisible = false
             popupOriginBounds = null
@@ -340,10 +345,11 @@ private fun LunarisBarContainer(
                 requestedPopupPageId = null
                 pagedPopup = false
             }
-            val isUnlock =
-                (shownChip.popupContent as? PopupContentModel.SystemEvent)?.kind ==
-                    SystemEventKind.Unlock
-            if (isUnlock && popupAnchorChip?.isUnlockEvent() != true) {
+            val isUnlock = unlock
+            val newOwner = popupAnchorChip?.chipId != shownChip.chipId ||
+                popupAnchorChip?.isUnlockEvent() != isUnlock || !popupVisible
+            if (newOwner) popupGeneration++
+            if (isUnlock && newOwner) {
                 // Freeze a centered, compact origin for the entire unlock
                 // popup. Never derive it from the width of a former activity.
                 val bounds = visiblePillBounds
@@ -356,6 +362,7 @@ private fun LunarisBarContainer(
                             centerX + unlockAnchorSize / 2f, bounds.center.y + unlockAnchorSize / 2f)
                     } else null
                 requestedPopupPageId = null
+                popupPageRequestVersion++
                 pagedPopup = false
                 mediaArrival = false
                 mainChipBounds = null
@@ -383,18 +390,23 @@ private fun LunarisBarContainer(
             popupAnchorChip = shownChip
             popupVisible = true
             if (requestedPopupPageId == shownChip.chipId) requestedPopupPageId = null
-        } else if (popupAnchorChip != null && requestedPopupPageId == null) {
+        } else if (popupAnchorChip != null && requestedPopupPageId == null && popupVisible) {
+            popupGeneration++
             popupVisible = false
         }
     }
 
     // A rejected/removed page must not leave the popup in a pending state forever.
     val latestShownChip by rememberUpdatedState(shownChip)
-    LaunchedEffect(requestedPopupPageId, popupPageRequestVersion) {
+    val latestUnlockHandoff by rememberUpdatedState(unlockHandoff)
+    val latestRegularIds by rememberUpdatedState(currentChipIds)
+    LaunchedEffect(requestedPopupPageId, popupPageRequestVersion, unlockHandoff) {
+        if (unlockHandoff) return@LaunchedEffect
         val expectedId = requestedPopupPageId ?: return@LaunchedEffect
         val expectedVersion = popupPageRequestVersion
         kotlinx.coroutines.delay(450L)
-        if (requestedPopupPageId == expectedId && popupPageRequestVersion == expectedVersion) {
+        if (!latestUnlockHandoff && requestedPopupPageId == expectedId &&
+            popupPageRequestVersion == expectedVersion) {
             // Reconcile to the actual owner if the latest request was rejected.
             // A stale timeout must never clear a newer request for the same ID.
             latestShownChip?.let { selectedChipId = it.chipId }
@@ -402,13 +414,14 @@ private fun LunarisBarContainer(
         }
     }
 
-    val mediaPopupShown = chips.any { it.chipId == PopupChipId.MediaControl && it.isPopupShown }
+    val mediaPopupShown = !unlockHandoff &&
+        chips.any { it.chipId == PopupChipId.MediaControl && it.isPopupShown }
     LaunchedEffect(mediaPopupShown) {
         onMediaControlPopupVisibilityChanged(mediaPopupShown)
     }
 
     fun selectRelative(direction: Int) {
-        if (unlockHandoff || direction == 0 || regularChips.size <= 1) return
+        if (latestUnlockHandoff || direction == 0 || regularChips.size <= 1) return
         val step = if (direction > 0) 1 else -1
         // Use the synchronous target; the shown model may lag behind fast swipes.
         val currentIndex =
@@ -432,7 +445,7 @@ private fun LunarisBarContainer(
     }
 
     fun selectCard(id: String) {
-        if (unlockHandoff) return
+        if (latestUnlockHandoff) return
         regularChips
             .firstOrNull { it.chipId == PopupChipId.Utility(id) }
             ?.let {
@@ -526,6 +539,7 @@ private fun LunarisBarContainer(
             ?.takeUnless { isPopupAnchorRedacted || (unlockShown != null && !it.isUnlockEvent()) }
             ?.let { anchoredChip ->
                 val anchoredUnlock = anchoredChip.isUnlockEvent()
+                val ownerGeneration = popupGeneration
                 val pageTarget =
                     if (popupVisible) {
                         requestedPopupPageId?.let { id -> chips.firstOrNull { it.chipId == id } }
@@ -543,12 +557,13 @@ private fun LunarisBarContainer(
                             (if (anchoredChip.chipId == measuredCompanionChipId) companionChipBounds
                             else mainChipBounds) ?: popupOriginBounds
                         } else popupOriginBounds,
-                    canPage = !anchoredUnlock && regularChips.size > 1,
+                    canPage = !anchoredUnlock && !unlockHandoff && regularChips.size > 1,
                     pageDirection = lastDirection,
                     onPage = { direction -> selectRelative(direction) },
                     onHidden = {
-                        if (!popupVisible && shownChip == null &&
-                            popupAnchorChip?.chipId == anchoredChip.chipId) {
+                        if (popupGeneration == ownerGeneration && !popupVisible &&
+                            latestShownChip == null && popupAnchorChip?.chipId == anchoredChip.chipId) {
+                            popupGeneration++
                             popupAnchorChip = null
                             popupOriginBounds = null
                             pagedPopup = false
@@ -639,10 +654,10 @@ private fun LunarisBarContainer(
                                 peek && !showCompanionChip && popupAnchorChip?.chipId != chip.chipId,
                             onMainSizeChanged = onMainSizeChanged,
                             onChipBoundsChanged = { bounds ->
-                                if (!peek) {
+                                if (!latestUnlockHandoff && chip.chipId in latestRegularIds && !peek) {
                                     measuredMainChipId = chip.chipId
                                     mainChipBounds = bounds
-                                } else {
+                                } else if (!latestUnlockHandoff && chip.chipId in latestRegularIds) {
                                     measuredCompanionChipId = chip.chipId
                                     companionChipBounds = bounds
                                 }
@@ -680,9 +695,11 @@ private fun LunarisBarContainer(
                                     onCard = ::selectCard,
                                     onTap = { visibleCompanion.showPopup() },
                                     onChipBoundsChanged = {
-                                        measuredCompanionChipId = visibleCompanion.chipId
-                                        companionChipBounds = it
-                                        publishIslandBounds()
+                                        if (!latestUnlockHandoff && visibleCompanion.chipId in latestRegularIds) {
+                                            measuredCompanionChipId = visibleCompanion.chipId
+                                            companionChipBounds = it
+                                            publishIslandBounds()
+                                        }
                                     },
                                 )
                             }
@@ -710,9 +727,11 @@ private fun LunarisBarContainer(
                             pageCount = effectivePageCount,
                             cutoutSpec = cutoutSpec,
                             onChipBoundsChanged = { bounds ->
-                                measuredMainChipId = chipId
-                                mainChipBounds = bounds
-                                publishIslandBounds()
+                                if (!latestUnlockHandoff && chipId in latestRegularIds) {
+                                    measuredMainChipId = chipId
+                                    mainChipBounds = bounds
+                                    publishIslandBounds()
+                                }
                             },
                             onPage = ::selectRelative,
                             onCard = ::selectCard,
@@ -818,9 +837,11 @@ private fun LunarisBarContainer(
                                         onCard = ::selectCard,
                                         onTap = { visibleCompanion.showPopup() },
                                         onChipBoundsChanged = {
-                                            measuredCompanionChipId = visibleCompanion.chipId
-                                            companionChipBounds = it
-                                            publishIslandBounds()
+                                            if (!latestUnlockHandoff && visibleCompanion.chipId in latestRegularIds) {
+                                                measuredCompanionChipId = visibleCompanion.chipId
+                                                companionChipBounds = it
+                                                publishIslandBounds()
+                                            }
                                         },
                                     )
                                 }

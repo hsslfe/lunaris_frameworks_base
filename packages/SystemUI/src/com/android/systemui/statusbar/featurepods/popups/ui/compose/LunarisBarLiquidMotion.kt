@@ -126,17 +126,17 @@ internal class LunarisBarLiquidMotion(
         val anticipationDepth = anticipation.value
         val inward = maxOf(press, drag, anticipationDepth)
         val input = if (inward > 0f) inward else minOf(press, drag, anticipationDepth)
-        return (input + landing.value).coerceIn(-0.65f, 1f)
+        return (input + landing.value).coerceIn(-0.42f, 1f)
     }
 
     fun verticalScale(main: Boolean): Float =
-        (1f - 0.13f * depth(main) - 0.025f * merge -
-            0.15f * compression.value.coerceIn(-0.28f, 1f)).coerceIn(0.80f, 1.08f)
+        (1f - 0.085f * depth(main) - 0.018f * merge -
+            0.085f * compression.value.coerceIn(-0.20f, 1f)).coerceIn(0.87f, 1.045f)
 
     // The entire pair lifts together. Limit displacement to the status-bar
     // scale, rather than the enlarged illustration's pixel displacement.
     fun verticalOffset(height: Float, limit: Float): Float =
-        lift.value.coerceIn(-1f, 0.24f) * minOf(height * 0.12f, limit)
+        lift.value.coerceIn(-1f, 0.24f) * minOf(height * 0.065f, limit)
 
     // The Ripple reference expands the two lobes outward while the inner
     // edges approach. The outer extension is bounded by the real slot gap;
@@ -144,15 +144,15 @@ internal class LunarisBarLiquidMotion(
     private fun outerExtension(width: Float, gap: Float, main: Boolean): Float {
         val forward = (-depth(main)).coerceAtLeast(0f)
         val squash = compression.value.coerceAtLeast(0f)
-        return minOf(width * (0.026f * merge + 0.034f * forward + 0.035f * squash),
+        return minOf(width * (0.020f * merge + 0.024f * forward + 0.020f * squash),
             gap * 0.18f)
     }
 
     fun widthDelta(width: Float, gap: Float, main: Boolean, paired: Boolean): Float {
         val limit = if (paired) gap * 0.45f else 0f
         val stretch = if (paired) minOf(limit, width * 0.12f) * merge else 0f
-        val squash = width * 0.095f * compression.value.coerceIn(-0.28f, 1f)
-        val inner = (stretch + squash - width * 0.105f * depth(main))
+        val squash = width * 0.055f * compression.value.coerceIn(-0.20f, 1f)
+        val inner = (stretch + squash - width * 0.075f * depth(main))
             .coerceIn(-width * 0.17f, limit)
         return inner + if (paired) outerExtension(width, gap, main) else 0f
     }
@@ -208,8 +208,8 @@ internal fun rememberLunarisBarLiquidMotion(
     val motion = remember(mainOnLeft) { LunarisBarLiquidMotion(main, companion, mainOnLeft) }
     val dragDepth = animateFloatAsState(
         targetValue = if (animate) motion.dragPull * bounce else 0f,
-        animationSpec = spring(dampingRatio = if (motion.dragPull > 0f) 0.88f else 0.70f,
-            stiffness = (if (motion.dragPull > 0f) 650f else 470f) * speed * speed,
+        animationSpec = spring(dampingRatio = if (motion.dragPull > 0f) 0.94f else 0.86f,
+            stiffness = (if (motion.dragPull > 0f) 780f else 630f) * speed * speed,
             visibilityThreshold = 0.003f),
         label = "lunaris_liquid_drag_retreat",
     )
@@ -236,19 +236,17 @@ internal fun rememberLunarisBarLiquidMotion(
         }
 
         fun duration(ms: Float): Int = (ms / speed).roundToInt().coerceAtLeast(1)
-        val rippleEase = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+        val rippleEase = CubicBezierEasing(0.32f, 0f, 0.30f, 1f)
 
         suspend fun anticipate() = coroutineScope {
+            // Keep the gesture's current depth; no second full recoil.
             launch {
                 motion.detailVisibility.animateTo(0f,
-                    tween(duration(140f), easing = rippleEase))
+                    tween(duration(85f), easing = rippleEase))
             }
             launch {
                 motion.compression.animateTo(0f,
-                    tween(duration(145f), easing = rippleEase))
-            }
-            launch {
-                motion.lift.animateTo(0f, tween(duration(155f), easing = rippleEase))
+                    tween(duration(90f), easing = rippleEase))
             }
             if (motion.merge < 0.08f) {
                 val captured = maxOf(motion.anticipation.value,
@@ -257,86 +255,74 @@ internal fun rememberLunarisBarLiquidMotion(
                     motion.companionPress?.value ?: 0f).coerceIn(0f, bounce)
                 motion.anticipation.snapTo(captured)
                 motion.anticipation.animateTo(bounce,
-                    tween(duration(205f * (1f - captured).coerceAtLeast(0.12f)),
+                    tween(duration(100f * (1f - captured).coerceAtLeast(0.12f)),
                         easing = rippleEase))
             }
         }
 
         suspend fun approach() = coroutineScope {
-            // One overlapping recoil/connection pulse, not isolated bounces.
             launch {
                 motion.anticipation.animateTo(0f,
-                    tween(duration(315f), easing = rippleEase))
+                    tween(duration(180f), easing = rippleEase))
             }
             launch {
-                motion.landing.animateTo(-0.65f * bounce,
-                    tween(duration(315f), easing = rippleEase))
+                motion.landing.animateTo(-0.42f * bounce,
+                    tween(duration(180f), easing = rippleEase))
             }
             launch {
-                motion.lift.animateTo(-bounce,
-                    tween(duration(315f), easing = rippleEase))
+                motion.lift.animateTo(-0.8f * bounce,
+                    tween(duration(180f), easing = rippleEase))
             }
             val remaining = (1f - motion.connection.value).coerceIn(0f, 1f)
             if (remaining > 0.002f) {
                 motion.connection.animateTo(1f,
-                    tween(duration(315f * remaining), easing = rippleEase))
+                    tween(duration(180f * remaining), easing = rippleEase))
             } else motion.connection.snapTo(1f)
         }
 
-        suspend fun separate() {
-            motion.connection.animateTo(0f,
-                tween(duration(350f * motion.merge.coerceAtLeast(0.15f)),
-                    easing = rippleEase))
-        }
-
         suspend fun releaseBody() = coroutineScope {
-            // Retain the forward stretch across the fusion and let it recede
-            // continuously as the neck pinches away. No second artificial hop.
+            val releaseDuration = duration(180f * motion.merge.coerceAtLeast(0.2f))
             launch {
-                motion.landing.animateTo(0f,
-                    tween(duration(350f), easing = rippleEase))
+                motion.landing.animateTo(0f, tween(releaseDuration, easing = rippleEase))
             }
             launch {
-                motion.lift.animateTo(0f,
-                    tween(duration(350f), easing = rippleEase))
+                motion.lift.animateTo(0f, tween(releaseDuration, easing = rippleEase))
             }
-            separate()
+            motion.connection.animateTo(0f, tween(releaseDuration, easing = rippleEase))
         }
 
         suspend fun landing() {
+            // Short, subtle final squash. A single damped return replaces
+            // the long second bounce, without a hard stop at the endpoint.
             if (bounce == 0f) {
-                motion.compression.animateTo(0f, tween(duration(100f), easing = rippleEase))
+                motion.compression.snapTo(0f)
                 return
             }
-            // The requested final squish starts only after the connection is
-            // gone. Strong compression, opposing stretch, then quiet rest.
             motion.compression.animateTo(bounce,
-                tween(duration(175f), easing = rippleEase))
-            motion.compression.animateTo(-0.23f * bounce,
-                tween(duration(205f), easing = rippleEase))
+                tween(duration(95f), easing = rippleEase))
             motion.compression.animateTo(0f,
-                spring(dampingRatio = 0.88f, stiffness = 420f * speed * speed,
+                spring(dampingRatio = 0.88f, stiffness = 690f * speed * speed,
                     visibilityThreshold = 0.008f))
         }
 
         suspend fun revealDetails() {
             motion.detailVisibility.animateTo(1f,
-                tween(duration(180f), easing = rippleEase))
+                tween(duration(115f), easing = rippleEase))
         }
 
         suspend fun transfer(exchange: LiquidExchange, end: Float) {
             val distance = abs(end - exchange.progress.value)
             exchange.progress.animateTo(end,
-                tween(duration(340f * distance), easing = FastOutSlowInEasing))
+                tween(duration(220f * distance), easing = FastOutSlowInEasing))
         }
 
-        suspend fun complete(exchange: LiquidExchange) {
-            anticipate()
+        suspend fun complete(exchange: LiquidExchange, fresh: Boolean = true) {
+            if (fresh) anticipate()
             coroutineScope {
                 launch { approach() }
-                // Start crossing only after the thin neck has expanded.
-                // Overlap the final part of its growth with icon movement.
-                if (motion.merge < 0.75f) delay(duration(235f).toLong())
+                // Overlap the neck growth and crossing. Retargeting an
+                // exchange already in flight must not replay anticipation.
+                if (fresh && motion.merge < 0.55f) delay(duration(100f).toLong())
                 transfer(exchange, 1f)
             }
             motion.displayed = exchange.to
@@ -346,13 +332,13 @@ internal fun rememberLunarisBarLiquidMotion(
             if (target == pending.from || (target != pending.to && pending.progress.value < 0.5f)) {
                 // Retrace the visible exchange when the finger reverses. A new request
                 // cancels both children at their current positions.
-                coroutineScope {
-                    transfer(pending, 0f)
-                    releaseBody()
-                }
+                // Keep the overlay alive until the returning icons reach
+                // their original anchors. Then disconnect, never midway.
+                transfer(pending, 0f)
+                releaseBody()
                 motion.exchange = null
             } else {
-                complete(pending)
+                complete(pending, fresh = false)
                 if (target != pending.to) withFrameNanos { }
             }
         }
@@ -596,7 +582,7 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
             .onGloballyPositioned { if (motion != null) motion.gapOrigin = it.positionInWindow() }
             .drawWithCache {
                 val gapPx = gap.toPx()
-                val liftLimit = 3.dp.toPx()
+                val liftLimit = 2.dp.toPx()
                 val contour = Path()
                 val glowWide = 5.dp.toPx()
                 val glowNarrow = 2.5.dp.toPx()
@@ -693,7 +679,7 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
         val inset = 16.dp.toPx()
         val maxArc = 5.dp.toPx()
         val gapPx = gap.toPx()
-        val liftLimit = 3.dp.toPx()
+        val liftLimit = 2.dp.toPx()
         layout(constraints.maxWidth, constraints.maxHeight) {
             val mainBounds = motion?.mainBounds
             val sideBounds = motion?.companionBounds

@@ -203,8 +203,9 @@ internal fun LunarisBarPopupMotion(
         if (original) settings.cornerRadius else null,
         if (original) compactOrigin else null,
     ) {
+        val finishThisTransition = currentHidden
         if (!ready) {
-            if (!isVisible) currentHidden()
+            if (!isVisible && !visible) finishThisTransition()
             return@LaunchedEffect
         }
         val target = if (isVisible) 1f else 0f
@@ -368,7 +369,7 @@ internal fun LunarisBarPopupMotion(
                 }
             }
         }
-        if (!visible) currentHidden()
+        if (!isVisible && !visible) finishThisTransition()
     }
     val followOffset = swipe?.translation ?: Offset.Zero
     val dragCollapse = swipe?.collapseFraction ?: 0f

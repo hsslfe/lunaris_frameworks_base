@@ -159,7 +159,7 @@ internal fun LunarisBarStableSlot(
         // Leave the outer edges anchored and allow extension only into the
         // real companion gap. Even two maximally stretched chips cannot cross.
         val gapPx = DynamicIslandCompanionGap.toPx()
-        val liftLimit = 3.dp.toPx()
+        val liftLimit = 2.dp.toPx()
         layout(w, h) {
             child.placeWithLayer(0, (h - child.height) / 2) {
                 val paired = motion?.displayed?.second != null
@@ -262,7 +262,7 @@ private fun LunarisBarChipContent(
             android.animation.ValueAnimator.areAnimatorsEnabled() && settings.bounce != 0 &&
             (isPressed || tapStretch)) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = if (isPressed || tapStretch) 0.88f else 0.70f,
+            dampingRatio = if (isPressed || tapStretch) 0.94f else 0.86f,
             stiffness = (if (isPressed || tapStretch) 720f else 460f) *
                 settings.animationSpeed.coerceIn(0.1f, 4f) *
                 settings.animationSpeed.coerceIn(0.1f, 4f),
