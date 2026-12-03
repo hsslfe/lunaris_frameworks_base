@@ -24,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import com.android.systemui.axdynamicbar.shared.LocalStatusBarIslandBlur
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -180,7 +182,14 @@ constructor(
             .top > 0
 
         val view = ComposeView(context).apply {
-            setContent { PlatformTheme { OverlayContent(viewModel, statusBarTop, hasCutout) } }
+            setContent {
+                PlatformTheme {
+                    val statusBarBlur by viewModel.interactor.settings.statusBarBlur.collectAsStateWithLifecycle()
+                    CompositionLocalProvider(LocalStatusBarIslandBlur provides statusBarBlur) {
+                        OverlayContent(viewModel, statusBarTop, hasCutout)
+                    }
+                }
+            }
             setOnTouchListener { _, event ->
                 if (event.action == android.view.MotionEvent.ACTION_OUTSIDE) {
                     viewModel.collapseFromOutsideTouch(event.downTime)

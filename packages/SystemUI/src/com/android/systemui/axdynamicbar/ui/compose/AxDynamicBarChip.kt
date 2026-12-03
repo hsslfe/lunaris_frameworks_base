@@ -99,6 +99,8 @@ fun AxDynamicBarChip(
 ) {
     val state by viewModel.chipState.collectAsStateWithLifecycle()
     val isOnKeyguard by viewModel.isOnKeyguard.collectAsStateWithLifecycle()
+    val statusBarBlur by viewModel.interactor.settings.statusBarBlur.collectAsStateWithLifecycle()
+    val allowStatusBarBlur = isOnKeyguard || statusBarBlur
     val nowBarStyle by viewModel.nowBarAppearance.collectAsStateWithLifecycle()
     val keyguardCarrier by viewModel.keyguardCarrierText.collectAsStateWithLifecycle()
     val chipStyle by viewModel.chipStyle.collectAsStateWithLifecycle()
@@ -300,6 +302,7 @@ fun AxDynamicBarChip(
                                 .islandBlur(
                                     cornerRadius = 14.dp,
                                     fallbackColor = accent,
+                                    allowBlur = allowStatusBarBlur,
                                 )
                                 .background(accent.copy(alpha = AlphaGlass)),
                         )
@@ -318,6 +321,7 @@ fun AxDynamicBarChip(
                                 .islandBlur(
                                     cornerRadius = ChipHeight / 2,
                                     fallbackColor = accent,
+                                    allowBlur = allowStatusBarBlur,
                                 )
                                 .background(accent.copy(alpha = AlphaGlass))
                                 .then(
