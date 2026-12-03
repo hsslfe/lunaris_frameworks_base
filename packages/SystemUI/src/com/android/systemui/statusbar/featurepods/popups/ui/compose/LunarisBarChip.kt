@@ -160,7 +160,7 @@ internal fun LunarisBarStableSlot(
         // real companion gap. Even two maximally stretched chips cannot cross.
         val maxExtension = DynamicIslandCompanionGap.toPx() * 0.45f
         val stretch = minOf(maxExtension, w * 0.10f)
-        val verticalLimit = 2.dp.toPx()
+        val verticalLimit = 3.5.dp.toPx()
         val pullTowardRight = motion?.let { it.mainOnLeft != companionSlot } ?: true
         layout(w, h) {
             val x = if (pullTowardRight) 0 else w - child.width
@@ -173,7 +173,7 @@ internal fun LunarisBarStableSlot(
                     else -w * (0.035f * merge + landingStretch)
                 // Recoil contracts horizontally, never expands into adjacent
                 // status bar content. Vertical rebound is similarly bounded.
-                val contraction = w * 0.25f * recoil
+                val contraction = w * 0.25f * recoil + (motion?.retreatWidth(w.toFloat()) ?: 0f)
                 transformOrigin = TransformOrigin(if (paired) {
                     if (pullTowardRight) 0f else 1f
                 } else 0.5f, 0.5f)
@@ -269,6 +269,19 @@ private fun LunarisBarChipContent(
     var tapStretch by remember { mutableStateOf(false) }
     var tapJob by remember { mutableStateOf<Job?>(null) }
     var tapVersion by remember { mutableIntStateOf(0) }
+    val premiumPress by animateFloatAsState(
+        targetValue = if (!measuring && !settings.isReducedMotion &&
+            android.animation.ValueAnimator.areAnimatorsEnabled() && settings.bounce != 0 &&
+            (isPressed || tapStretch)) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = if (isPressed) 0.9f else 0.76f,
+            stiffness = (if (isPressed) 650f else 420f) *
+                settings.animationSpeed.coerceIn(0.1f, 4f) *
+                settings.animationSpeed.coerceIn(0.1f, 4f),
+            visibilityThreshold = 0.003f,
+        ),
+        label = "lunaris_premium_press_retreat",
+    )
     val press by
         animateFloatAsState(
             if (original && (isPressed || tapStretch)) 1f else 0f,
@@ -325,19 +338,30 @@ private fun LunarisBarChipContent(
     val batteryLevel =
         (battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0) * 100 / batteryScale
     val temperature = (battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
+    fun Modifier.liquidDetail(): Modifier {
+        if (liquidMotion == null || measuring) return this
+        return graphicsLayer {
+            alpha = liquidMotion.detailVisibility.value.coerceIn(0f, 1f)
+            scaleX = 0.94f + 0.06f * alpha
+            scaleY = scaleX
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+    }
     @Composable
     fun batteryPart(key: String, fallback: Int) {
+        val partModifier = if (key == "battery_right") Modifier.liquidDetail() else Modifier
         when (utility!!.integer(key, fallback, 0, 2)) {
             0 ->
                 CircularProgressIndicator(
                     progress = { batteryLevel / 100f },
-                    modifier = Modifier.size(20.dp),
+                    modifier = partModifier.size(20.dp),
                     color = colors.miniContent,
                     strokeWidth = 3.dp,
                 )
             1 ->
                 Text(
                     "$batteryLevel%",
+                    modifier = partModifier,
                     color = colors.miniContent,
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -346,6 +370,7 @@ private fun LunarisBarChipContent(
                     if (utility.enabled("fahrenheit", false))
                         "${(temperature * 1.8f + 32f).toInt()}°F"
                     else "${temperature.toInt()}°C",
+                    modifier = partModifier,
                     color = colors.miniContent,
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -705,6 +730,11 @@ private fun LunarisBarChipContent(
                             appear.value * (if (legacy != null) 1f else 0.78f + 0.22f * collapse)
                         scaleY = scaleX
                     }
+                    // A press recedes into the surface, then returns with
+                    // a damped recoil. It is separate from popup semantics.
+                    val retreat = premiumPress.coerceIn(-0.08f, 1f)
+                    scaleX *= 1f - 0.075f * retreat
+                    scaleY *= 1f - 0.10f * retreat
                     transformOrigin =
                         TransformOrigin(
                             0.5f,
@@ -787,7 +817,7 @@ private fun LunarisBarChipContent(
                         enabled =
                             chipInteractive &&
                                 (originalExpansion == null || originalExpansion.value >= 0.5f),
-                        interactionSource = if (original) interactionSource else null,
+                        interactionSource = interactionSource,
                         indication = LocalIndication.current,
                         onClick = {
                             perform(
@@ -894,6 +924,7 @@ private fun LunarisBarChipContent(
                             media.isPlaying
                     ) {
                         if (!isShadeCollapsed && mainContentVisible && originalContentActive) {
+                            Box(Modifier.liquidDetail()) {
                             AudioReactiveBars(
                                 isPlaying = !settings.isReducedMotion && !measuring,
                                 color = if (ownMedia) rightPalette.second else colors.miniContent,
@@ -913,12 +944,14 @@ private fun LunarisBarChipContent(
                                     Color(settings.integer("equalizer_bar_color", -1, Int.MIN_VALUE, Int.MAX_VALUE))
                                 else null,
                             )
+                            }
                         } else if (original) Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
                     } else if (appIcon != null) {
                         Icon(
                             appIcon,
                             modifier =
                                 Modifier.size(iconSize)
+                                    .liquidDetail()
                                     .clip(rightShape)
                                     .then(
                                         if (ownMedia) Modifier.background(rightPalette.first)
@@ -931,6 +964,7 @@ private fun LunarisBarChipContent(
                     batteryPart("battery_right", 1)
                 } else if (!companion && utility?.type == "clock") {
                     AndroidView(
+                        modifier = Modifier.liquidDetail(),
                         factory = { TextClock(it) },
                         update = {
                             it.format12Hour =
@@ -951,6 +985,7 @@ private fun LunarisBarChipContent(
                             it,
                             modifier =
                                 Modifier.size(iconSize)
+                                    .liquidDetail()
                                     .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
                                     .clip(rightShape)
                                     .then(
@@ -971,7 +1006,7 @@ private fun LunarisBarChipContent(
                 ) {
                     CircularProgressIndicator(
                         progress = { progress.coerceIn(0f, 1f) },
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(24.dp).liquidDetail(),
                         color = if (ownRight) rightPalette.second else colors.miniContent,
                         strokeWidth = 3.dp,
                     )
@@ -1020,6 +1055,7 @@ private fun LunarisBarChipContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier =
                                 Modifier.widthIn(max = 116.dp)
+                                    .liquidDetail()
                                     .then(
                                         if (ownRight)
                                             Modifier.background(rightPalette.first, rightShape)
@@ -1032,6 +1068,7 @@ private fun LunarisBarChipContent(
                 if (!companion && pageCount > 1) {
                     Box(
                         Modifier.size(4.dp)
+                            .liquidDetail()
                             .background(colors.miniContent.copy(alpha = 0.65f), CircleShape)
                     )
                 }

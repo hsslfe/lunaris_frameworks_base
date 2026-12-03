@@ -671,7 +671,7 @@ private fun LunarisBarContainer(
                             onPage = ::selectRelative,
                             onCard = ::selectCard,
                             modifier =
-                                Modifier.pointerInput(chips.size, chip.chipId, settings, collapseForShade) {
+                                Modifier.pointerInput(chips.size, chip.chipId, settings, collapseForShade, liquidMotion) {
                                     if (collapseForShade) return@pointerInput
                                     var dragAccumulator = 0f
                                     var verticalDragAccumulator = 0f
@@ -681,6 +681,7 @@ private fun LunarisBarContainer(
                                             verticalDragAccumulator = 0f
                                         },
                                         onDragEnd = {
+                                            liquidMotion?.dragPull = 0f
                                             when {
                                                 abs(verticalDragAccumulator) >= thresholdPx &&
                                                     abs(verticalDragAccumulator) >
@@ -730,12 +731,18 @@ private fun LunarisBarContainer(
                                             }
                                         },
                                         onDragCancel = {
+                                            liquidMotion?.dragPull = 0f
                                             dragAccumulator = 0f
                                             verticalDragAccumulator = 0f
                                         },
                                         onDrag = { change, amount ->
                                             dragAccumulator += amount.x
                                             verticalDragAccumulator += amount.y
+                                            liquidMotion?.dragPull =
+                                                if (abs(dragAccumulator) > abs(verticalDragAccumulator))
+                                                    (abs(dragAccumulator) / thresholdPx.coerceAtLeast(1f))
+                                                        .coerceIn(0f, 1f)
+                                                else 0f
                                             change.consume()
                                         },
                                     )

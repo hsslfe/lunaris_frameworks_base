@@ -296,13 +296,15 @@ internal fun LunarisBarOriginalChips(
     content: @Composable (PopupChipModel.Shown, State<Float>, Boolean, (IntSize) -> Unit) -> Unit,
 ) {
     val currentGesture by rememberUpdatedState(onGesture)
+    val liquidMotion = LocalLunarisBarLiquidMotion.current
     val mainExpansion = remember { mutableStateOf(1f) }
     val compactExpansion = remember { mutableStateOf(0f) }
     val gap = DynamicIslandCompanionGap
     val reserved = diameter + gap
     Row(
-        modifier = Modifier.pointerInput(collapseForShade) {
+        modifier = Modifier.pointerInput(collapseForShade, liquidMotion) {
             if (collapseForShade) return@pointerInput
+            val retreatDistance = 36.dp.toPx().coerceAtLeast(1f)
             var x = 0f
             var y = 0f
             detectDragGestures(
@@ -310,10 +312,18 @@ internal fun LunarisBarOriginalChips(
                 onDrag = { change, amount ->
                     x += amount.x
                     y += amount.y
+                    liquidMotion?.dragPull = if (kotlin.math.abs(x) > kotlin.math.abs(y))
+                        (kotlin.math.abs(x) / retreatDistance).coerceIn(0f, 1f) else 0f
                     change.consume()
                 },
-                onDragEnd = { currentGesture(x, y) },
-                onDragCancel = { x = 0f; y = 0f },
+                onDragEnd = {
+                    liquidMotion?.dragPull = 0f
+                    currentGesture(x, y)
+                },
+                onDragCancel = {
+                    liquidMotion?.dragPull = 0f
+                    x = 0f; y = 0f
+                },
             )
         },
         verticalAlignment = Alignment.CenterVertically,
