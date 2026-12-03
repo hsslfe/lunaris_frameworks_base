@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import com.android.systemui.axdynamicbar.shared.LocalStatusBarIslandBlur
+import com.android.systemui.axdynamicbar.ui.compose.LocalStatusBarMediaAppearance
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -187,7 +188,10 @@ constructor(
             setContent {
                 PlatformTheme {
                     val statusBarBlur by viewModel.interactor.settings.statusBarBlur.collectAsStateWithLifecycle()
-                    CompositionLocalProvider(LocalStatusBarIslandBlur provides statusBarBlur) {
+                    CompositionLocalProvider(
+                        LocalStatusBarIslandBlur provides statusBarBlur,
+                        LocalStatusBarMediaAppearance provides true,
+                    ) {
                         OverlayContent(viewModel, statusBarTop, hasCutout)
                     }
                 }
@@ -349,9 +353,27 @@ private fun OverlayContent(viewModel: AxDynamicBarChipViewModel, statusBarHeight
         if (isExpanded && hasExpandableEvents) lastExpandedState.value = chipState
     }
 
+    // Playback priority changes must not move an already expanded media card.
+    // Non-media panels retain their original ordering behavior.
+    val pinnedEvent = remember { mutableStateOf<String?>(null) }
+    val currentEvent = chipState?.event
+    val mediaId = chipState?.allEvents?.filterIsInstance<IslandEvent.Media>()?.firstOrNull()?.id
+    LaunchedEffect(isExpanded, currentEvent?.id, mediaId) {
+        if (!isExpanded) {
+            pinnedEvent.value = null
+        } else if (pinnedEvent.value != mediaId || mediaId == null) {
+            pinnedEvent.value = (currentEvent as? IslandEvent.Media)?.id
+        } else if (pinnedEvent.value == null && currentEvent is IslandEvent.Media) {
+            pinnedEvent.value = currentEvent.id
+        }
+    }
+
     val origin = TransformOrigin(0.5f, 0f)
 
-    ChipMorphContainer(visible = isExpanded, chipBounds = chipBounds, onHidden = { lastExpandedState.value = null }) { contentModifier ->
+    ChipMorphContainer(visible = isExpanded, chipBounds = chipBounds, onHidden = {
+        lastExpandedState.value = null
+        pinnedEvent.value = null
+    }) { contentModifier ->
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -416,7 +438,7 @@ private fun OverlayContent(viewModel: AxDynamicBarChipViewModel, statusBarHeight
                             events = filtered,
                             interactor = viewModel.interactor,
                             onCollapse = { viewModel.statusBarExpansion.collapse() },
-                            pinnedEventId = state.event.id,
+                            pinnedEventId = pinnedEvent.value ?: state.event.id,
                             hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
                         )
                     } else {
@@ -424,7 +446,7 @@ private fun OverlayContent(viewModel: AxDynamicBarChipViewModel, statusBarHeight
                             events = filtered,
                             interactor = viewModel.interactor,
                             onCollapse = { viewModel.statusBarExpansion.collapse() },
-                            pinnedEventId = state.event.id,
+                            pinnedEventId = pinnedEvent.value ?: state.event.id,
                             hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
                         )
                     }

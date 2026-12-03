@@ -1,5 +1,7 @@
 package com.android.systemui.axdynamicbar.ui.compose
 
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.graphics.drawable.LayerDrawable
@@ -42,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,18 +94,54 @@ private val ControlButtonSize = 40.dp
 private val ControlIconSize = 22.dp
 private val SeekBarHeight = 28.dp
 
+internal val LocalStatusBarMediaAppearance = staticCompositionLocalOf { false }
+
 private val AlbumNameColor = Color.White
 private val ArtistNameColor = Color.White.copy(alpha = 0.8f)
 
+/**
+ * Status-bar media metadata may arrive in several callbacks. Keep valid visual data while
+ * the session publishes the new cover/color; do not cache playback state or seek position.
+ */
+@Composable
+private fun rememberStableDynamicBarVisuals(event: IslandEvent.Media): IslandEvent.Media {
+    if (!LocalStatusBarMediaAppearance.current) return event
+    // A different package is a different media source. Never retain its predecessor's art.
+    val retainedArt = remember(event.packageName) { mutableStateOf<Drawable?>(null) }
+    val retainedColor = remember(event.packageName) { mutableIntStateOf(0) }
+    val incoming = event.albumArt?.takeUnless {
+        it is BitmapDrawable && (it.bitmap == null || it.bitmap.isRecycled)
+    }
+    // BitmapDrawable wrappers may be recreated on position/playback updates.
+    // Underlying pixels, not wrapper identity or playback progress, determine the key.
+    val bitmap = (incoming as? BitmapDrawable)?.bitmap
+    val stableIncoming = remember(bitmap ?: incoming, bitmap?.generationId) { incoming }
+    val art = stableIncoming ?: retainedArt.value?.takeUnless {
+        it is BitmapDrawable && (it.bitmap == null || it.bitmap.isRecycled)
+    }
+    val color = if (event.mediaColor != 0) event.mediaColor else retainedColor.intValue
+    SideEffect {
+        if (stableIncoming != null && retainedArt.value !== stableIncoming) {
+            retainedArt.value = stableIncoming
+        }
+        if (event.mediaColor != 0) retainedColor.intValue = event.mediaColor
+    }
+    return event.copy(albumArt = art, mediaColor = color)
+}
+
 @Composable
 internal fun MediaCard(event: IslandEvent.Media, interactor: IslandActions) {
+    val statusBarMedia = LocalStatusBarMediaAppearance.current
+    val visualEvent = rememberStableDynamicBarVisuals(event)
     val dynamicBar = interactor as? AxDynamicBarInteractor
-    val style = dynamicBar?.mediaPlayerStyle?.collectAsStateWithLifecycle()?.value
+    val selectedStyle = dynamicBar?.mediaPlayerStyle?.collectAsStateWithLifecycle()?.value
         ?: LockscreenMediaStyle.DEFAULT
+    val style = if (statusBarMedia && selectedStyle == LockscreenMediaStyle.DEFAULT)
+        LockscreenMediaStyle.ALBUM_ART else selectedStyle
     val appearance = dynamicBar?.mediaPlayerAppearance?.collectAsStateWithLifecycle()?.value
         ?: MediaPlayerAppearance.BLURRED_ALBUM_IMAGE
-    val accent = rememberMediaColors(event).accent
-    val artwork = remember(event.albumArt) { event.albumArt?.asIcon() }
+    val accent = rememberMediaColors(visualEvent).accent
+    val artwork = remember(visualEvent.albumArt) { visualEvent.albumArt?.asIcon() }
 
     Surface(
         modifier = Modifier.fillMaxWidth().border(1.dp, CardBorderBrush, ShapeCard),
@@ -113,12 +153,13 @@ internal fun MediaCard(event: IslandEvent.Media, interactor: IslandActions) {
                 appearance = appearance,
                 artwork = artwork,
                 fallback = accent,
-                track = Triple(event.id, event.track, event.artist),
+                track = if (statusBarMedia) event.packageName else Triple(event.id, event.track, event.artist),
+                retainArtworkPalette = statusBarMedia,
                 shape = ShapeCard,
                 modifier = Modifier.matchParentSize(),
             )
             MediaExpandedContent(
-                event = event,
+                event = visualEvent,
                 interactor = interactor,
                 style = style,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -133,23 +174,28 @@ internal fun MediaExpanded(
     interactor: IslandActions,
     modifier: Modifier = Modifier,
 ) {
+    val statusBarMedia = LocalStatusBarMediaAppearance.current
+    val visualEvent = rememberStableDynamicBarVisuals(event)
     val dynamicBar = interactor as? AxDynamicBarInteractor
-    val style = dynamicBar?.mediaPlayerStyle?.collectAsStateWithLifecycle()?.value
+    val selectedStyle = dynamicBar?.mediaPlayerStyle?.collectAsStateWithLifecycle()?.value
         ?: LockscreenMediaStyle.DEFAULT
+    val style = if (statusBarMedia && selectedStyle == LockscreenMediaStyle.DEFAULT)
+        LockscreenMediaStyle.ALBUM_ART else selectedStyle
     val appearance = dynamicBar?.mediaPlayerAppearance?.collectAsStateWithLifecycle()?.value
         ?: MediaPlayerAppearance.BLURRED_ALBUM_IMAGE
-    val accent = rememberMediaColors(event).accent
-    val artwork = remember(event.albumArt) { event.albumArt?.asIcon() }
+    val accent = rememberMediaColors(visualEvent).accent
+    val artwork = remember(visualEvent.albumArt) { visualEvent.albumArt?.asIcon() }
     Box(modifier.fillMaxWidth().clip(ShapeCard)) {
         MediaPlayerAppearanceBackground(
             appearance = appearance,
             artwork = artwork,
             fallback = accent,
-            track = Triple(event.id, event.track, event.artist),
+            track = if (statusBarMedia) event.packageName else Triple(event.id, event.track, event.artist),
+            retainArtworkPalette = statusBarMedia,
             shape = ShapeCard,
             modifier = Modifier.matchParentSize(),
         )
-        MediaExpandedContent(event, interactor, style, Modifier.padding(10.dp))
+        MediaExpandedContent(visualEvent, interactor, style, Modifier.padding(10.dp))
     }
 }
 

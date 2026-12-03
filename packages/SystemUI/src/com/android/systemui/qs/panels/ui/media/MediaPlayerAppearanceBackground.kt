@@ -5,6 +5,9 @@ package com.android.systemui.qs.panels.ui.media
 
 import java.io.File
 import com.android.systemui.media.remedia.motionart.FadingLunarisMotionArtVideo
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -35,6 +38,7 @@ internal fun MediaPlayerAppearanceBackground(
     modifier: Modifier = Modifier.fillMaxSize(),
     motionArt: File? = null,
     motionArtPlaying: Boolean = false,
+    retainArtworkPalette: Boolean = false,
 ) {
     if (appearance == MediaPlayerAppearance.ALBUM_ART_GRADIENT ||
         appearance == MediaPlayerAppearance.SOLID_GRADIENT
@@ -46,10 +50,15 @@ internal fun MediaPlayerAppearanceBackground(
             artworkColors = appearance == MediaPlayerAppearance.ALBUM_ART_GRADIENT,
             shape = shape,
             modifier = modifier.clip(shape),
+            retainArtworkPalette = retainArtworkPalette,
         )
         return
     }
-    val base = lerp(fallback ?: Color(0xFF303030), Color.Black, 0.72f)
+    val targetBase = lerp(fallback ?: Color(0xFF303030), Color.Black, 0.72f)
+    val base = if (retainArtworkPalette) {
+        val animatedBase by animateColorAsState(targetBase, tween(260), label = "DynamicBarMediaBase")
+        animatedBase
+    } else targetBase
     Box(modifier.clip(shape).background(base)) {
         if (appearance == MediaPlayerAppearance.ALBUM_IMAGE ||
             appearance == MediaPlayerAppearance.BLURRED_ALBUM_IMAGE
