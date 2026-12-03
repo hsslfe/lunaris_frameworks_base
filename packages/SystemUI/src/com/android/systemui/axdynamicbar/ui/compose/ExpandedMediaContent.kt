@@ -205,9 +205,9 @@ internal fun MediaCard(event: IslandEvent.Media, interactor: IslandActions) {
                         .padding(horizontal = SpaceXxl, vertical = SpaceLg),
                     verticalArrangement = Arrangement.spacedBy(SpaceLg),
                 ) {
-                    if (event.duration > 0L) {
-                        MediaSeekBar(event, interactor, accent, seekBarStyle)
-                    }
+                    // Keep the media controls and following cards anchored while a player
+                    // temporarily clears its duration during a track transition.
+                    MediaSeekBar(event, interactor, accent, seekBarStyle)
                     MediaControls(event, interactor, accent)
                 }
             }
@@ -292,9 +292,7 @@ internal fun MediaExpanded(
         }
 
         MediaControls(event, interactor, accent)
-        if (event.duration > 0L) {
-            MediaSeekBar(event, interactor, accent, seekBarStyle)
-        }
+        MediaSeekBar(event, interactor, accent, seekBarStyle)
     }
 }
 
@@ -404,26 +402,33 @@ private fun MediaSeekBar(
                 seekBarStyle == MediaSeekBarStyle.SEGMENTED_BARS
         ) 34.dp else SeekBarHeight
     val isPlaying = event.isPlaying
-    val durationMs = event.duration
-    val positionMs = mediaProgress.positionMs
-    val serverFraction = mediaProgress.progress
+    val durationMs = event.duration.coerceAtLeast(0L)
+    val positionMs = mediaProgress.positionMs.coerceIn(0L, durationMs)
+    val serverFraction = if (durationMs > 0L) {
+        mediaProgress.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    } else 0f
 
-    var isScrubbing by remember { mutableStateOf(false) }
-    var displayFraction by remember { mutableStateOf(serverFraction) }
+    // A new track must not inherit the previous track's scrub or displayed position.
+    var isScrubbing by remember(event.id, event.track, event.artist, durationMs) {
+        mutableStateOf(false)
+    }
+    var displayFraction by remember(event.id, event.track, event.artist, durationMs) {
+        mutableStateOf(serverFraction)
+    }
 
     val interactorRef = rememberUpdatedState(interactor)
     val swipeLock = LocalDismissSwipeLock.current
 
-    LaunchedEffect(positionMs, durationMs, isPlaying, isScrubbing) {
+    LaunchedEffect(event.id, event.track, event.artist, positionMs, durationMs, isPlaying, isScrubbing) {
         if (isScrubbing) return@LaunchedEffect
         displayFraction = serverFraction
         if (!isPlaying || durationMs <= 0L) return@LaunchedEffect
-        val startWallMs = System.currentTimeMillis()
+        val startWallMs = android.os.SystemClock.elapsedRealtime()
         val startProgressMs = positionMs
         while (true) {
             delay(16L)
             if (isScrubbing) break
-            val elapsed = System.currentTimeMillis() - startWallMs
+            val elapsed = android.os.SystemClock.elapsedRealtime() - startWallMs
             val interpolated = ((startProgressMs + elapsed).toFloat() / durationMs).coerceIn(0f, 1f)
             displayFraction = interpolated
             if (interpolated >= 1f) break
@@ -440,7 +445,7 @@ private fun MediaSeekBar(
         horizontalArrangement = Arrangement.spacedBy(SpaceXs),
     ) {
         Text(
-            formatElapsedTime(displayMs),
+            if (durationMs > 0L) formatElapsedTime(displayMs) else "--:--",
             color = ArtistNameColor,
             style = MaterialTheme.typography.labelSmall,
         )
@@ -449,7 +454,8 @@ private fun MediaSeekBar(
             modifier = Modifier
                 .weight(1f)
                 .height(seekBarHeight)
-                .pointerInput(swipeLock) {
+                .pointerInput(swipeLock, durationMs, event.id, event.track, event.artist) {
+                    if (durationMs <= 0L) return@pointerInput
                     awaitEachGesture {
                         awaitPointerEvent()
                         swipeLock.value = true
@@ -462,14 +468,16 @@ private fun MediaSeekBar(
                         }
                     }
                 }
-                .pointerInput("tap") {
+                .pointerInput("tap", durationMs, event.id, event.track, event.artist) {
+                    if (durationMs <= 0L) return@pointerInput
                     detectTapGestures { offset ->
                         val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                         displayFraction = fraction
                         interactorRef.value.seekTo((fraction * durationMs).toLong())
                     }
                 }
-                .pointerInput("drag") {
+                .pointerInput("drag", durationMs, event.id, event.track, event.artist) {
+                    if (durationMs <= 0L) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             isScrubbing = true
@@ -503,7 +511,7 @@ private fun MediaSeekBar(
                     artwork = event.albumArt,
                     positionMs = displayMs,
                     durationMs = durationMs,
-                    isPlaying = isPlaying,
+                    isPlaying = isPlaying && durationMs > 0L,
                     isScrubbing = isScrubbing,
                     modifier = Modifier.fillMaxWidth().height(seekBarHeight),
                 )
@@ -521,8 +529,8 @@ private fun MediaSeekBar(
                         val target = (displayFraction * 10_000f).toInt().coerceIn(0, 10_000)
                         if (bar.progress != target) bar.progress = target
                         when {
-                            isPlaying && !bar.isPlaying -> bar.startWaveAnimation()
-                            !isPlaying && bar.isPlaying -> bar.stopWaveAnimation()
+                            isPlaying && durationMs > 0L && !bar.isPlaying -> bar.startWaveAnimation()
+                            (!isPlaying || durationMs <= 0L) && bar.isPlaying -> bar.stopWaveAnimation()
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(seekBarHeight),
@@ -596,7 +604,7 @@ private fun MediaSeekBar(
                         squiggle?.apply {
                             setTint(accentArgb)
                             setAlpha(alpha)
-                            animate = isPlaying && !isScrubbing
+                            animate = isPlaying && durationMs > 0L && !isScrubbing
                         }
                         layer?.alpha = alpha
                     },
@@ -612,7 +620,7 @@ private fun MediaSeekBar(
         }
 
         Text(
-            formatElapsedTime(durationMs),
+            if (durationMs > 0L) formatElapsedTime(durationMs) else "--:--",
             color = ArtistNameColor,
             style = MaterialTheme.typography.labelSmall,
         )
