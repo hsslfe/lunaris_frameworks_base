@@ -6,6 +6,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -123,21 +124,21 @@ internal class LunarisBarLiquidMotion(
         val anticipationDepth = anticipation.value
         val inward = maxOf(press, drag, anticipationDepth)
         val input = if (inward > 0f) inward else minOf(press, drag, anticipationDepth)
-        return (input + landing.value).coerceIn(-0.25f, 1f)
+        return (input + landing.value).coerceIn(-0.48f, 1f)
     }
 
     fun verticalScale(main: Boolean): Float =
-        (1f - 0.11f * depth(main) - 0.055f * merge -
-            0.125f * compression.value.coerceIn(0f, 1f)).coerceIn(0.80f, 1.035f)
+        (1f - 0.115f * depth(main) - 0.045f * merge -
+            0.145f * compression.value.coerceIn(-0.28f, 1f)).coerceIn(0.80f, 1.065f)
 
     // Shrink around the slot center. Forward overshoot and squash expansion
     // may extend only into the actual companion gap, never toward the clock.
     fun widthDelta(width: Float, gap: Float, main: Boolean, paired: Boolean): Float {
         val limit = if (paired) gap * 0.45f else 0f
         val stretch = if (paired) minOf(limit, width * 0.10f) * merge else 0f
-        val squash = width * 0.065f * compression.value.coerceIn(0f, 1f)
-        return (stretch + squash - width * 0.09f * depth(main))
-            .coerceIn(-width * 0.16f, limit)
+        val squash = width * 0.095f * compression.value.coerceIn(-0.28f, 1f)
+        return (stretch + squash - width * 0.105f * depth(main))
+            .coerceIn(-width * 0.17f, limit)
     }
 
     var mainPalette by mutableStateOf<LiquidChipPalette?>(null)
@@ -209,73 +210,79 @@ internal fun rememberLunarisBarLiquidMotion(
         }
 
         fun duration(ms: Float): Int = (ms / speed).roundToInt().coerceAtLeast(1)
+        val rippleEase = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
         suspend fun approach() = coroutineScope {
+            // Retain the existing inner-content exchange. Only the surrounding
+            // body follows the slower ripple/recoil envelope.
             launch {
                 motion.detailVisibility.animateTo(0f,
-                    tween(duration(105f), easing = FastOutSlowInEasing))
+                    tween(duration(115f), easing = rippleEase))
             }
             launch {
                 motion.compression.animateTo(0f,
-                    tween(duration(115f), easing = FastOutSlowInEasing))
+                    tween(duration(130f), easing = rippleEase))
             }
-            // Keep the press/drag compression when the gesture is released.
-            // No second dip and no vertical translation.
             if (motion.merge < 0.08f) {
                 val captured = maxOf(motion.anticipation.value,
-                    motion.dragDepth?.value ?: 0f).coerceIn(0f, bounce)
+                    motion.dragDepth?.value ?: 0f,
+                    motion.mainPress?.value ?: 0f,
+                    motion.companionPress?.value ?: 0f).coerceIn(0f, bounce)
                 motion.anticipation.snapTo(captured)
                 motion.anticipation.animateTo(bounce,
-                    tween(duration(105f * (1f - captured).coerceAtLeast(0.15f)),
-                        easing = FastOutSlowInEasing))
+                    tween(duration(130f * (1f - captured).coerceAtLeast(0.12f)),
+                        easing = rippleEase))
             }
+            // Depth recedes and then releases toward the viewer. A small
+            // forward overshoot is continuous with the emerging neck.
             launch {
                 motion.anticipation.animateTo(0f,
-                    spring(dampingRatio = 0.70f, stiffness = 720f * speed * speed,
-                        visibilityThreshold = 0.007f))
+                    tween(duration(235f), easing = rippleEase))
             }
             launch {
-                // The signed depth releases from its present value.
-                motion.landing.animateTo(0f,
-                    spring(dampingRatio = 0.78f, stiffness = 630f * speed * speed,
-                        visibilityThreshold = 0.007f))
+                motion.landing.animateTo(-0.38f * bounce,
+                    tween(duration(235f), easing = rippleEase))
             }
             val remaining = (1f - motion.connection.value).coerceIn(0f, 1f)
             if (remaining > 0.002f) {
                 motion.connection.animateTo(1f,
-                    tween(duration(210f * remaining), easing = FastOutSlowInEasing))
+                    tween(duration(235f * remaining), easing = rippleEase))
             } else motion.connection.snapTo(1f)
         }
 
         suspend fun separate() {
             motion.connection.animateTo(0f,
-                tween(duration(235f * motion.merge.coerceAtLeast(0.15f)),
-                    easing = FastOutSlowInEasing))
+                tween(duration(255f * motion.merge.coerceAtLeast(0.15f)),
+                    easing = rippleEase))
         }
 
         suspend fun landing() {
             if (bounce == 0f) {
-                motion.landing.animateTo(0f, tween(duration(100f), easing = FastOutSlowInEasing))
-                motion.compression.animateTo(0f, tween(duration(100f), easing = FastOutSlowInEasing))
+                motion.landing.animateTo(0f, tween(duration(100f), easing = rippleEase))
+                motion.compression.animateTo(0f, tween(duration(100f), easing = rippleEase))
                 return
             }
-            // Recoil toward the viewer, then a distinct elastic squash.
-            // All motion is in scale, around the fixed status bar centerline.
-            motion.landing.animateTo(-0.25f * bounce,
-                tween(duration(155f), easing = FastOutSlowInEasing))
+            // The forward release follows the closing neck. The next stage
+            // starts at separation, so the final squash is visible on both
+            // individual pills instead of disappearing inside the fusion.
+            motion.landing.animateTo(-0.48f * bounce,
+                tween(duration(150f), easing = rippleEase))
             motion.landing.animateTo(0f,
-                spring(dampingRatio = 0.82f, stiffness = 660f * speed * speed,
-                    visibilityThreshold = 0.010f))
+                tween(duration(105f), easing = rippleEase))
+            // A distinct weighty squash, followed by a smaller opposing
+            // stretch and a damped return. No vertical translation.
             motion.compression.animateTo(bounce,
-                tween(duration(135f), easing = FastOutSlowInEasing))
+                tween(duration(140f), easing = rippleEase))
+            motion.compression.animateTo(-0.23f * bounce,
+                tween(duration(170f), easing = rippleEase))
             motion.compression.animateTo(0f,
-                spring(dampingRatio = 0.80f, stiffness = 430f * speed * speed,
-                    visibilityThreshold = 0.005f))
+                spring(dampingRatio = 0.86f, stiffness = 420f * speed * speed,
+                    visibilityThreshold = 0.008f))
         }
 
         suspend fun revealDetails() {
             motion.detailVisibility.animateTo(1f,
-                tween(duration(160f), easing = FastOutSlowInEasing))
+                tween(duration(180f), easing = rippleEase))
         }
 
         suspend fun transfer(exchange: LiquidExchange, end: Float) {
@@ -286,7 +293,13 @@ internal fun rememberLunarisBarLiquidMotion(
 
         suspend fun complete(exchange: LiquidExchange) {
             approach()
-            transfer(exchange, 1f)
+            coroutineScope {
+                launch {
+                    motion.landing.animateTo(0f,
+                        tween(duration(260f), easing = rippleEase))
+                }
+                transfer(exchange, 1f)
+            }
             motion.displayed = exchange.to
         }
 
