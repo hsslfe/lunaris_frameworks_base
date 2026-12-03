@@ -23,6 +23,7 @@ import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
 import com.android.systemui.statusbar.notification.interruption.KeyguardNotificationVisibilityProvider
 import com.android.systemui.statusbar.policy.KeyguardStateController
@@ -211,6 +212,12 @@ constructor(
 
         notifCollection.addCollectionListener(
             object : NotifCollectionListener {
+                override fun onEntryAdded(entry: NotificationEntry) {
+                    if (_isOnKeyguard.value && settings.isKeyguardNotificationEventsActive()) {
+                        repository.notification.refreshLockscreenNotifications(listOf(entry.sbn))
+                    }
+                }
+
                 override fun onRankingApplied() {
                     if (_isOnKeyguard.value) {
                         _lockscreenPrivacyTick.update { it + 1 }
@@ -722,12 +729,8 @@ constructor(
     private fun refreshNowBarNotifications() {
         val active = _isOnKeyguard.value && settings.isNowBarNotificationEnabled()
         repository.notification.updateVisibleNotifications = active
-        if (active) {
+        if (active || (_isOnKeyguard.value && settings.isKeyguardNotificationEventsActive())) {
             repository.notification.refreshLockscreenNotifications(
-                notifCollection.allNotifs.map { it.sbn },
-            )
-        } else if (_isOnKeyguard.value && settings.isKeyguardNotificationEventsActive()) {
-            repository.notification.refreshPersistentLockscreenNotifications(
                 notifCollection.allNotifs.map { it.sbn },
             )
         }
