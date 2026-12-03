@@ -159,13 +159,11 @@ internal fun LunarisBarStableSlot(
         // Leave the outer edges anchored and allow extension only into the
         // real companion gap. Even two maximally stretched chips cannot cross.
         val gapPx = DynamicIslandCompanionGap.toPx()
-        val pullTowardRight = motion?.let { it.mainOnLeft != companionSlot } ?: true
         layout(w, h) {
             child.placeWithLayer(0, (h - child.height) / 2) {
                 val paired = motion?.displayed?.second != null
                 val delta = motion?.widthDelta(w.toFloat(), gapPx, !companionSlot, paired) ?: 0f
-                val shift = if (paired) maxOf(delta, 0f) * 0.5f *
-                    (if (pullTowardRight) 1f else -1f) else 0f
+                val shift = motion?.centerShift(w.toFloat(), gapPx, !companionSlot, paired) ?: 0f
                 transformOrigin = TransformOrigin.Center
                 translationX = (w - child.width) * 0.5f + shift
                 scaleX = (w + delta).coerceAtLeast(1f) / child.width.coerceAtLeast(1)

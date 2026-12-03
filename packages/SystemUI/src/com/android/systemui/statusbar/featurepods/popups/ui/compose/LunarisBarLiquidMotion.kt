@@ -51,6 +51,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -128,17 +129,34 @@ internal class LunarisBarLiquidMotion(
     }
 
     fun verticalScale(main: Boolean): Float =
-        (1f - 0.115f * depth(main) - 0.045f * merge -
+        (1f - 0.115f * depth(main) - 0.025f * merge -
             0.145f * compression.value.coerceIn(-0.28f, 1f)).coerceIn(0.80f, 1.065f)
 
-    // Shrink around the slot center. Forward overshoot and squash expansion
-    // may extend only into the actual companion gap, never toward the clock.
+    // The Ripple reference expands the two lobes outward while the inner
+    // edges approach. The outer extension is bounded by the real slot gap;
+    // both the native layer and the overlay use exactly these dimensions.
+    private fun outerExtension(width: Float, gap: Float, main: Boolean): Float {
+        val forward = (-depth(main)).coerceAtLeast(0f)
+        val squash = compression.value.coerceAtLeast(0f)
+        return minOf(width * (0.026f * merge + 0.034f * forward + 0.035f * squash),
+            gap * 0.18f)
+    }
+
     fun widthDelta(width: Float, gap: Float, main: Boolean, paired: Boolean): Float {
         val limit = if (paired) gap * 0.45f else 0f
-        val stretch = if (paired) minOf(limit, width * 0.10f) * merge else 0f
+        val stretch = if (paired) minOf(limit, width * 0.12f) * merge else 0f
         val squash = width * 0.095f * compression.value.coerceIn(-0.28f, 1f)
-        return (stretch + squash - width * 0.105f * depth(main))
+        val inner = (stretch + squash - width * 0.105f * depth(main))
             .coerceIn(-width * 0.17f, limit)
+        return inner + if (paired) outerExtension(width, gap, main) else 0f
+    }
+
+    fun centerShift(width: Float, gap: Float, main: Boolean, paired: Boolean): Float {
+        if (!paired) return 0f
+        val outer = outerExtension(width, gap, main)
+        val inner = widthDelta(width, gap, main, true) - outer
+        val sign = if (mainOnLeft == main) 1f else -1f
+        return (maxOf(inner, 0f) - outer) * 0.5f * sign
     }
 
     var mainPalette by mutableStateOf<LiquidChipPalette?>(null)
@@ -212,16 +230,14 @@ internal fun rememberLunarisBarLiquidMotion(
         fun duration(ms: Float): Int = (ms / speed).roundToInt().coerceAtLeast(1)
         val rippleEase = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
-        suspend fun approach() = coroutineScope {
-            // Retain the existing inner-content exchange. Only the surrounding
-            // body follows the slower ripple/recoil envelope.
+        suspend fun anticipate() = coroutineScope {
             launch {
                 motion.detailVisibility.animateTo(0f,
-                    tween(duration(115f), easing = rippleEase))
+                    tween(duration(140f), easing = rippleEase))
             }
             launch {
                 motion.compression.animateTo(0f,
-                    tween(duration(130f), easing = rippleEase))
+                    tween(duration(145f), easing = rippleEase))
             }
             if (motion.merge < 0.08f) {
                 val captured = maxOf(motion.anticipation.value,
@@ -230,53 +246,57 @@ internal fun rememberLunarisBarLiquidMotion(
                     motion.companionPress?.value ?: 0f).coerceIn(0f, bounce)
                 motion.anticipation.snapTo(captured)
                 motion.anticipation.animateTo(bounce,
-                    tween(duration(130f * (1f - captured).coerceAtLeast(0.12f)),
+                    tween(duration(155f * (1f - captured).coerceAtLeast(0.12f)),
                         easing = rippleEase))
             }
-            // Depth recedes and then releases toward the viewer. A small
-            // forward overshoot is continuous with the emerging neck.
+        }
+
+        suspend fun approach() = coroutineScope {
+            // One overlapping recoil/connection pulse, not isolated bounces.
             launch {
                 motion.anticipation.animateTo(0f,
-                    tween(duration(235f), easing = rippleEase))
+                    tween(duration(290f), easing = rippleEase))
             }
             launch {
                 motion.landing.animateTo(-0.38f * bounce,
-                    tween(duration(235f), easing = rippleEase))
+                    tween(duration(290f), easing = rippleEase))
             }
             val remaining = (1f - motion.connection.value).coerceIn(0f, 1f)
             if (remaining > 0.002f) {
                 motion.connection.animateTo(1f,
-                    tween(duration(235f * remaining), easing = rippleEase))
+                    tween(duration(290f * remaining), easing = rippleEase))
             } else motion.connection.snapTo(1f)
         }
 
         suspend fun separate() {
             motion.connection.animateTo(0f,
-                tween(duration(255f * motion.merge.coerceAtLeast(0.15f)),
+                tween(duration(300f * motion.merge.coerceAtLeast(0.15f)),
                     easing = rippleEase))
+        }
+
+        suspend fun releaseBody() = coroutineScope {
+            // Retain the forward stretch across the fusion and let it recede
+            // continuously as the neck pinches away. No second artificial hop.
+            launch {
+                motion.landing.animateTo(0f,
+                    tween(duration(300f), easing = rippleEase))
+            }
+            separate()
         }
 
         suspend fun landing() {
             if (bounce == 0f) {
-                motion.landing.animateTo(0f, tween(duration(100f), easing = rippleEase))
                 motion.compression.animateTo(0f, tween(duration(100f), easing = rippleEase))
                 return
             }
-            // The forward release follows the closing neck. The next stage
-            // starts at separation, so the final squash is visible on both
-            // individual pills instead of disappearing inside the fusion.
-            motion.landing.animateTo(-0.48f * bounce,
-                tween(duration(150f), easing = rippleEase))
-            motion.landing.animateTo(0f,
-                tween(duration(105f), easing = rippleEase))
-            // A distinct weighty squash, followed by a smaller opposing
-            // stretch and a damped return. No vertical translation.
+            // The requested final squish starts only after the connection is
+            // gone. Strong compression, opposing stretch, then quiet rest.
             motion.compression.animateTo(bounce,
-                tween(duration(140f), easing = rippleEase))
+                tween(duration(155f), easing = rippleEase))
             motion.compression.animateTo(-0.23f * bounce,
-                tween(duration(170f), easing = rippleEase))
+                tween(duration(190f), easing = rippleEase))
             motion.compression.animateTo(0f,
-                spring(dampingRatio = 0.86f, stiffness = 420f * speed * speed,
+                spring(dampingRatio = 0.88f, stiffness = 420f * speed * speed,
                     visibilityThreshold = 0.008f))
         }
 
@@ -288,16 +308,16 @@ internal fun rememberLunarisBarLiquidMotion(
         suspend fun transfer(exchange: LiquidExchange, end: Float) {
             val distance = abs(end - exchange.progress.value)
             exchange.progress.animateTo(end,
-                tween(duration(260f * distance), easing = FastOutSlowInEasing))
+                tween(duration(290f * distance), easing = FastOutSlowInEasing))
         }
 
         suspend fun complete(exchange: LiquidExchange) {
-            approach()
+            anticipate()
             coroutineScope {
-                launch {
-                    motion.landing.animateTo(0f,
-                        tween(duration(260f), easing = rippleEase))
-                }
+                launch { approach() }
+                // Start crossing only after the thin neck has expanded.
+                // Overlap the final part of its growth with icon movement.
+                if (motion.merge < 0.75f) delay(duration(205f).toLong())
                 transfer(exchange, 1f)
             }
             motion.displayed = exchange.to
@@ -309,7 +329,7 @@ internal fun rememberLunarisBarLiquidMotion(
                 // cancels both children at their current positions.
                 coroutineScope {
                     transfer(pending, 0f)
-                    separate()
+                    releaseBody()
                 }
                 motion.exchange = null
             } else {
@@ -325,19 +345,16 @@ internal fun rememberLunarisBarLiquidMotion(
                 motion.exchange = next
                 complete(next)
             } else {
+                anticipate()
                 approach()
                 motion.displayed = target
             }
         }
         if (motion.connection.value != 0f) {
+            releaseBody()
+            motion.exchange = null
             coroutineScope {
-                launch {
-                    separate()
-                    // Only the real destination content returns. No overlay
-                    // copy can appear beside the traveling primary icon.
-                    motion.exchange = null
-                    revealDetails()
-                }
+                launch { revealDetails() }
                 landing()
             }
         } else {
@@ -355,9 +372,8 @@ internal fun rememberLunarisBarLiquidMotion(
 
 /** The same bounded deformation as the live slot, expressed in window coordinates. */
 private fun liquidRect(bounds: Rect, motion: LunarisBarLiquidMotion, main: Boolean, gap: Float): Rect {
-    val towardRight = motion.mainOnLeft == main
     val delta = motion.widthDelta(bounds.width, gap, main, paired = true)
-    val shift = maxOf(delta, 0f) * 0.5f * if (towardRight) 1f else -1f
+    val shift = motion.centerShift(bounds.width, gap, main, paired = true)
     val halfWidth = (bounds.width + delta) * 0.5f
     val halfHeight = bounds.height * motion.verticalScale(main) * 0.5f
     return Rect(
@@ -406,7 +422,9 @@ private fun unifiedLiquidPath(path: Path, left: Rect, right: Rect, phase: Float)
     // Start at a hairline, widen naturally, and retrace the exact
     // same curve in reverse. No minimum thick connector at release.
     val t = liquidSmooth((phase - 0.008f) / 0.992f)
-    val theta = 0.15f + 74f * t
+    // The reference has a distinct hourglass waist, not a nearly
+    // full-height rectangular bridge. The same curve runs backward.
+    val theta = 0.15f + 57f * t
     val radians = theta * PI.toFloat() / 180f
     val cs = cos(radians)
     val sn = sin(radians)
@@ -416,7 +434,7 @@ private fun unifiedLiquidPath(path: Path, left: Rect, right: Rect, phase: Float)
     val r = rc - rx * cs
     val mid = (l + r) / 2f
     val cy = (left.center.y + right.center.y) / 2f
-    val waist = minOf(ly, ry) * sn * (0.08f + 0.86f * t)
+    val waist = minOf(ly, ry) * sn * (0.06f + 0.39f * t)
     val lt = left.center.y - ly * sn
     val rt = right.center.y - ry * sn
     val lb = left.center.y + ly * sn
