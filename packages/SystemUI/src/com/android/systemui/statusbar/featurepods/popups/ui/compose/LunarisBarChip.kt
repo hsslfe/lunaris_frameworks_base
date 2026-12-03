@@ -113,7 +113,7 @@ internal fun LunarisBarStableSlot(
     val settings = LocalLunarisBarState.current.settings
     val motion = LocalLunarisBarLiquidMotion.current
     val reduced = settings.isReducedMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()
-    val speed = settings.animationSpeed.coerceAtLeast(0.1f)
+    val speed = settings.animationSpeed.coerceIn(0.1f, 4f)
     val id = if (companionSlot) motion?.displayed?.second else motion?.displayed?.first
     val shown = if (id == null || id == target.chipId) target
         else chips.firstOrNull { it.chipId == id } ?: target
@@ -124,7 +124,11 @@ internal fun LunarisBarStableSlot(
         if (reduced || !animateWidth || width.value == 0f) width.snapTo(measuredWidth.toFloat())
         else width.animateTo(
             measuredWidth.toFloat(),
-            tween((215f / speed).roundToInt().coerceAtLeast(1), easing = FastOutSlowInEasing),
+            spring(
+                dampingRatio = 1f,
+                stiffness = 740f * speed * speed,
+                visibilityThreshold = 0.5f,
+            ),
         )
     }
     Layout(
@@ -142,15 +146,29 @@ internal fun LunarisBarStableSlot(
             else child.width
         )
         val h = constraints.constrainHeight(child.height)
-        val stretch = minOf(2.dp.toPx(), w * 0.04f)
+        // Leave the outer edges anchored and allow extension only into the
+        // real companion gap. Even two maximally stretched chips cannot cross.
+        val stretch = minOf(DynamicIslandCompanionGap.toPx() * 0.45f, w * 0.10f)
         val pullTowardRight = motion?.let { it.mainOnLeft != companionSlot } ?: true
         layout(w, h) {
             val x = if (pullTowardRight) 0 else w - child.width
             child.placeWithLayer(x, (h - child.height) / 2) {
-                val phase = motion?.connection?.value ?: 0f
-                val extension = if (motion?.displayed?.second != null) stretch * phase else 0f
-                transformOrigin = TransformOrigin(if (pullTowardRight) 0f else 1f, 0.5f)
-                scaleX = (w + extension) / child.width.coerceAtLeast(1)
+                val merge = motion?.merge ?: 0f
+                val recoil = motion?.recoil ?: 0f
+                val paired = motion?.displayed?.second != null
+                val extension = if (paired) stretch * merge else -w * 0.035f * merge
+                // Recoil contracts horizontally, never expands into adjacent
+                // status bar content. Vertical rebound is similarly bounded.
+                val contraction = w * 0.25f * recoil
+                transformOrigin = TransformOrigin(if (paired) {
+                    if (pullTowardRight) 0f else 1f
+                } else 0.5f, 0.5f)
+                // Keep the measured slot anchored even while the natural width
+                // of the newly selected content is changing.
+                if (!paired) translationX = (w - child.width) / 2f - x
+                scaleX = (w + extension - contraction).coerceAtLeast(1f) /
+                    child.width.coerceAtLeast(1)
+                scaleY = motion?.verticalScale ?: 1f
                 clip = false
             }
         }
@@ -529,10 +547,10 @@ private fun LunarisBarChipContent(
                         Box(
                             Modifier.fillMaxSize()
                                 .graphicsLayer {
-                                    val phase = liquidMotion?.connection?.value ?: 0f
-                                    alpha = 1f - 0.18f * phase
-                                    scaleX = 1f - 0.07f * phase
-                                    scaleY = 1f - 0.07f * phase
+                                    val phase = liquidMotion?.merge ?: 0f
+                                    alpha = 1f - 0.12f * phase
+                                    scaleX = 1f - 0.025f * phase
+                                    scaleY = 1f - 0.025f * phase
                                     if (liquidMotion != null) compositingStrategy = CompositingStrategy.ModulateAlpha
                                 }
                                 .combinedClickable(
@@ -702,10 +720,10 @@ private fun LunarisBarChipContent(
             companion = companion,
             modifier =
                 Modifier.graphicsLayer {
-                        val phase = liquidMotion?.connection?.value ?: 0f
-                        alpha = (legacy?.contentAlpha ?: 1f) * (1f - 0.18f * phase)
+                        val phase = liquidMotion?.merge ?: 0f
+                        alpha = (legacy?.contentAlpha ?: 1f) * (1f - 0.12f * phase)
                         if (liquidMotion != null) compositingStrategy = CompositingStrategy.ModulateAlpha
-                        val liquidScale = 1f - 0.045f * phase
+                        val liquidScale = 1f - 0.025f * phase
                         scaleX = (legacy?.contentScale ?: 1f) * liquidScale
                         scaleY = scaleX
                     }

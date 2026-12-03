@@ -6,6 +6,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -44,7 +45,18 @@ internal class LunarisBarLiquidMotion(
 ) {
     // Both identities are committed together at the narrowest part of the handoff.
     var displayed by mutableStateOf(main to companion)
-    val connection = Animatable(0f)
+    // Positive values form the bridge. The small negative spring overshoot is
+    // reserved for the elastic recoil; the membrane itself never inverts.
+    val connection = Animatable(0f, visibilityThreshold = 0.002f)
+    val merge: Float
+        get() = connection.value.coerceIn(0f, 1f)
+    val recoil: Float
+        get() = (-connection.value).coerceIn(0f, 0.12f)
+
+    // Keep the vertical deformation common to both chips and the membrane.
+    // Limit the negative phase even with the strongest user bounce setting.
+    val verticalScale: Float
+        get() = 1f - 0.075f * merge + 0.28f * recoil
     var mainPalette by mutableStateOf<LiquidChipPalette?>(null)
     var companionPalette by mutableStateOf<LiquidChipPalette?>(null)
 }
@@ -61,12 +73,17 @@ internal fun rememberLunarisBarLiquidMotion(
     enabled: Boolean,
 ): LunarisBarLiquidMotion? {
     val settings = LocalLunarisBarState.current.settings
-    val speed = settings.animationSpeed.coerceAtLeast(0.1f)
+    val speed = settings.animationSpeed.coerceIn(0.1f, 4f)
+    val damping = when (settings.bounce) {
+        0 -> 1f
+        2 -> 0.62f
+        else -> 0.70f
+    }
     val animate = enabled && !settings.isReducedMotion && ValueAnimator.areAnimatorsEnabled()
     val motion = remember(mainOnLeft) { LunarisBarLiquidMotion(main, companion, mainOnLeft) }
     val target = main to companion
     val currentIds by rememberUpdatedState(activeIds)
-    LaunchedEffect(target, animate, speed, activeIds) {
+    LaunchedEffect(target, animate, speed, damping, activeIds) {
         val old = motion.displayed
         if (!animate || old.first !in currentIds ||
             (old.second != null && old.second !in currentIds) ||
@@ -78,19 +95,31 @@ internal fun rememberLunarisBarLiquidMotion(
         }
         if (old != target) {
             // Retarget from the current geometry instead of restarting from zero.
-            val remaining = (1f - motion.connection.value).coerceIn(0f, 1f)
-            motion.connection.animateTo(
-                1f,
-                tween((145f * remaining / speed).roundToInt().coerceAtLeast(1),
-                    easing = FastOutSlowInEasing),
-            )
+            val remaining = (1f - motion.connection.value).coerceIn(0f, 1.12f)
+            if (remaining > 0.002f) {
+                motion.connection.animateTo(
+                    1f,
+                    tween(
+                        (145f * remaining / speed).roundToInt().coerceAtLeast(1),
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            } else {
+                motion.connection.snapTo(1f)
+            }
             motion.displayed = target
         }
         if (motion.connection.value != 0f) {
+            // A real damped spring carries the entire transition through
+            // release, recoil and rest. No delayed keyframes or separate jobs
+            // can fight with a new swipe.
             motion.connection.animateTo(
                 0f,
-                tween((215f * motion.connection.value / speed).roundToInt().coerceAtLeast(1),
-                    easing = FastOutSlowInEasing),
+                spring(
+                    dampingRatio = damping,
+                    stiffness = 740f * speed * speed,
+                    visibilityThreshold = 0.002f,
+                ),
             )
         }
     }
@@ -133,7 +162,7 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp) {
                 val body = Path()
                 val contour = Path()
                 onDrawBehind {
-                    val phase = motion?.connection?.value?.coerceIn(0f, 1f) ?: 0f
+                    val phase = motion?.merge ?: 0f
                     if (phase <= 0.001f || radius <= 0f || size.width <= 0f || fill == null)
                         return@onDrawBehind
                     // The waist grows continuously from a fine neck, while the
@@ -141,8 +170,9 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp) {
                     val join = ((phase - 0.12f) / 0.88f).coerceIn(0f, 1f)
                     if (join <= 0f) return@onDrawBehind
                     val eased = join * join * (3f - 2f * join)
-                    val shoulder = radius * (0.30f + 0.47f * eased)
-                    val waist = radius * (0.055f + 0.52f * eased)
+                    val squishedRadius = radius * (motion?.verticalScale ?: 1f)
+                    val shoulder = squishedRadius * (0.30f + 0.47f * eased)
+                    val waist = squishedRadius * (0.055f + 0.52f * eased)
                     val opacity = (join * 3f).coerceIn(0f, 1f)
                     val top = radius - shoulder
                     val bottom = radius + shoulder
