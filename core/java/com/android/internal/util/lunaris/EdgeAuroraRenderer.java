@@ -33,6 +33,7 @@ import com.android.internal.util.lunaris.EdgeAuroraConfig.Profile;
 
 public final class EdgeAuroraRenderer {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float maskLength = -1f;
     private final Paint mask = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] hsv = new float[3];
     private final LruCache<Integer, BlurMaskFilter> blurs = new LruCache<>(64);
@@ -50,7 +51,7 @@ public final class EdgeAuroraRenderer {
 
     public void draw(Canvas target, Profile p, RectF screen, float density, float seconds,
             int opacity) {
-        if (screen.isEmpty()) return;
+        if (screen.isEmpty() || opacity <= 0) return;
         canvas = target;
         color = p.color;
         hot = blend(color, .42f);
@@ -85,9 +86,12 @@ public final class EdgeAuroraRenderer {
             case NEON: neon(); break;
             case WAVE: wave(); break;
         }
-        mask.setShader(new LinearGradient(0, 0, length, 0,
-                new int[]{0, Color.WHITE, Color.WHITE, 0},
-                new float[]{0f, .14f, .86f, 1f}, Shader.TileMode.CLAMP));
+        if (maskLength != length) {
+            maskLength = length;
+            mask.setShader(new LinearGradient(0, 0, length, 0,
+                    new int[]{0, Color.WHITE, Color.WHITE, 0},
+                    new float[]{0f, .14f, .86f, 1f}, Shader.TileMode.CLAMP));
+        }
         canvas.drawRect(0, 0, length, depth, mask);
         canvas.restoreToCount(layer);
         canvas.restoreToCount(saved);
