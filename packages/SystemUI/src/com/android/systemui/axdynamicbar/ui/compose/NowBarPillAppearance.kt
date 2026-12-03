@@ -1,0 +1,334 @@
+/*
+ * Copyright (C) 2026 Lunaris AOSP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package com.android.systemui.axdynamicbar.ui.compose
+
+import android.app.WallpaperColors
+import android.animation.ValueAnimator
+import android.media.audiofx.Visualizer
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.State
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import com.android.systemui.axdynamicbar.domain.AxLockscreenNowBarSettings
+import com.android.systemui.axdynamicbar.shared.rememberMediaProgress
+import com.android.systemui.islandevents.model.IslandEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** A decorative layer inside the existing shape; never changes layout or touch bounds. */
+internal fun Modifier.nowBarGlass(
+    tint: Color, foreground: Color, opacity: Int, transparency: Int, reflection: Int,
+): Modifier = drawWithCache {
+    val alpha = opacity / 100f * (1f - transparency / 100f)
+    val sheen = reflection / 100f
+    val dark = foreground.luminance() > 0.45f
+    val neutral = if (dark) Color(0xFF101217) else Color(0xFFF1F3F6)
+    val base = lerp(neutral, tint, 0.16f)
+    val highlight = Color.White
+    val surface = Brush.verticalGradient(
+        0f to lerp(base, highlight, 0.20f * sheen).copy(alpha = alpha),
+        0.30f to base.copy(alpha = alpha),
+        0.70f to base.copy(alpha = alpha),
+        1f to lerp(base, highlight, 0.10f * sheen).copy(alpha = alpha),
+    )
+    val reflectionBrush = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = alpha * sheen * 0.34f),
+        0.18f to Color.Transparent,
+        0.78f to Color.Transparent,
+        1f to Color.White.copy(alpha = alpha * sheen * 0.12f),
+    )
+    onDrawBehind {
+        drawRect(surface)
+        if (sheen > 0f) drawRect(reflectionBrush)
+    }
+}
+
+private fun vivid(color: Color): Color {
+    // Keep very dark artwork colors visible without replacing their hue.
+    return if (color.luminance() < 0.12f) lerp(color, Color.White, 0.32f) else color
+}
+
+@Composable
+private fun rememberNowBarPalette(event: IslandEvent.Media, fallback: Color): Pair<Color, Color> {
+    val art = event.albumArt
+    val base = event.mediaColor.takeIf { it != 0 }?.let { Color(it) } ?: fallback
+    val default = remember(base) { vivid(base) to lerp(vivid(base), Color.White, 0.32f) }
+    val extracted by produceState<Pair<Color, Color>?>(null, art, event.packageName, event.track) {
+        value = null
+        if (art != null) {
+            value = withContext(Dispatchers.Default) {
+                runCatching {
+                    val copy = art.constantState?.newDrawable()?.mutate() ?: return@runCatching null
+                    val colors = WallpaperColors.fromDrawable(copy)
+                    val first = vivid(Color(colors.primaryColor.toArgb()))
+                    val second = colors.secondaryColor?.let { vivid(Color(it.toArgb())) }
+                        ?: lerp(first, Color.White, 0.32f)
+                    first to second
+                }.getOrNull()
+            }
+        }
+    }
+    return extracted ?: default
+}
+
+/** Capture spectrum only for an actively displayed, playing spectrum indicator. */
+@Composable
+private fun rememberNowBarSpectrum(active: Boolean): State<FloatArray?> {
+    val levels = remember { mutableStateOf<FloatArray?>(null) }
+    DisposableEffect(active) {
+        levels.value = null
+        if (!active) {
+            onDispose { }
+        } else {
+            val handler = Handler(Looper.getMainLooper())
+            val live = java.util.concurrent.atomic.AtomicBoolean(true)
+            var visualizer: Visualizer? = null
+            val listener = object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(
+                    visualizer: Visualizer?, waveform: ByteArray?, samplingRate: Int,
+                ) = Unit
+                override fun onFftDataCapture(
+                    visualizer: Visualizer?, fft: ByteArray?, samplingRate: Int,
+                ) {
+                    if (!live.get() || fft == null || fft.size < 8) return
+                    val bins = fft.size / 2
+                    val count = 16
+                    val result = FloatArray(count) { band ->
+                        val start = (1 + band * (bins - 1) / count).coerceAtMost(bins - 1)
+                        val end = (1 + (band + 1) * (bins - 1) / count)
+                            .coerceIn(start + 1, bins)
+                        var energy = 0f
+                        for (i in start until end) {
+                            val real = fft[i * 2].toFloat()
+                            val imag = fft[i * 2 + 1].toFloat()
+                            energy += real * real + imag * imag
+                        }
+                        (sqrt(energy / (end - start)) / 85f).coerceIn(0f, 1f)
+                    }
+                    handler.post {
+                        if (live.get()) {
+                            val previous = levels.value
+                            levels.value = if (previous == null) result else
+                                FloatArray(count) { i -> previous[i] * 0.45f + result[i] * 0.55f }
+                        }
+                    }
+                }
+            }
+            runCatching {
+                val capture = Visualizer(0)
+                visualizer = capture
+                val range = Visualizer.getCaptureSizeRange()
+                capture.captureSize = 256.coerceIn(range[0], range[1])
+                check(capture.setDataCaptureListener(listener,
+                    Visualizer.getMaxCaptureRate() / 2, false, true) == Visualizer.SUCCESS)
+                capture.enabled = true
+            }.onFailure {
+                runCatching { visualizer?.release() }
+                visualizer = null
+            }
+            onDispose {
+                live.set(false)
+                handler.removeCallbacksAndMessages(null)
+                runCatching { visualizer?.enabled = false }
+                runCatching { visualizer?.release() }
+            }
+        }
+    }
+    return levels
+}
+
+@Composable
+internal fun nowBarMediaDecoration(
+    event: IslandEvent.Media,
+    settings: AxLockscreenNowBarSettings,
+    shape: Shape,
+    foreground: Color,
+    accent: Color,
+): Modifier {
+    val needPalette = (settings.edgeGradient && !settings.edgeCustom) ||
+        (settings.mediaProgress != 0 && !settings.progressCustom)
+    val palette = if (needPalette) rememberNowBarPalette(event, accent) else accent to
+        lerp(accent, Color.White, 0.32f)
+    val motion = ValueAnimator.areAnimatorsEnabled()
+    val first = if (settings.edgeCustom) Color(settings.edgeStart.takeIf { it != 0 } ?: 0xFF79C8E8.toInt())
+        else palette.first
+    val second = if (settings.edgeCustom) Color(settings.edgeEnd.takeIf { it != 0 } ?: 0xFFAD91E5.toInt())
+        else palette.second
+    val edgeStart by animateColorAsState(first,
+        tween(if (settings.edgeTransition && motion) 300 else 0), label = "now_bar_edge_start")
+    val edgeEnd by animateColorAsState(second,
+        tween(if (settings.edgeTransition && motion) 300 else 0), label = "now_bar_edge_end")
+    val progressStart = if (settings.progressCustom)
+        Color(settings.progressColor.takeIf { it != 0 } ?: 0xFF79C8E8.toInt()) else palette.first
+    val progressEnd = if (settings.progressCustom)
+        lerp(progressStart, Color.White, 0.35f) else palette.second
+    val progressFirst by animateColorAsState(progressStart,
+        tween(if (settings.edgeTransition && motion) 300 else 0), label = "now_bar_progress_start")
+    val progressSecond by animateColorAsState(progressEnd,
+        tween(if (settings.edgeTransition && motion) 300 else 0), label = "now_bar_progress_end")
+    // Reuse the expanded media player's playback position, including seeks and playback speed.
+    val fraction = if (settings.mediaProgress != 0 && event.duration > 0)
+        rememberMediaProgress(event).progress.coerceIn(0f, 1f) else null
+    val spectrum = rememberNowBarSpectrum(fraction != null && event.isPlaying &&
+        settings.progressAnimate && motion && settings.mediaProgress == 5)
+    val phase: State<Float>? = if (fraction != null && event.isPlaying &&
+        settings.progressAnimate && motion && settings.mediaProgress in listOf(2, 5)) {
+        rememberInfiniteTransition(label = "now_bar_edge_motion").animateFloat(
+            0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1100, easing = LinearEasing)),
+            label = "now_bar_edge_phase",
+        )
+    } else null
+    return Modifier.drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val contour = Path().apply {
+            when (outline) {
+                is Outline.Rounded -> addRoundRect(outline.roundRect)
+                is Outline.Rectangle -> addRect(outline.rect)
+                is Outline.Generic -> addPath(outline.path)
+            }
+        }
+        val edgeStroke = settings.edgeWidth.dp.toPx() / 10f
+        val progressStroke = settings.progressWidth.dp.toPx() / 10f
+        val blur = settings.edgeBlurRadius.dp.toPx()
+        val intensity = settings.edgeIntensity / 100f
+        val progressAlpha = settings.progressOpacity / 100f
+        val radius = (settings.height * settings.corners / 200f).dp.toPx()
+            .coerceAtMost(minOf(size.width, size.height) / 2f)
+        val angle = Math.toRadians(settings.edgeAngle.toDouble())
+        val dx = cos(angle).toFloat()
+        val dy = sin(angle).toFloat()
+        val span = (abs(dx) * size.width + abs(dy) * size.height) / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val start = center - Offset(dx * span, dy * span)
+        val end = center + Offset(dx * span, dy * span)
+        val left = radius * 0.30f + progressStroke
+        val right = size.width - left
+        val length = (right - left).coerceAtLeast(0f)
+        val wavePath = Path()
+        fun bottom(x: Float): Float {
+            val delta = when {
+                x < radius -> radius - x
+                x > size.width - radius -> x - (size.width - radius)
+                else -> 0f
+            }
+            val rise = radius - sqrt((radius * radius - delta * delta).coerceAtLeast(0f))
+            return size.height - rise - progressStroke
+        }
+        onDrawWithContent {
+            if (settings.edgeGradient && intensity > 0f) {
+                val brush = Brush.linearGradient(listOf(edgeStart, edgeEnd), start, end)
+                if (settings.edgeBlur) {
+                    // Soft falloff drawn inside the pill, so the lockscreen wallpaper
+                    // and nearby shortcuts are never blurred or dimmed.
+                    for (i in 12 downTo 1) {
+                        val f = i / 12f
+                        drawPath(contour, brush, alpha = intensity * 0.13f * (1f - f * 0.7f),
+                            style = Stroke(edgeStroke * 2f + blur * 2f * f))
+                    }
+                }
+            }
+            drawContent()
+            if (settings.edgeGradient && intensity > 0f) {
+                val brush = Brush.linearGradient(listOf(edgeStart, edgeEnd), start, end)
+                drawPath(contour, brush, alpha = intensity, style = Stroke(edgeStroke * 2f))
+            }
+            if (fraction != null && length > 0f && progressAlpha > 0f) {
+                val track = SolidColor(foreground.copy(alpha = progressAlpha * 0.25f))
+                val active = if (settings.mediaProgress == 4 || settings.mediaProgress == 5)
+                    Brush.horizontalGradient(listOf(progressFirst, progressSecond), left, right)
+                    else SolidColor(progressFirst)
+                val t = phase?.value ?: 0f
+                fun linePath(from: Float, to: Float, wave: Boolean): Path {
+                    wavePath.reset()
+                    val n = 56
+                    for (i in 0..n) {
+                        val f = from + (to - from) * i / n
+                        val x = left + length * f
+                        val lift = if (wave) (1f + sin(f * 8f * PI.toFloat() - t)) *
+                            1.15.dp.toPx() else 0f
+                        val y = bottom(x) - lift
+                        if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                    }
+                    return wavePath
+                }
+                fun stroke(brush: Brush, from: Float, to: Float, wave: Boolean, glow: Boolean) {
+                    if (to <= from) return
+                    val path = linePath(from, to, wave)
+                    if (glow) for (i in 3 downTo 1) drawPath(path, brush,
+                        alpha = progressAlpha * 0.12f,
+                        style = Stroke(progressStroke + i.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(path, brush, alpha = if (brush === track) 1f else progressAlpha,
+                        style = Stroke(progressStroke, cap = StrokeCap.Round))
+                }
+                when (settings.mediaProgress) {
+                    3 -> {
+                        val count = (length / 10.dp.toPx()).toInt().coerceIn(6, 30)
+                        for (i in 0 until count) {
+                            val from = (i + 0.16f) / count
+                            val to = (i + 0.84f) / count
+                            stroke(track, from, to, false, false)
+                            stroke(active, from, minOf(to, fraction), false, settings.progressGlow)
+                        }
+                    }
+                    5 -> {
+                        val count = (length / 4.dp.toPx()).toInt().coerceIn(12, 64)
+                        for (i in 0 until count) {
+                            val f = (i + 0.5f) / count
+                            val x = left + length * f
+                            val y = bottom(x)
+                            val bands = spectrum.value
+                            val level = if (bands != null)
+                                bands[(f * bands.size).toInt().coerceIn(0, bands.lastIndex)]
+                            else abs(sin(i * 1.37f + t) * cos(i * 0.29f - t * 0.5f))
+                            val h = (1.5f + 3f * level).dp.toPx()
+                            val played = f <= fraction
+                            val brush = if (played) active else track
+                            if (played && settings.progressGlow) drawLine(brush, Offset(x, y - h),
+                                Offset(x, y), strokeWidth = progressStroke + 2.dp.toPx(),
+                                alpha = progressAlpha * 0.18f, cap = StrokeCap.Round)
+                            drawLine(brush, Offset(x, y - h), Offset(x, y),
+                                strokeWidth = progressStroke.coerceAtMost(length / count * 0.55f),
+                                alpha = if (played) progressAlpha else 1f, cap = StrokeCap.Round)
+                        }
+                    }
+                    else -> {
+                        stroke(track, 0f, 1f, false, false)
+                        stroke(active, 0f, fraction, settings.mediaProgress == 2, settings.progressGlow)
+                    }
+                }
+            }
+        }
+    }
+}
