@@ -470,14 +470,18 @@ fun GlobalActionsScreen(
 
     val handleRestartDeviceChosen: () -> Unit = {
         val restartAction = actions.firstOrNull { it is GlobalActionsDialogLite.RestartAction }
-        confirmationTitle = "Restart"
-        confirmationMessage = "Slide to restart"
-        confirmationIcon = Icons.Rounded.Refresh
-        confirmationColor = VividRed
-        pendingConfirmationAction = {
-            if (restartAction != null) onActionClick(restartAction) else performReboot(null)
-         }
-        currentView = GlobalActionsView.CONFIRMATION
+        if (isAdvancedRestartPossible(context)) {
+            currentView = GlobalActionsView.RESTART_OPTIONS
+        } else {
+            confirmationTitle = "Restart"
+            confirmationMessage = "Slide to restart"
+            confirmationIcon = Icons.Rounded.Refresh
+            confirmationColor = VividRed
+            pendingConfirmationAction = {
+                if (restartAction != null) onActionClick(restartAction) else performReboot(null)
+            }
+            currentView = GlobalActionsView.CONFIRMATION
+        }
     }
 
     val handleRestartRecoveryChosen: () -> Unit = {
@@ -494,14 +498,41 @@ fun GlobalActionsScreen(
         currentView = GlobalActionsView.CONFIRMATION
     }
 
-    val handleRestartOptionClick: (RestartOption) -> Unit = { option ->
-        confirmationTitle = option.label
-        confirmationMessage = option.description
-        confirmationIcon = option.icon
-        confirmationColor = VividRed
-        pendingConfirmationAction = { performReboot(option.reason) }
-        currentView = GlobalActionsView.CONFIRMATION
+
+val handleRestartOptionClick: (RestartOption) -> Unit = { option ->
+    val restartAction = when (option.reason) {
+        null -> actions.firstOrNull {
+            it is GlobalActionsDialogLite.RestartAction
+        }
+
+        "recovery" -> restartActions.firstOrNull {
+            it is GlobalActionsDialogLite.RestartRecoveryAction
+        }
+
+        "bootloader" -> restartActions.firstOrNull {
+            it is GlobalActionsDialogLite.RestartBootloaderAction
+        }
+
+        "fastboot" -> restartActions.firstOrNull {
+            it is GlobalActionsDialogLite.RestartFastbootAction
+        }
+
+        else -> null
     }
+
+    confirmationTitle = option.label
+    confirmationMessage = option.description
+    confirmationIcon = option.icon
+    confirmationColor = VividRed
+
+    pendingConfirmationAction = {
+        if (restartAction != null) {
+            onActionClick(restartAction)
+        }
+    }
+
+    currentView = GlobalActionsView.CONFIRMATION
+}
 
     val handleDismiss: () -> Unit = {
         when (currentView) {
@@ -512,6 +543,8 @@ fun GlobalActionsScreen(
                     confirmationTitle == "Restart Direct" -> GlobalActionsView.GRID
                     confirmationTitle == "Restart SystemUI" -> GlobalActionsView.RESTART_CHOICE
                     confirmationTitle == "Recovery" -> GlobalActionsView.RESTART_CHOICE
+                    confirmationTitle == "Restart" && isAdvancedRestartPossible(context) ->
+                        GlobalActionsView.RESTART_OPTIONS
                     confirmationTitle == "Restart" -> GlobalActionsView.RESTART_CHOICE
                     isAdvancedRestartPossible(context) -> GlobalActionsView.RESTART_OPTIONS
                     else -> GlobalActionsView.GRID
