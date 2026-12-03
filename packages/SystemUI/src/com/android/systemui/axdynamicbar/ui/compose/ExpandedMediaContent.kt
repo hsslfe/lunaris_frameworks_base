@@ -472,6 +472,14 @@ private fun MediaSeekBar(
     }
 
     val displayMs = (displayFraction * durationMs).toLong()
+    // The seek thumb moves every frame, but the labels only change once per second.
+    val locales = androidx.compose.ui.platform.LocalConfiguration.current.locales
+    val elapsedLabel = remember(displayMs / 1000L, durationMs > 0L, locales) {
+        if (durationMs > 0L) formatElapsedTime(displayMs) else "--:--"
+    }
+    val durationLabel = remember(durationMs, locales) {
+        if (durationMs > 0L) formatElapsedTime(durationMs) else "--:--"
+    }
     val accentArgb = accent.toArgb()
     val trackAlphaArgb = accent.copy(alpha = AlphaSubtle).toArgb()
 
@@ -481,7 +489,7 @@ private fun MediaSeekBar(
         horizontalArrangement = Arrangement.spacedBy(SpaceXs),
     ) {
         Text(
-            if (durationMs > 0L) formatElapsedTime(displayMs) else "--:--",
+            elapsedLabel,
             color = ArtistNameColor,
             style = MaterialTheme.typography.labelSmall,
         )
@@ -656,7 +664,7 @@ private fun MediaSeekBar(
         }
 
         Text(
-            if (durationMs > 0L) formatElapsedTime(durationMs) else "--:--",
+            durationLabel,
             color = ArtistNameColor,
             style = MaterialTheme.typography.labelSmall,
         )
