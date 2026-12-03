@@ -406,7 +406,7 @@ public final class DozeServiceHost implements DozeHost {
             }
 
             private void setPulsing(boolean pulsing) {
-                ScrimUtils.get().setPulsing(pulsing);
+                ScrimUtils.get().setPulsing(pulsing, reason == DozeLog.PULSE_REASON_NOTIFICATION);
                 mStatusBarKeyguardViewManager.setPulsing(pulsing);
                 mShadeLockscreenInteractor.setPulsing(pulsing);
                 mStatusBarStateController.setPulsing(pulsing);
