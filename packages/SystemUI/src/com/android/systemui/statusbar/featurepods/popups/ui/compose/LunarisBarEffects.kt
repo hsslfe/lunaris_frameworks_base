@@ -100,6 +100,10 @@ internal data class BarEffects(
     val callPulse: Boolean,
     val reducedMotion: Boolean,
     val outerGlowTarget: Int = 3,
+    val innerGlowColor: Color = glowColor,
+    val innerGlowStrength: Float = glowStrength,
+    val innerGlowRadius: Int = glowRadius,
+    val innerGlowFollowsOutline: Boolean = glowFollowsOutline,
 )
 
 @Composable
@@ -110,6 +114,7 @@ internal fun rememberBarEffects(
 ): BarEffects {
     val artwork = LocalBarEffectsArtwork.current
     val activity = LocalBarEffectsActivity.current
+    val expandedMusic = !mini && activity is PopupContentModel.Media
     val dark = colors.dark
     fun key(name: String) = barEffectKey(mini, dark, name)
     fun number(name: String, default: Int, max: Int) =
@@ -138,7 +143,15 @@ internal fun rememberBarEffects(
     val outlinePrimary = if (activityOutline) activityColor else primary
     val outlineSecondary = if (activityOutline && artwork == null)
         lerp(activityColor, Color.White, 0.35f) else secondary
-    val automaticGlow = flag("glow_auto")
+    // New per-layer keys fall back to the old shared profile, never to each other.
+    fun glowFlag(layer: String, name: String) = flag("${layer}_glow_$name", flag("glow_$name"))
+    fun glowNumber(layer: String, name: String, fallback: Int, max: Int) =
+        number("${layer}_glow_$name", number("glow_$name", fallback, max), max)
+    fun layerGlowColor(layer: String): Color = when {
+        glowFlag(layer, "activity_colors") -> activityColor
+        glowFlag(layer, "auto") -> primary
+        else -> tint("${layer}_glow_color", tint("glow_color", colors.accent))
+    }
     val inheritedOutline = if (settings.outlineColor != 0) Color(settings.outlineColor) else colors.outline
     return BarEffects(
         backgroundStyle = resolveBarBackgroundStyle(number("background_style", 0, 6)),
@@ -158,14 +171,17 @@ internal fun rememberBarEffects(
         outlineGradientType = number("outline_gradient_type", 0, 2),
         outlineAnimated = flag("outline_animated"),
         outlineSpeed = number("outline_speed", 5, 10).coerceAtLeast(1),
-        glowFollowsOutline = flag("glow_follows_outline"),
-        innerGlow = flag("inner_glow"),
-        outerGlow = flag("outer_glow"),
+        glowFollowsOutline = glowFlag("outer", "follows_outline"),
+        innerGlowFollowsOutline = glowFlag("inner", "follows_outline"),
+        innerGlow = flag("inner_glow") && !(expandedMusic && flag("inner_glow_disable_music")),
+        outerGlow = flag("outer_glow") && !(expandedMusic && flag("outer_glow_disable_music")),
         outerGlowTarget = if (mini) number("outer_glow_target", 3, 3) else 3,
-        glowColor = if (flag("glow_activity_colors")) activityColor
-            else if (automaticGlow) primary else tint("glow_color", colors.accent),
-        glowStrength = number("glow_strength", 45, 100) / 100f,
-        glowRadius = number("glow_radius", 8, 24),
+        glowColor = layerGlowColor("outer"),
+        glowStrength = glowNumber("outer", "strength", 45, 100) / 100f,
+        glowRadius = glowNumber("outer", "radius", 8, 24),
+        innerGlowColor = layerGlowColor("inner"),
+        innerGlowStrength = glowNumber("inner", "strength", 45, 100) / 100f,
+        innerGlowRadius = glowNumber("inner", "radius", 8, 24),
         progressColor = if (automaticOutline) outlinePrimary else tint("progress_color", colors.accent),
         trackColor = tint("track_color", Color(0xFF404040)),
         reverseProgress = flag("progress_reverse"),
@@ -232,13 +248,14 @@ internal fun outlineBrush(effects: BarEffects, width: Float, height: Float, angl
 }
 
 /** Draw a soft contour rather than a platform elevation shadow (which is often black). */
-private fun DrawScope.drawContourGlow(
+internal fun DrawScope.drawContourGlow(
     path: Path, effects: BarEffects, radius: Float, brush: Brush, inner: Boolean,
 ) {
-    if (radius <= 0f || effects.glowStrength <= 0f) return
+    val strength = if (inner) effects.innerGlowStrength else effects.glowStrength
+    if (radius <= 0f || strength <= 0f) return
     for (step in 12 downTo 1) {
         val fraction = step / 12f
-        val alpha = effects.glowStrength * (if (inner) 0.17f else 0.13f) *
+        val alpha = strength * (if (inner) 0.17f else 0.13f) *
             (1f - fraction * 0.70f)
         drawPath(path, brush, alpha = alpha, style = Stroke(radius * 2f * fraction))
     }
@@ -434,12 +451,12 @@ internal fun BarEffectOutline(
         }
         val px = (width.dp.toPx() * 2f).coerceAtMost(size.minDimension)
         val brush = outlineBrush(effects, size.width, size.height, effects.outlineAngle)
-        val follows = effects.glowFollowsOutline && effects.outlineStyle in 2..6
+        val follows = effects.innerGlowFollowsOutline && effects.outlineStyle in 2..6
         val glowBrush = if (follows) brush
-            else androidx.compose.ui.graphics.SolidColor(effects.glowColor)
+            else androidx.compose.ui.graphics.SolidColor(effects.innerGlowColor)
         val measure = PathMeasure(path.asAndroidPath(), true)
         val segment = android.graphics.Path()
-        val glowWidth = effects.glowRadius.dp.toPx().coerceAtMost(size.minDimension / 2f)
+        val glowWidth = effects.innerGlowRadius.dp.toPx().coerceAtMost(size.minDimension / 2f)
         onDrawBehind {
             val currentBrush = if (rotation != null) outlineBrush(
                 effects,

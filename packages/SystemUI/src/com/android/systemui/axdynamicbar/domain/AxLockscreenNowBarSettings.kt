@@ -8,6 +8,32 @@ import android.content.ContentResolver
 import android.provider.Settings
 import com.android.systemui.islandevents.model.IslandEvent
 
+/** Independent compact pill effects; defaults inherit the original surface. */
+data class NowBarContourSettings(
+    val outlineStyle: Int = 0,
+    val outlineWidth: Int = 10,
+    val outlineOpacity: Int = 100,
+    val outlineAngle: Int = 135,
+    val outlineGradientType: Int = 0,
+    val outlineSpeed: Int = 5,
+    val outlineStart: Int = 0,
+    val outlineEnd: Int = 0,
+    val outlineAuto: Boolean = true,
+    val outlineAnimated: Boolean = false,
+    val innerGlow: Boolean = false,
+    val innerGlowColor: Int = 0,
+    val innerGlowStrength: Int = 45,
+    val innerGlowRadius: Int = 8,
+    val innerGlowAuto: Boolean = true,
+    val innerGlowFollowsOutline: Boolean = false,
+    val outerGlow: Boolean = false,
+    val outerGlowColor: Int = 0,
+    val outerGlowStrength: Int = 45,
+    val outerGlowRadius: Int = 8,
+    val outerGlowAuto: Boolean = true,
+    val outerGlowFollowsOutline: Boolean = false,
+)
+
 /**
  * Independent lock-screen Now Bar mode. The classic Lunaris music pill remains unchanged when
  * [enabled] is false. When true, all seven looks use these same adjustable appearance values.
@@ -70,6 +96,8 @@ data class AxLockscreenNowBarSettings(
     val progressColor: Int = 0,
     val progressGlow: Boolean = false,
     val progressAnimate: Boolean = true,
+    val musicContour: NowBarContourSettings = NowBarContourSettings(),
+    val otherContour: NowBarContourSettings = NowBarContourSettings(),
 ) {
     // Null means the Now Bar is disabled. An enabled bar can have no activity sources.
     val sourceTypes: Set<String>? = if (!enabled) null else buildSet {
@@ -136,13 +164,39 @@ data class AxLockscreenNowBarSettings(
             "now_bar_fx_progress_color",
             "now_bar_fx_progress_glow",
             "now_bar_fx_progress_animate",
-        )
+        ) + arrayOf("music", "other").flatMap { profile ->
+            listOf("outline_style", "outline_width", "outline_opacity", "outline_angle", "outline_gradient_type", "outline_speed", "outline_start", "outline_end", "outline_auto", "outline_animated", "inner_glow", "inner_glow_color", "inner_glow_strength", "inner_glow_radius", "inner_glow_auto", "inner_glow_follows_outline", "outer_glow", "outer_glow_color", "outer_glow_strength", "outer_glow_radius", "outer_glow_auto", "outer_glow_follows_outline").map { "now_bar_fx_${profile}_$it" }
+        }.toTypedArray()
 
         fun read(resolver: ContentResolver, userId: Int): AxLockscreenNowBarSettings {
             fun value(key: String, fallback: Int): Int =
                 Settings.System.getIntForUser(resolver, key, fallback, userId)
             fun on(key: String, fallback: Boolean): Boolean =
                 value(key, if (fallback) 1 else 0) != 0
+            fun contour(prefix: String) = NowBarContourSettings(
+                outlineStyle = value(prefix + "outline_style", 0).coerceIn(0, 4),
+                outlineWidth = value(prefix + "outline_width", 10).coerceIn(0, 30),
+                outlineOpacity = value(prefix + "outline_opacity", 100).coerceIn(0, 100),
+                outlineAngle = value(prefix + "outline_angle", 135).coerceIn(0, 360),
+                outlineGradientType = value(prefix + "outline_gradient_type", 0).coerceIn(0, 2),
+                outlineSpeed = value(prefix + "outline_speed", 5).coerceIn(1, 10),
+                outlineStart = value(prefix + "outline_start", 0),
+                outlineEnd = value(prefix + "outline_end", 0),
+                outlineAuto = on(prefix + "outline_auto", true),
+                outlineAnimated = on(prefix + "outline_animated", false),
+                innerGlow = on(prefix + "inner_glow", false),
+                innerGlowColor = value(prefix + "inner_glow_color", 0),
+                innerGlowStrength = value(prefix + "inner_glow_strength", 45).coerceIn(0, 100),
+                innerGlowRadius = value(prefix + "inner_glow_radius", 8).coerceIn(0, 24),
+                innerGlowAuto = on(prefix + "inner_glow_auto", true),
+                innerGlowFollowsOutline = on(prefix + "inner_glow_follows_outline", false),
+                outerGlow = on(prefix + "outer_glow", false),
+                outerGlowColor = value(prefix + "outer_glow_color", 0),
+                outerGlowStrength = value(prefix + "outer_glow_strength", 45).coerceIn(0, 100),
+                outerGlowRadius = value(prefix + "outer_glow_radius", 8).coerceIn(0, 24),
+                outerGlowAuto = on(prefix + "outer_glow_auto", true),
+                outerGlowFollowsOutline = on(prefix + "outer_glow_follows_outline", false),
+            )
             val packages = Settings.System.getStringForUser(
                 resolver, "now_bar_live_apps", userId
             )?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
@@ -209,6 +263,8 @@ data class AxLockscreenNowBarSettings(
                 progressColor = value("now_bar_fx_progress_color", 0),
                 progressGlow = on("now_bar_fx_progress_glow", false),
                 progressAnimate = on("now_bar_fx_progress_animate", true),
+                musicContour = contour("now_bar_fx_music_"),
+                otherContour = contour("now_bar_fx_other_"),
             )
         }
     }
