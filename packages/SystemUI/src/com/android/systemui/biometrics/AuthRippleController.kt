@@ -102,6 +102,7 @@ constructor(
     var fingerprintSensorLocation: Point? = null
     private var faceSensorLocation: Point? = null
     private var circleReveal: LightRevealEffect? = null
+    private var wasKeyguardShowing = false
 
     private var udfpsController: UdfpsController? = null
     private var udfpsRadius: Float = -1f
@@ -136,11 +137,13 @@ constructor(
         rippleView?.repeatWhenAttached {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.CREATED) {
                 authRippleInteractor.showUnlockRipple.collect { biometricUnlockSource ->
-                    if (biometricUnlockSource == BiometricUnlockSource.FINGERPRINT_SENSOR) {
-                        showUnlockRippleInternal(BiometricSourceType.FINGERPRINT)
-                    } else {
-                        showUnlockRippleInternal(BiometricSourceType.FACE)
-                    }
+                    val source =
+                        if (biometricUnlockSource == BiometricUnlockSource.FINGERPRINT_SENSOR) {
+                            BiometricSourceType.FINGERPRINT
+                        } else {
+                            BiometricSourceType.FACE
+                        }
+                    showUnlockRippleInternal(source, fromDeviceEntry = true)
                 }
             }
         }
@@ -148,6 +151,7 @@ constructor(
 
     @VisibleForTesting
     public override fun onViewAttached() {
+        wasKeyguardShowing = keyguardStateController.isShowing
         authController.addCallback(authControllerCallback)
         updateRippleColor()
         updateUdfpsDependentParams()
@@ -173,15 +177,29 @@ constructor(
         notificationShadeWindowController.setForcePluginOpen(false, this)
     }
 
-    private fun showUnlockRippleInternal(biometricSourceType: BiometricSourceType) {
+    private fun showUnlockRippleInternal(
+        biometricSourceType: BiometricSourceType,
+        fromDeviceEntry: Boolean = false,
+    ) {
         val keyguardNotShowing = !keyguardStateController.isShowing
         val unlockNotAllowed =
             !keyguardUpdateMonitor.isUnlockingWithBiometricAllowed(biometricSourceType)
-        if (keyguardNotShowing || unlockNotAllowed || !isRippleEnabled) {
+        // The device-entry flow reports a successful dismissal, but the
+        // keyguard visibility callback can win the race on a fast unlock.
+        // Accept that event only while the current exit is still in progress.
+        val exitingKeyguard =
+            fromDeviceEntry &&
+                (keyguardStateController.isKeyguardGoingAway ||
+                    keyguardStateController.isKeyguardFadingAway)
+        if ((keyguardNotShowing && !exitingKeyguard) || unlockNotAllowed || !isRippleEnabled) {
             logger.notShowingUnlockRipple(keyguardNotShowing, unlockNotAllowed)
             return
         }
 
+        // Do not acquire a new light-reveal scrim after the fading-away
+        // callback has already run. A late visual ripple must not darken
+        // the now-visible home screen or change the AOD reveal lifecycle.
+        val allowLightReveal = !keyguardNotShowing && !keyguardStateController.isKeyguardFadingAway
         updateSensorLocation()
         if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
             fingerprintSensorLocation?.let {
@@ -197,7 +215,7 @@ constructor(
                         ),
                     )
                 logger.showingUnlockRippleAt(it.x, it.y, "FP sensor radius: $udfpsRadius")
-                showUnlockedRipple(animation = unlockAnimation)
+                showUnlockedRipple(animation = unlockAnimation, allowLightReveal = allowLightReveal)
             }
         } else if (biometricSourceType == BiometricSourceType.FACE) {
             faceSensorLocation?.let {
@@ -213,12 +231,16 @@ constructor(
                         ),
                     )
                 logger.showingUnlockRippleAt(it.x, it.y, "Face unlock ripple")
-                showUnlockedRipple()
+                showUnlockedRipple(allowLightReveal = allowLightReveal)
             }
         }
     }
 
-    private fun showUnlockedRipple(animation: Int = 0, preview: Boolean = false) {
+    private fun showUnlockedRipple(
+        animation: Int = 0,
+        preview: Boolean = false,
+        allowLightReveal: Boolean = true,
+    ) {
         if (!isRippleEnabled) return
 
         // Complete the previous owner before acquiring the shade for this animation.
@@ -227,7 +249,7 @@ constructor(
 
         // This code path is not used if the KeyguardTransitionRepository is managing the light
         // reveal scrim.
-        if (!preview && !ambientAod()) {
+        if (!preview && allowLightReveal && !ambientAod()) {
             if (statusBarStateController.isDozing || biometricUnlockController.isWakeAndUnlock) {
                 circleReveal?.let {
                     lightRevealScrim.revealAmount = 0f
@@ -319,8 +341,12 @@ constructor(
     }
 
     override fun onKeyguardShowingChanged() {
-        // Relocking must not leave the previous user's wallpaper/ripple above keyguard.
-        if (keyguardStateController.isShowing) mView.cancelUnlockedRipple()
+        // This callback also runs when only occlusion changes. Such a
+        // callback must not cancel a legitimate in-flight unlock ripple.
+        val showing = keyguardStateController.isShowing
+        val relocked = showing && !wasKeyguardShowing
+        wasKeyguardShowing = showing
+        if (relocked) mView.cancelUnlockedRipple()
     }
 
     fun updateSensorLocation() {

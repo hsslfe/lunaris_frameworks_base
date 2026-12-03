@@ -648,6 +648,9 @@ constructor(
 
             launcherPreparedForUnlock = true
         } catch (e: RemoteException) {
+            launcherPreparedForUnlock = false
+            willUnlockWithInWindowLauncherAnimations = false
+            willUnlockWithSmartspaceTransition = false
             HomeClockProvider.finishUnlock(true)
             Log.e(TAG, "Remote exception in prepareForInWindowUnlockAnimations.", e)
         }
@@ -783,6 +786,21 @@ constructor(
         hasPendingScreenOnWallpaperZoom = false
         cancelWallpaperZoomAnimator()
         setKeyguardWallpaperZoom(0f)
+
+        // The wake-and-unlock path can become eligible after the initial
+        // going-away callback (for example while Launcher is reconnecting).
+        // Retry only before the actual canned biometric reveal, never
+        // introduce a second animation or change the existing start delay.
+        if (
+            !willUnlockWithInWindowLauncherAnimations &&
+                !launcherPreparedForUnlock &&
+                biometricUnlockControllerLazy.get().isBiometricUnlock &&
+                keyguardStateController.isKeyguardGoingAway &&
+                !statusBarStateController.leaveOpenOnKeyguardHide() &&
+                canPerformInWindowLauncherAnimations()
+        ) {
+            prepareForInWindowLauncherAnimations()
+        }
 
         when {
             // If we're set up for in-window launcher animations, ask Launcher to play its in-window
@@ -1221,6 +1239,7 @@ constructor(
 
         playingCannedUnlockAnimation = false
         dismissAmountThresholdsReached = false
+        launcherPreparedForUnlock = false
         willUnlockWithInWindowLauncherAnimations = false
         willUnlockWithSmartspaceTransition = false
         HomeClockProvider.finishUnlock(showKeyguard)
