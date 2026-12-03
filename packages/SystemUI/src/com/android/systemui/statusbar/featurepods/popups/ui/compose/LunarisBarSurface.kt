@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -128,7 +129,10 @@ internal fun LunarisBarSurface(
     // Idle borders keep their independent width and visibility settings.
     val restingOutline = if (customOutline != 0) outlineColor else surfaceColor
     val foreground = if (mini) colors.miniContent else colors.content
-    val blur = !mini && settings.enabled("capsule_blur", false)
+    val effects = rememberBarEffects(settings, mini, colors)
+    val customBackground = effects.backgroundStyle != 0
+    val frost = effects.backgroundStyle == 5
+    val blur = frost || (!customBackground && !mini && settings.enabled("capsule_blur", false))
     val elevation = if (settings.shadow(colors.dark)) settings.shadowElevation.dp else 0.dp
     val restBlend = restingProgress?.coerceIn(0f, 1f)?.takeIf { resting && mini }
     val blendedBorder =
@@ -136,11 +140,34 @@ internal fun LunarisBarSurface(
             val floatingBorder = if (settings.outline(colors.dark)) settings.outlineWidth else 0f
             floatingBorder + (settings.collapsedBorder - floatingBorder) * it
         }
+    val originalBorder =
+        if (blendedBorder != null && blendedBorder > 0f)
+            BorderStroke(blendedBorder.dp, lerp(outlineColor, restingOutline, restBlend!!))
+        else if (restBlend != null) null
+        else if (resting && settings.collapsedBorder > 0)
+            BorderStroke(settings.collapsedBorder.dp, restingOutline)
+        else if (!resting && settings.outline(colors.dark) && settings.outlineWidth > 0f)
+            BorderStroke(settings.outlineWidth.dp, outlineColor)
+        else null
+    val effectWidth = if (restBlend != null)
+        effects.outlineWidth + (settings.collapsedBorder - effects.outlineWidth) * restBlend
+        else if (resting) settings.collapsedBorder.toFloat() else effects.outlineWidth
+    val effectOpacity = if (restBlend != null)
+        colors.miniSurface.alpha + (settings.collapsedOpacity - colors.miniSurface.alpha) * restBlend
+        else surfaceColor.alpha
+    val glowModifier = if (effects.outerGlow && effects.glowStrength > 0f && !resting)
+        Modifier.shadow(
+            elevation = (effects.glowRadius * effects.glowStrength).dp,
+            shape = shape,
+            clip = false,
+            ambientColor = effects.glowColor.copy(alpha = effects.glowStrength),
+            spotColor = effects.glowColor.copy(alpha = effects.glowStrength),
+        ) else Modifier
     Surface(
-        modifier = modifier,
+        modifier = modifier.then(glowModifier),
         shape = shape,
         color =
-            if (background != null || blur) Color.Transparent
+            if (customBackground || background != null || blur) Color.Transparent
             else if (restBlend != null)
                 lerp(
                     colors.miniSurface,
@@ -152,18 +179,24 @@ internal fun LunarisBarSurface(
         shadowElevation =
             if (restBlend != null) minOf(elevation, 4.dp) * (1f - restBlend)
             else if (resting) 0.dp else if (mini) minOf(elevation, 4.dp) else elevation,
-        border =
-            if (blendedBorder != null && blendedBorder > 0f)
-                BorderStroke(blendedBorder.dp, lerp(outlineColor, restingOutline, restBlend!!))
-            else if (restBlend != null) null
-            else if (resting && settings.collapsedBorder > 0)
-                BorderStroke(settings.collapsedBorder.dp, restingOutline)
-            else if (!resting && settings.outline(colors.dark) && settings.outlineWidth > 0f)
-                BorderStroke(settings.outlineWidth.dp, outlineColor)
-            else null,
+        border = if (effects.outlineStyle == 0) originalBorder else null,
     ) {
         Box(propagateMinConstraints = true) {
-            if (background != null) {
+            if (frost) {
+                PopupBlurBackground(
+                    shape = shape,
+                    overlayColor = surfaceColor.copy(alpha =
+                        effectOpacity * (0.80f - effects.frostStrength * 0.62f)).toArgb(),
+                    fallbackColor = surfaceColor.copy(alpha = effectOpacity).toArgb(),
+                    modifier = Modifier.matchParentSize(),
+                    blurAlpha = blurAlpha,
+                )
+            } else if (customBackground) {
+                BarEffectBackground(
+                    effects, surfaceColor, effectOpacity,
+                    Modifier.matchParentSize(),
+                )
+            } else if (background != null) {
                 background()
             } else if (blur) {
                 PopupBlurBackground(
@@ -175,6 +208,12 @@ internal fun LunarisBarSurface(
                 )
             }
             CompositionLocalProvider(LocalContentColor provides foreground) { content() }
+            if (effects.outlineStyle != 0 || effects.innerGlow) {
+                BarEffectOutline(
+                    effects.copy(innerGlow = effects.innerGlow && (!resting || effectOpacity > 0f)),
+                    shape, effectWidth, Modifier.matchParentSize(),
+                )
+            }
         }
     }
 }
