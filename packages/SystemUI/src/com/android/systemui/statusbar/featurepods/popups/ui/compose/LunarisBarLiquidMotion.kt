@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -48,7 +49,10 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -95,7 +99,7 @@ internal class LunarisBarLiquidMotion(
     val connection = Animatable(0f, visibilityThreshold = 0.002f)
     val merge: Float get() = connection.value.coerceIn(0f, 1f)
     val recoil: Float get() = (-connection.value).coerceIn(0f, 0.12f)
-    val verticalScale: Float get() = 1f - 0.075f * merge + 0.28f * recoil
+    val verticalScale: Float get() = 1f - 0.085f * merge + 0.32f * recoil
     var mainPalette by mutableStateOf<LiquidChipPalette?>(null)
     var companionPalette by mutableStateOf<LiquidChipPalette?>(null)
     var mainBounds by mutableStateOf<Rect?>(null)
@@ -131,8 +135,8 @@ internal fun rememberLunarisBarLiquidMotion(
     val speed = settings.animationSpeed.coerceIn(0.1f, 4f)
     val damping = when (settings.bounce) {
         0 -> 1f
-        2 -> 0.66f
-        else -> 0.76f
+        2 -> 0.59f
+        else -> 0.68f
     }
     val animate = enabled && !settings.isReducedMotion && ValueAnimator.areAnimatorsEnabled()
     val motion = remember(mainOnLeft) { LunarisBarLiquidMotion(main, companion, mainOnLeft) }
@@ -156,30 +160,49 @@ internal fun rememberLunarisBarLiquidMotion(
             if (remaining > 0.002f) {
                 motion.connection.animateTo(
                     1f,
-                    tween((180f * remaining / speed).roundToInt().coerceAtLeast(1),
+                    tween((130f * remaining / speed).roundToInt().coerceAtLeast(1),
                         easing = FastOutSlowInEasing),
                 )
             } else motion.connection.snapTo(1f)
         }
 
+        suspend fun settle() {
+            motion.connection.animateTo(
+                0f,
+                spring(dampingRatio = damping, stiffness = 500f * speed * speed,
+                    visibilityThreshold = 0.002f),
+            )
+        }
+
+        suspend fun transfer(exchange: LiquidExchange, end: Float) {
+            val distance = abs(end - exchange.progress.value)
+            exchange.progress.animateTo(end,
+                tween((260f * distance / speed).roundToInt().coerceAtLeast(1),
+                    easing = FastOutSlowInEasing))
+        }
+
         suspend fun complete(exchange: LiquidExchange) {
-            approach()
-            val remaining = (1f - exchange.progress.value).coerceIn(0f, 1f)
-            if (remaining > 0.002f) {
-                exchange.progress.animateTo(
-                    1f,
-                    tween((200f * remaining / speed).roundToInt().coerceAtLeast(1),
-                        easing = FastOutSlowInEasing),
-                )
-            } else exchange.progress.snapTo(1f)
-            // Both real roles commit in the same snapshot, after the moving
-            // icons have reached their destinations.
+            coroutineScope {
+                launch { approach() }
+                transfer(exchange, 1f)
+            }
             motion.displayed = exchange.to
         }
 
-        // On interruption finish the already visible transfer first, then
-        // process only the latest requested pair. Never teleport an icon.
-        if (pending != null && motion.displayed != pending.to) complete(pending)
+        if (pending != null && motion.displayed != pending.to) {
+            if (target == pending.from || (target != pending.to && pending.progress.value < 0.5f)) {
+                // Retrace the visible exchange when the finger reverses. A new request
+                // cancels both children at their current positions.
+                coroutineScope {
+                    launch { settle() }
+                    transfer(pending, 0f)
+                }
+                motion.exchange = null
+            } else {
+                complete(pending)
+                if (target != pending.to) withFrameNanos { }
+            }
+        }
         if (motion.displayed != target) {
             if (target.second != null && motion.displayed.second != null) {
                 val next = LiquidExchange(motion.displayed, target,
@@ -192,13 +215,7 @@ internal fun rememberLunarisBarLiquidMotion(
                 motion.displayed = target
             }
         }
-        if (motion.connection.value != 0f) {
-            motion.connection.animateTo(
-                0f,
-                spring(dampingRatio = damping, stiffness = 540f * speed * speed,
-                    visibilityThreshold = 0.002f),
-            )
-        }
+        if (motion.connection.value != 0f) settle()
         motion.exchange = null
     }
     return if (animate) motion else null
@@ -392,7 +409,7 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
     ) { measurables, constraints ->
         val children = measurables.map { it.measure(Constraints()) }
         val inset = 16.dp.toPx()
-        val maxArc = 7.dp.toPx()
+        val maxArc = 3.dp.toPx()
         val gapPx = gap.toPx()
         layout(constraints.maxWidth, constraints.maxHeight) {
             val mainBounds = motion?.mainBounds
@@ -415,7 +432,7 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
                 if (mainStays) 0f else direction)
             val incoming = point(sidePoint, if (incomingStartsAtMain) sidePoint else mainPoint,
                 if (mainStays) 0f else -direction)
-            val scale = 1f - 0.36f * arch
+            val scale = 1f - 0.12f * arch
             val mainSize = exchange.mainIcon?.diameter ?: iconSize.toPx()
             val sideSize = exchange.companionIcon?.diameter ?: iconSize.toPx()
             val outSize = if (mainStays) mainSize else mainSize + (sideSize - mainSize) * t
@@ -444,12 +461,18 @@ internal fun LunarisBarLiquidGap(gap: Dp, diameter: Dp, chips: List<PopupChipMod
             place(3, incoming, if (sameIncoming) 0f else fade, inScale)
             // Labels yield before the icons cross and return after the landing.
             // Keep them within the main lobe instead of sliding into the clock.
-            val labelCenter = Offset((mainPoint.x + (m.right - origin.x)) / 2f, mainPoint.y)
-            val labelRoom = (m.right - origin.x - mainPoint.x - inset).coerceAtLeast(0f)
-            place(4, labelCenter, if (children[4].width <= labelRoom)
-                1f - liquidSmooth(t / 0.35f) else 0f, 1f)
-            place(5, labelCenter, if (children[5].width <= labelRoom)
-                liquidSmooth((t - 0.65f) / 0.35f) else 0f, 1f)
+            val leftEdge = mainPoint.x + inset * 0.5f
+            val rightEdge = m.right - origin.x - inset * 0.3f
+            val mirroredX = 2f * (m.center.x - origin.x) - mainPoint.x
+            fun placeLabel(index: Int, opacity: Float) {
+                val half = children[index].width / 2f
+                if (rightEdge - leftEdge >= 2f * half) {
+                    val x = mirroredX.coerceIn(leftEdge + half, rightEdge - half)
+                    place(index, Offset(x, mainPoint.y), opacity, 1f)
+                }
+            }
+            placeLabel(4, 1f - liquidSmooth(t / 0.35f))
+            placeLabel(5, liquidSmooth((t - 0.65f) / 0.35f))
         }
     }
 }
