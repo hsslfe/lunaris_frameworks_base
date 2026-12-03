@@ -147,6 +147,7 @@ fun AxMediaPanel(
     val showOnLockscreen by viewModel.showOnLockscreen.collectAsStateWithLifecycle()
     if (surface == AxMediaSurface.LOCKSCREEN && !showOnLockscreen) return
     val notificationMediaStyle by viewModel.notificationMediaStyle.collectAsStateWithLifecycle()
+    val gradientEnabled by viewModel.qsArtworkGradient.collectAsStateWithLifecycle()
     if (surface == AxMediaSurface.SEPARATE_QQS && !notificationMediaStyle.isEnabled) return
 
     val isShadeExpanded by viewModel.isShadeExpanded.collectAsStateWithLifecycle()
@@ -268,7 +269,8 @@ fun AxMediaPanel(
             if (span != AxQsSpan.MediaMin) {
                 val useSurfaceColors =
                     surface == AxMediaSurface.SEPARATE_QQS &&
-                        notificationMediaStyle == LunarisQsNotificationMediaStyle.ALBUM_COVER
+                        notificationMediaStyle == LunarisQsNotificationMediaStyle.ALBUM_COVER &&
+                        !gradientEnabled
                 PagerDots(
                     pagerState = pagerState,
                     activeColor =
@@ -341,6 +343,12 @@ private fun AxMediaCard(
             span.columns >= 3 -> AxMediaLayout.Expanded
             else -> AxMediaLayout.Compact
         }
+    val gradientEnabled by viewModel.qsArtworkGradient.collectAsStateWithLifecycle()
+    val cosBackground = LocalLunarisQsCosTileBackground.current
+    // Album cover is a media layout; COS is the modular tile surface style.
+    val useArtworkGradient = gradientEnabled && session != null &&
+        surface != AxMediaSurface.LOCKSCREEN && layout != AxMediaLayout.SingleTile &&
+        (layout == AxMediaLayout.AlbumCover || layout == AxMediaLayout.Wide || cosBackground)
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var showExpandedPopup by remember(session?.key, isLandscape) { mutableStateOf(false) }
     val gutsVisible =
@@ -414,6 +422,7 @@ private fun AxMediaCard(
         animateColorAsState(
             targetValue =
                 when {
+                    useArtworkGradient && !gutsVisible -> Color(0xFF09090B)
                     (layout == AxMediaLayout.Box ||
                         layout == AxMediaLayout.AlbumCover ||
                         layout == AxMediaLayout.Wide) && !gutsVisible -> tileBackground
@@ -495,7 +504,7 @@ private fun AxMediaCard(
                     enabled =
                         LocalLunarisQsCosTileBackground.current &&
                             surface != AxMediaSurface.LOCKSCREEN &&
-                            !gutsVisible,
+                            !gutsVisible && !useArtworkGradient,
                 )
                 .combinedClickable(
                     enabled = interactive && (session != null || lastMediaPackage != null),
@@ -543,7 +552,9 @@ private fun AxMediaCard(
                     )
                 } else {
                     Box(Modifier.fillMaxSize()) {
-                        if (session != null && usesBackgroundArtwork) {
+                        if (useArtworkGradient) {
+                            MediaGlassBackground(session, artworkColors = true, shape = shape)
+                        } else if (session != null && usesBackgroundArtwork) {
                             MediaArtwork(
                                 artwork = artworkState,
                                 overlayColor = colors.background,
@@ -604,6 +615,8 @@ private fun AxMediaCard(
                                         hasMultipleSessions = hasMultipleSessions,
                                         motionArt = motionArt,
                                         motionArtPlaying = motionArtPlaying,
+                                        foreground = if (useArtworkGradient) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        secondaryForeground = if (useArtworkGradient) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 AxMediaLayout.Box ->
                                     LunarisBoxMediaPlayer(
@@ -613,6 +626,7 @@ private fun AxMediaCard(
                                         hasMultipleSessions = hasMultipleSessions,
                                         motionArt = motionArt,
                                         motionArtPlaying = motionArtPlaying,
+                                        showArtworkBackground = !useArtworkGradient,
                                     )
                                 AxMediaLayout.AlbumCover ->
                                     LunarisAlbumCoverMediaPlayer(
@@ -622,6 +636,7 @@ private fun AxMediaCard(
                                         hasMultipleSessions = hasMultipleSessions,
                                         motionArt = motionArt,
                                         motionArtPlaying = motionArtPlaying,
+                                        glassColors = if (useArtworkGradient) colors.copy(foreground = Color.White) else null,
                                     )
                                 AxMediaLayout.OneRow ->
                                     OneRowMediaContent(
