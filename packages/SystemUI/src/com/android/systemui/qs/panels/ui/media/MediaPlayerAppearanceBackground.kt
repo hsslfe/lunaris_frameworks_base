@@ -3,6 +3,8 @@
  */
 package com.android.systemui.qs.panels.ui.media
 
+import java.io.File
+import com.android.systemui.media.remedia.motionart.FadingLunarisMotionArtVideo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,8 @@ internal fun MediaPlayerAppearanceBackground(
     track: Any?,
     shape: Shape,
     modifier: Modifier = Modifier.fillMaxSize(),
+    motionArt: File? = null,
+    motionArtPlaying: Boolean = false,
 ) {
     if (appearance == MediaPlayerAppearance.ALBUM_ART_GRADIENT ||
         appearance == MediaPlayerAppearance.SOLID_GRADIENT
@@ -51,9 +55,9 @@ internal fun MediaPlayerAppearanceBackground(
             appearance == MediaPlayerAppearance.BLURRED_ALBUM_IMAGE
         ) {
             val bitmap = remember(artwork) { (artwork as? Icon.Loaded)?.asImageBitmap() }
-            if (bitmap != null) {
+            if (bitmap != null || motionArt != null) {
                 val blurred = appearance == MediaPlayerAppearance.BLURRED_ALBUM_IMAGE
-                Image(
+                if (bitmap != null) Image(
                     bitmap = bitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -61,6 +65,14 @@ internal fun MediaPlayerAppearanceBackground(
                         if (blurred) Modifier.blur(40.dp) else Modifier
                     ),
                 )
+                if (!blurred && motionArt != null) {
+                    FadingLunarisMotionArtVideo(
+                        file = motionArt,
+                        crop = true,
+                        isPlaying = motionArtPlaying,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
                 Box(
                     Modifier.matchParentSize()
                         .background(Color.Black.copy(alpha = 0.50f))

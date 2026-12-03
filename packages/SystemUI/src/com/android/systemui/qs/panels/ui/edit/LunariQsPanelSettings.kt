@@ -112,6 +112,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsPanelMode
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
+import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsSpacing
@@ -359,20 +360,30 @@ fun LunariQsPanelSettings(
                         },
                     )
                 }
-                if (viewModel.cosTileBackground ||
-                    viewModel.mediaStyle == LunarisQsMediaStyle.ALBUM_COVER ||
-                    viewModel.mediaWideStyle == LunarisQsMediaStyle.ALBUM_COVER ||
-                    (separate && viewModel.notificationMediaStyle ==
-                        LunarisQsNotificationMediaStyle.ALBUM_COVER)
-                ) {
-                    item("media_artwork_gradient") {
-                        SettingsSwitch(
-                            title = stringResource(R.string.ax_qs_settings_media_artwork_gradient),
-                            summary = stringResource(R.string.ax_qs_settings_media_artwork_gradient_summary),
-                            checked = viewModel.mediaArtworkGradient,
-                            onCheckedChange = viewModel::setMediaArtworkGradient,
-                        )
-                    }
+                item("media_player_appearance") {
+                    SettingsChoice(
+                        title = stringResource(R.string.ax_qs_settings_media_player_appearance),
+                        selected = viewModel.mediaPlayerAppearance.settingValue,
+                        options = MediaPlayerAppearance.entries.map { appearance ->
+                            appearance.settingValue to stringResource(
+                                when (appearance) {
+                                    MediaPlayerAppearance.ALBUM_IMAGE ->
+                                        R.string.ax_qs_settings_media_appearance_image
+                                    MediaPlayerAppearance.BLURRED_ALBUM_IMAGE ->
+                                        R.string.ax_qs_settings_media_appearance_blur
+                                    MediaPlayerAppearance.ALBUM_ART_GRADIENT ->
+                                        R.string.ax_qs_settings_media_artwork_gradient
+                                    MediaPlayerAppearance.SOLID_COLOR ->
+                                        R.string.ax_qs_settings_media_appearance_solid
+                                    MediaPlayerAppearance.SOLID_GRADIENT ->
+                                        R.string.ax_qs_settings_media_appearance_gradient
+                                }
+                            )
+                        },
+                        onSelect = {
+                            viewModel.setMediaPlayerAppearance(MediaPlayerAppearance.fromSetting(it))
+                        },
+                    )
                 }
                 item("media_motion_art") {
                     SettingsSwitch(
