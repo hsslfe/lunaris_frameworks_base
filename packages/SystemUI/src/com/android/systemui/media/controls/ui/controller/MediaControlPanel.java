@@ -991,8 +991,9 @@ public class MediaControlPanel {
 
     /** Legacy media cards move between hosts. Only stock QS/QQS own this appearance. */
     public void setStockQsAppearanceLocation(int location) {
-        boolean inQs = location == MediaHierarchyManager.LOCATION_QS
-                || location == MediaHierarchyManager.LOCATION_QQS;
+        boolean inQs = !com.android.systemui.qs.flags.MistQsMode.isEnabled()
+                && (location == MediaHierarchyManager.LOCATION_QS
+                || location == MediaHierarchyManager.LOCATION_QQS);
         if (mInStockQs == inQs) return;
         mInStockQs = inQs;
         refreshStockQsAppearance();

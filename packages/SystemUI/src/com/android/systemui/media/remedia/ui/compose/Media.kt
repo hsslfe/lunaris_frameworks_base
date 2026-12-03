@@ -170,6 +170,7 @@ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
 import com.android.systemui.media.remedia.shared.model.MediaCardActionButtonLayout
 import com.android.systemui.media.remedia.shared.model.MediaColorScheme
+import com.android.systemui.qs.flags.MistQsMode
 import com.android.systemui.qs.panels.ui.media.MediaPlayerAppearanceBackground
 import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
@@ -220,8 +221,10 @@ fun Media(
             )
         }
 
+    val stockQs = useStockQsAppearance && !MistQsMode.isEnabled &&
+        presentationStyle != MediaPresentationStyle.Lockscreen
     CompositionLocalProvider(
-        LocalStockQsAppearance provides (if (useStockQsAppearance) viewModel.stockQsAppearance else null),
+        LocalStockQsAppearance provides (if (stockQs) viewModel.stockQsAppearance else null),
     ) {
         CardCarousel(
             viewModel = viewModel,
