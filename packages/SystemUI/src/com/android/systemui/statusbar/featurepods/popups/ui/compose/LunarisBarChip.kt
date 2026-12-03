@@ -63,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -73,6 +74,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -132,7 +134,15 @@ internal fun LunarisBarStableSlot(
         )
     }
     Layout(
-        modifier = modifier,
+        modifier = modifier.onGloballyPositioned { coordinates ->
+            if (motion != null) {
+                val origin = coordinates.positionInWindow()
+                val bounds = Rect(origin.x, origin.y, origin.x + coordinates.size.width,
+                    origin.y + coordinates.size.height)
+                if (companionSlot) motion.companionBounds = bounds
+                else motion.mainBounds = bounds
+            }
+        },
         content = {
             CompositionLocalProvider(LocalLunarisBarLiquidCompanion provides companionSlot) {
                 content(shown)
@@ -169,6 +179,10 @@ internal fun LunarisBarStableSlot(
                 scaleX = (w + extension - contraction).coerceAtLeast(1f) /
                     child.width.coerceAtLeast(1)
                 scaleY = motion?.verticalScale ?: 1f
+                // The unified renderer owns the whole contour during exchange.
+                // Modulated alpha avoids a rectangular offscreen clipping layer.
+                alpha = 1f - (motion?.overlayAlpha ?: 0f)
+                if (motion != null) compositingStrategy = CompositingStrategy.ModulateAlpha
                 clip = false
             }
         }
@@ -283,6 +297,7 @@ private fun LunarisBarChipContent(
             glowStrength = if (effects.outerGlow &&
                 (effects.outerGlowTarget == 3 || effects.outerGlowTarget == if (liquidCompanion) 2 else 1))
                 effects.glowStrength else 0f,
+            content = colors.miniContent,
         )
         SideEffect {
             if (liquidCompanion) liquidMotion.companionPalette = palette
@@ -512,7 +527,7 @@ private fun LunarisBarChipContent(
                 hideForPopup -> 0f
                 else -> 1f
             }
-            opacity * (shadeReveal?.value ?: 1f)
+            opacity * (shadeReveal?.value ?: 1f) * (1f - (liquidMotion?.overlayAlpha ?: 0f))
         }
     } else null
     val morphGlow = if (legacy != null && !measuring)
@@ -528,6 +543,17 @@ private fun LunarisBarChipContent(
             morphRotation)
     } else Modifier
     val artwork = media?.artworkIcon ?: viewModel.icons.firstOrNull()?.icon
+    fun Modifier.liquidAnchor(compact: Boolean = false): Modifier {
+        if (liquidMotion == null || measuring ||
+            (originalExpansion != null && compact != liquidCompanion)) return this
+        return onGloballyPositioned { coordinates ->
+            val center = coordinates.localToWindow(Offset(coordinates.size.width / 2f,
+                coordinates.size.height / 2f))
+            val anchor = LiquidIconAnchor(viewModel.chipId, center)
+            if (liquidCompanion) liquidMotion.companionAnchor = anchor
+            else liquidMotion.mainAnchor = anchor
+        }
+    }
     val dimensions =
         (if (resting) settings.integer("camera_height", 24, 8, 64).dp else 32.dp) *
             heightScale *
@@ -566,6 +592,7 @@ private fun LunarisBarChipContent(
                                     lunarisBarUtilityGlyph(utility.type),
                                     null,
                                     Modifier.size(18.dp * heightScale * scale)
+                                        .liquidAnchor(compact = true)
                                         .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
                                         .clip(shape),
                                     tint = colors.miniContent,
@@ -574,6 +601,7 @@ private fun LunarisBarChipContent(
                                 Icon(
                                     artwork,
                                     Modifier.size(18.dp * heightScale * scale)
+                                        .liquidAnchor(compact = true)
                                         .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
                                         .clip(shape),
                                     tint =
@@ -779,7 +807,7 @@ private fun LunarisBarChipContent(
                     androidx.compose.material3.Icon(
                         lunarisBarUtilityGlyph(utility.type),
                         null,
-                        modifier = Modifier.size(iconSize).clip(shape),
+                        modifier = Modifier.size(iconSize).liquidAnchor().clip(shape),
                         tint = colors.miniContent,
                     )
                 } else if (companion && artwork != null) {
@@ -787,6 +815,7 @@ private fun LunarisBarChipContent(
                         artwork,
                         modifier =
                             Modifier.size(iconSize)
+                                .liquidAnchor()
                                 .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
                                 .clip(shape),
                         tint =
@@ -805,6 +834,7 @@ private fun LunarisBarChipContent(
                         artwork,
                         modifier =
                             Modifier.size(iconSize)
+                                .liquidAnchor()
                                 .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
                                 .graphicsLayer { rotationZ = if (media != null) rotation else 0f }
                                 .clip(shape)

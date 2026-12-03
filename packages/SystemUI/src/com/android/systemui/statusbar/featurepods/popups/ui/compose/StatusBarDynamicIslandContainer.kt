@@ -640,7 +640,7 @@ private fun LunarisBarContainer(
                                     },
                                 )
                             }
-                            LunarisBarLiquidGap(DynamicIslandCompanionGap, companionDiameter)
+                            LunarisBarLiquidGap(DynamicIslandCompanionGap, companionDiameter, chips)
                         }
                     }
 
@@ -747,7 +747,7 @@ private fun LunarisBarContainer(
                     if (showCompanion && companionChip != null) {
                         if (companionAtEnd) {
                             if (showCompanionChip) {
-                                LunarisBarLiquidGap(DynamicIslandCompanionGap, companionDiameter)
+                                LunarisBarLiquidGap(DynamicIslandCompanionGap, companionDiameter, chips)
                             } else {
                                 Spacer(modifier = Modifier.width(DynamicIslandCompanionGap))
                             }

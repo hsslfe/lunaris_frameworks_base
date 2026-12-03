@@ -323,7 +323,7 @@ internal fun LunarisBarOriginalChips(
                 LunarisBarStableSlot(companionChip, chips, companionSlot = true) { chip ->
                     content(chip, compactExpansion, true) {}
                 }
-                LunarisBarLiquidGap(gap, diameter)
+                LunarisBarLiquidGap(gap, diameter, chips)
             } else if (balanceCompanion) {
                 Spacer(Modifier.width(reserved))
             }
@@ -333,7 +333,7 @@ internal fun LunarisBarOriginalChips(
         }
         if (companionChip != null) {
             if (companionOnRight) {
-                LunarisBarLiquidGap(gap, diameter)
+                LunarisBarLiquidGap(gap, diameter, chips)
                 LunarisBarStableSlot(companionChip, chips, companionSlot = true) { chip ->
                     content(chip, compactExpansion, true) {}
                 }
