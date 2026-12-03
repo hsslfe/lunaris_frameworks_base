@@ -261,6 +261,7 @@ fun AxDynamicBarChip(
                     val contentColor by animateColorAsState(
                         if (allowStatusBarBlur) islandChipContentColorFor(event) else chipContentColorOn(rawAccent), MaterialTheme.motionScheme.fastEffectsSpec(), label = "content",
                     )
+                    val iconTint = if (!isOnKeyguard && event is IslandEvent.Hotspot) Color.White else contentColor
                     val statusBarEventCount = remember(chipState.allEvents, isMediaEventTypeEnabled) {
                         if (isMediaEventTypeEnabled) chipState.eventCount
                         else chipState.allEvents.count { it !is IslandEvent.Media }
@@ -306,6 +307,7 @@ fun AxDynamicBarChip(
                                     .background(accent.copy(alpha = AlphaGlass))
                             } else chipMorphModifier,
                             frosted = allowStatusBarBlur,
+                            iconTint = iconTint,
                         )
                     }
                 } else {
@@ -419,8 +421,8 @@ fun AxDynamicBarChip(
                                 },
                                 label = "chip_icon",
                             ) {
-                                if (allowStatusBarBlur) IslandPillEventIcon(event, tint = contentColor, animated = false)
-                                else PillEventIcon(event, tint = contentColor, animated = false)
+                                if (allowStatusBarBlur) IslandPillEventIcon(event, tint = iconTint, animated = false)
+                                else PillEventIcon(event, tint = iconTint, animated = false)
                             }
                             Spacer(Modifier.width(SpaceXs))
                             AnimatedContent(
