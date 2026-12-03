@@ -241,6 +241,24 @@ private fun DrawScope.drawContourGlow(
     }
 }
 
+/** Draw the same contour around the current compact morph, outside its body clip. */
+internal fun DrawScope.drawBarMorphOuterGlow(
+    path: Path,
+    effects: BarEffects,
+    width: Float,
+    height: Float,
+    rotation: State<Float>?,
+    opacity: Float,
+) {
+    if (!effects.outerGlow || effects.glowStrength <= 0f || opacity <= 0f) return
+    val brush = if (effects.glowFollowsOutline && effects.outlineStyle in 2..6)
+        outlineBrush(effects, width, height,
+            (effects.outlineAngle + (rotation?.value?.toInt() ?: 0)) % 360)
+    else androidx.compose.ui.graphics.SolidColor(effects.glowColor)
+    drawContourGlow(path, effects.copy(glowStrength = effects.glowStrength * opacity),
+        effects.glowRadius.dp.toPx(), brush, false)
+}
+
 internal fun Modifier.barOuterGlow(
     effects: BarEffects, shape: Shape, rotation: State<Float>?,
 ): Modifier =
