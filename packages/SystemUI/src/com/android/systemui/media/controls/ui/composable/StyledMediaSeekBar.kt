@@ -147,7 +147,11 @@ fun StyledMediaSeekBar(
                 }
                 bar.isEnabled = interactive && durationMs > 0L
                 when (bar) {
-                    is ArtworkStyleSeekBar -> bar.setArtwork(artwork)
+                    is ArtworkStyleSeekBar -> {
+                        bar.setArtwork(artwork)
+                        bar.isScrubbing = isScrubbing || isTrackingTouch
+                        bar.setPlaybackState(isPlaying)
+                    }
                     is GradientWaveSeekBar -> {
                         bar.setArtwork(artwork)
                         bar.isScrubbing = isScrubbing || isTrackingTouch
@@ -185,6 +189,10 @@ fun StyledMediaSeekBar(
                 (bar as? GlowingSeekBar)?.setPlaybackState(false, animate = false)
                 (bar as? CometTrailSeekBar)?.setPlaybackState(false, animate = false)
                 (bar as? CosSeekBar)?.setPlaybackState(false, animate = false)
+                (bar as? ArtworkStyleSeekBar)?.apply {
+                    isScrubbing = false
+                    setPlaybackState(false, animate = false)
+                }
                 (bar as? WaveformSeekBar)?.stopWaveAnimation()
                 (bar.progressDrawable as? SquigglyProgress)?.animate = false
                 if (isTrackingTouch) {
