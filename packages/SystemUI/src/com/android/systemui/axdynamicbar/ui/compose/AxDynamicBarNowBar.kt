@@ -92,6 +92,7 @@ fun AxDynamicBarNowBar(
     val motionScheme = MaterialTheme.motionScheme
     val isOnKeyguard by viewModel.isOnKeyguard.collectAsStateWithLifecycle()
     val statusBarEnabled by viewModel.interactor.settings.isEnabled.collectAsStateWithLifecycle()
+    val statusBarBlur by viewModel.interactor.settings.statusBarBlur.collectAsStateWithLifecycle()
 
     AnimatedVisibility(
         // The lockscreen has its own Now Bar host. Never draw a second copy in
@@ -205,6 +206,7 @@ fun AxDynamicBarNowBar(
                             .islandBlur(
                                 cornerRadius = RadiusXl,
                                 fallbackColor = accent,
+                                allowBlur = statusBarBlur,
                             )
                             .background(accent.copy(alpha = AlphaGlass))
                             .then(
