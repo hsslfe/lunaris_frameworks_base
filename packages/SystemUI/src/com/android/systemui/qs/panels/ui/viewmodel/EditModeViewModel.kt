@@ -51,11 +51,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @SysUISingleton
@@ -164,15 +164,16 @@ constructor(
                     .combine(configurationInteractor.onAnyConfigurationChange.emitOnStart()) {
                         tiles,
                         _ ->
-                        tiles.fastMap { it.load(context) }
+                        // Only immutable label/model preparation can run off main.
+                        withContext(bgDispatcher) { tiles.fastMap { it.load(context) } }
                     }
             } else {
                 emptyFlow()
             }
         }
-        // Catalog discovery, temporary tile availability probes, and label/model
-        // preparation are not UI work. Keep them off the shade's animation thread.
-        .flowOn(bgDispatcher)
+        // Legacy tile construction registers Lifecycle observers. Keep availability
+        // probes in the original UI collector context; custom service discovery
+        // already uses its own background context.
         .distinctUntilChanged()
 
     /** @see isEditing */
