@@ -102,10 +102,10 @@ fun PopupActionChips(
                     if (action.dismissOnLaunch) dismissForLaunch()
                     action.onClick()
                 },
-                // Restore the original action size while allowing long labels to wrap.
-                modifier = Modifier.heightIn(min = 48.dp),
+                // Compact the visible container; Material retains its minimum touch target.
+                modifier = Modifier.heightIn(min = 36.dp),
                 shape = lunarisBarButtonShape(settings.integer("card_button_shape", 20, 0, 31)),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 border = actionBorder,
                 colors =
                     ButtonDefaults.buttonColors(
