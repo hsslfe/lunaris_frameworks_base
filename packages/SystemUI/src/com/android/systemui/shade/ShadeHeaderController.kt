@@ -255,6 +255,24 @@ constructor(
             }
         }
 
+    // The wallpaper follows the current clipping target rather than the
+    // cached header motion fraction, which freezes when QS is invisible.
+    var headerWallpaperExpansion = 0f
+        private set
+    private var headerWallpaperListener: Runnable? = null
+
+    fun setHeaderWallpaperListener(listener: Runnable?) {
+        headerWallpaperListener = listener
+        listener?.run()
+    }
+
+    fun updateHeaderWallpaperExpansion(expansion: Float) {
+        val fraction = if (expansion.isFinite()) expansion.coerceIn(0f, 1f) else 0f
+        if (headerWallpaperExpansion == fraction) return
+        headerWallpaperExpansion = fraction
+        headerWallpaperListener?.run()
+    }
+
     /** Expansion fraction of the QQS <-> QS animation. */
     var qsExpandedFraction = -1f
         set(value) {
