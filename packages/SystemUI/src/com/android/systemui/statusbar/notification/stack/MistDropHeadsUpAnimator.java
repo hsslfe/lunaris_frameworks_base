@@ -1160,10 +1160,9 @@ final class MistDropHeadsUpAnimator {
             if (liquid) {
                 mUnion.rewind();
                 if (originVisible && originMoving) {
-                    mPart.rewind();
-                    mPart.addRoundRect(mOriginRect, originCorner, originCorner,
+                    // Seed the empty path directly before combining overlapping parts.
+                    mUnion.addRoundRect(mOriginRect, originCorner, originCorner,
                             Path.Direction.CW);
-                    mUnion.op(mPart, Path.Op.UNION);
                 }
                 if (neckVisible) {
                     mUnion.op(mNeck, Path.Op.UNION);
