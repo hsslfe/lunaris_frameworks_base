@@ -152,4 +152,10 @@
     <string name="ax_qs_settings_step_based_volume_summary">Turn off to slide smoothly between volume levels</string>
     <string name="lunaris_qs_two_row_header">Two-row header</string>
     <string name="lunaris_qs_two_row_header_summary">Show shortcuts above carrier info in Quick Settings and a large clock above it in notifications.</string>
+    <string name="ax_qs_settings_media_player_appearance">Media player appearance</string>
+    <string name="ax_qs_settings_media_appearance_default">Default</string>
+    <string name="ax_qs_settings_media_appearance_image">Album image</string>
+    <string name="ax_qs_settings_media_appearance_blur">Blurred album image</string>
+    <string name="ax_qs_settings_media_appearance_solid">Solid color</string>
+    <string name="ax_qs_settings_media_appearance_gradient">Solid gradient</string>
 </resources>

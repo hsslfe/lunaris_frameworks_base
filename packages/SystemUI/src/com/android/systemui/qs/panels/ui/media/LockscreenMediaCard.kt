@@ -70,6 +70,7 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
+import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.media.remedia.ui.compose.LocalMediaAnimationsEnabled
 import com.android.systemui.qs.composefragment.cosMediaRipple
@@ -242,14 +243,14 @@ internal fun LockscreenMediaCard(
 ) {
     val animationsEnabled = LocalMediaAnimationsEnabled.current
     val interactive = isCurrentCard && animationsEnabled
-    val blurVisible = isCurrentCard || isVisibleCard
     val motionArtEnabled by viewModel.mediaMotionArt.collectAsStateWithLifecycle()
-    val artworkGradient by viewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
+    val appearance by viewModel.lockscreenMediaAppearance.collectAsStateWithLifecycle()
+    val artworkGradient = appearance == MediaPlayerAppearance.ALBUM_ART_GRADIENT
     val isShadeInteracting by viewModel.isShadeInteracting.collectAsStateWithLifecycle()
     val keyguardState by viewModel.currentKeyguardState.collectAsStateWithLifecycle()
     val motionArtActive =
         (style == LockscreenMediaStyle.ALBUM_ART ||
-            (style == LockscreenMediaStyle.ONE_UI && !artworkGradient)) &&
+            (style == LockscreenMediaStyle.ONE_UI && appearance == MediaPlayerAppearance.ALBUM_IMAGE)) &&
             interactive &&
             session.state == MediaSessionState.Playing &&
             keyguardState != KeyguardState.OFF &&
@@ -285,9 +286,7 @@ internal fun LockscreenMediaCard(
         )
     val foreground = Color.White
     val colors = AxMediaColors(primary, Color.Black, background, foreground)
-    val isDarkMode = isSystemInDarkTheme()
-    val glass = style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.COS
-    val useGlassGradient = artworkGradient || (glass && isDarkMode)
+    val useGlassGradient = artworkGradient || appearance == MediaPlayerAppearance.SOLID_GRADIENT
     val cornerRadius = lockscreenMediaCornerRadius(style)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val hasMultipleSessions = viewModel.sessionCount > 1
@@ -309,10 +308,7 @@ internal fun LockscreenMediaCard(
                         } +
                         maxOf(seekBarHeight, timestampHeight) - 20.dp
             }
-        AxBlurLifecycle(enabled = blurVisible && !useGlassGradient) {
-            val themeColors = MaterialTheme.colorScheme
-            val blurEnabled = blurVisible && !useGlassGradient && LocalAxBlurEnabled.current
-            var solidSurface by remember(style, blurEnabled, useGlassGradient) { mutableStateOf(true) }
+        run {
             Expandable(
                 controller =
                     rememberExpandableController(color = { Color.Transparent }, shape = shape),
@@ -328,38 +324,26 @@ internal fun LockscreenMediaCard(
                 defaultMinSize = false,
                 useModifierBasedImplementation = true,
             ) { expandable ->
-                Box(
-                    Modifier.fillMaxSize()
-                        .then(if (glass || useGlassGradient) Modifier else Modifier.background(background))
-                ) {
-                    if (useGlassGradient) {
-                        MediaGlassBackground(
-                            session = session,
-                            artworkColors = artworkGradient,
-                            shape = shape,
-                        )
-                    } else if (glass) {
-                        val colorOsBlurFraction by
-                            AxDynamicBarColorOsController.mediaBlurFractionFlow
-                                .collectAsStateWithLifecycle()
-                        LockscreenMediaBlurBackground(
-                            cornerRadius = cornerRadius,
-                            overlayColor = Color.Black.copy(alpha = 0.32f).toArgb(),
-                            fallbackColor = background.toArgb(),
-                            surfaceColor = themeColors.surface.toArgb(),
-                            enabled = blurEnabled,
-                            blurFraction = colorOsBlurFraction,
-                            onSolidSurfaceChanged = { solidSurface = it },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    if (style == LockscreenMediaStyle.ONE_UI && !useGlassGradient) {
+                Box(Modifier.fillMaxSize()) {
+                    MediaPlayerAppearanceBackground(
+                        appearance = appearance,
+                        artwork = session.background,
+                        fallback = session.colorScheme?.background ?: background,
+                        track = Triple(session.key, session.title, session.subtitle),
+                        shape = shape,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                    // Retain the existing OneUI motion artwork for the image appearance.
+                    // Other appearances deliberately do not render a video/image background.
+                    if (style == LockscreenMediaStyle.ONE_UI &&
+                        appearance == MediaPlayerAppearance.ALBUM_IMAGE &&
+                        motionArt != null && motionArtActive
+                    ) {
                         MediaArtwork(
-                            artwork =
-                                rememberAxMediaArtwork(
-                                    session.background,
-                                    "${session.key}:${session.title}:${session.subtitle}",
-                                ),
+                            artwork = rememberAxMediaArtwork(
+                                session.background,
+                                "${session.key}:${session.title}:${session.subtitle}",
+                            ),
                             overlayColor = colors.background,
                             motionArt = motionArt,
                             motionArtPlaying = motionArtPlaying,
@@ -384,12 +368,8 @@ internal fun LockscreenMediaCard(
                             },
                             label = "LockscreenMediaStyle",
                         ) { currentStyle ->
-                            val useSurfaceColors =
-                                !useGlassGradient && !isDarkMode && solidSurface &&
-                                    (currentStyle == LockscreenMediaStyle.ALBUM_ART ||
-                                        currentStyle == LockscreenMediaStyle.COS)
-                            val contentColor =
-                                if (useSurfaceColors) themeColors.onSurface else Color.White
+                            // Every appearance is contrast-protected for white text.
+                            val contentColor = Color.White
                             when (currentStyle) {
                                 LockscreenMediaStyle.ALBUM_ART ->
                                     LunarisWideMediaPlayer(
@@ -401,8 +381,7 @@ internal fun LockscreenMediaCard(
                                         motionArtPlaying = motionArtPlaying,
                                         foreground = contentColor,
                                         secondaryForeground =
-                                            if (useSurfaceColors) themeColors.onSurfaceVariant
-                                            else if (useGlassGradient) contentColor.copy(alpha = 0.7f)
+                                            if (useGlassGradient) contentColor.copy(alpha = 0.7f)
                                             else contentColor,
                                     )
                                 LockscreenMediaStyle.ONE_UI ->
@@ -418,13 +397,7 @@ internal fun LockscreenMediaCard(
                                         session = session,
                                         viewModel = viewModel,
                                         colors =
-                                            if (useSurfaceColors) {
-                                                colors.copy(
-                                                    primary = themeColors.primary,
-                                                    background = themeColors.surface,
-                                                    foreground = contentColor,
-                                                )
-                                            } else if (useGlassGradient && currentStyle == LockscreenMediaStyle.COS) {
+                                            if (useGlassGradient && currentStyle == LockscreenMediaStyle.COS) {
                                                 colors.copy(
                                                     primary = Color(0xFF80DEEA),
                                                     background = Color.Black,
@@ -432,9 +405,7 @@ internal fun LockscreenMediaCard(
                                             } else {
                                                 colors.copy(primary = Color(0xFF80DEEA))
                                             },
-                                        subtitleColor =
-                                            if (useSurfaceColors) themeColors.onSurfaceVariant
-                                            else contentColor.copy(alpha = 0.55f),
+                                        subtitleColor = contentColor.copy(alpha = 0.55f),
                                         interactive = interactive,
                                         onOpenApp = { viewModel.openSession(session, expandable) },
                                     )

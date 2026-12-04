@@ -33,6 +33,7 @@ import com.android.systemui.qs.panels.shared.model.AxQsTileStacks
 import com.android.systemui.qs.panels.shared.model.AxQsTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsGradientSettings
+import com.android.systemui.qs.panels.shared.model.LunarisQsMediaAppearance
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsPhotoFrame
@@ -389,6 +390,20 @@ constructor(
 
     val mediaMotionArt: StateFlow<Boolean> = boolSetting(MEDIA_MOTION_ART, false)
     val mediaArtworkGradient: StateFlow<Boolean> = boolSetting(MEDIA_ARTWORK_GRADIENT, false)
+    // Observe both keys for the selected user in one flow, including legacy migration.
+    val mediaPlayerAppearance: StateFlow<LunarisQsMediaAppearance> =
+        userRepository.selectedUserInfo.flatMapLatest { user ->
+            secureSettings.observerFlow(user.id, MEDIA_PLAYER_APPEARANCE, MEDIA_ARTWORK_GRADIENT)
+                .onStart { emit(Unit) }
+                .map {
+                    val value = secureSettings.getIntForUser(MEDIA_PLAYER_APPEARANCE, -1, user.id)
+                    if (value == -1 && secureSettings.getIntForUser(MEDIA_ARTWORK_GRADIENT, 0, user.id) != 0) {
+                        LunarisQsMediaAppearance.ALBUM_ART_GRADIENT
+                    } else LunarisQsMediaAppearance.fromSetting(value)
+                }
+        }.flowOn(backgroundDispatcher)
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsMediaAppearance.DEFAULT)
 
     val gridColumns: StateFlow<Map<AxQsGridLayout, Int>> =
         gridSettings(AxQsGridLayout.entries, ::gridColumnsKey)
@@ -666,6 +681,9 @@ constructor(
 
     fun setMediaArtworkGradient(enabled: Boolean) =
         putInt(MEDIA_ARTWORK_GRADIENT, enabled.toSetting())
+
+    fun setMediaPlayerAppearance(appearance: LunarisQsMediaAppearance) =
+        putInt(MEDIA_PLAYER_APPEARANCE, appearance.settingValue)
 
     fun setTileGap(gap: Int) = putInt(TILE_GAP, gap.coerceIn(LunarisQsSpacing.TILE_GAP_RANGE))
 
@@ -1120,6 +1138,7 @@ constructor(
         private const val MEDIA_WIDE_STYLE = "ax_qs_media_wide_style"
         private const val MEDIA_MOTION_ART = "ax_qs_media_motion_art"
         private const val MEDIA_ARTWORK_GRADIENT = "ax_qs_media_artwork_gradient"
+        private const val MEDIA_PLAYER_APPEARANCE = "ax_qs_media_player_appearance"
         const val TILE_GAP = "ax_qs_tile_gap"
         const val SIDE_PADDING = "ax_qs_side_padding"
         const val TOP_PADDING = "ax_qs_top_padding"
