@@ -64,17 +64,26 @@ internal fun MediaGlassBackground(
     artworkColors: Boolean,
     shape: Shape,
     modifier: Modifier = Modifier.fillMaxSize(),
+    retainArtworkPalette: Boolean = false,
 ) {
-    val palette = remember(artwork, track, artworkColors, fallback) {
-        mutableStateOf(NeutralGlass)
+    val palette = if (retainArtworkPalette) {
+        remember(artworkColors, track) {
+            mutableStateOf(if (artworkColors && fallback != null)
+                GlassPalette(fallback, lerp(fallback, Color(0xFF606078), 0.3f))
+            else NeutralGlass)
+        }
+    } else {
+        remember(artwork, track, artworkColors, fallback) { mutableStateOf(NeutralGlass) }
     }
-    LaunchedEffect(artwork, track, artworkColors, fallback) {
+    LaunchedEffect(artwork, track, artworkColors, if (retainArtworkPalette) null else fallback) {
         if (artworkColors && artwork != null) {
-            palette.value = withContext(Dispatchers.Default) {
+            val sampled = withContext(Dispatchers.Default) {
                 runCatching { sampleGlassPalette(artwork) }.getOrNull()
-                    ?: fallback?.let { GlassPalette(it, lerp(it, Color(0xFF606078), 0.3f)) }
-                    ?: NeutralGlass
             }
+            // A failed/partial extraction must not replace a valid palette with neutral.
+            palette.value = sampled ?: if (retainArtworkPalette) palette.value else
+                fallback?.let { GlassPalette(it, lerp(it, Color(0xFF606078), 0.3f)) }
+                    ?: NeutralGlass
         }
     }
     val animated = LocalMediaAnimationsEnabled.current
@@ -84,7 +93,7 @@ internal fun MediaGlassBackground(
     val bottom by animateColorAsState(
         palette.value.bottom, tween(if (animated) 260 else 0), label = "MediaGlassBottom",
     )
-    val colored = artworkColors && palette.value != NeutralGlass
+    val colored = artworkColors && (retainArtworkPalette || palette.value != NeutralGlass)
     val rim = remember(top, bottom, colored) {
         Brush.verticalGradient(
             0f to top.copy(alpha = if (colored) 0.67f else 0.58f),
