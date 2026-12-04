@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,19 +60,20 @@ fun PopupActionChips(
     val settings = LocalLunarisBarState.current.settings
     val scheme = MaterialTheme.colorScheme
     val cardColors = LocalLunarisBarColors.current
-    // An opaque tonal action surface is distinct even on pure black/white cards.
-    // Derive contrast from the actual card color rather than the system theme alone.
+    // Use a restrained card-relative tone with a hint of the island accent.
+    // This avoids the heavy grey buttons on pure black and harsh grey on white.
     val surface = cardColors.surface.copy(alpha = 1f)
     val darkSurface = surface.luminance() < 0.179f
-    val neutral = (if (darkSurface) Color.White else Color.Black)
-        .copy(alpha = if (darkSurface) 0.23f else 0.18f)
+    val base = (if (darkSurface) Color.White else Color.Black)
+        .copy(alpha = if (darkSurface) 0.13f else 0.08f)
         .compositeOver(surface)
+    val neutral = lerp(base, accent.copy(alpha = 1f), 0.08f)
     val view = LocalView.current
     val dismissForLaunch = LocalLunarisBarDismissForLaunch.current
     FlowRow(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         actions.forEach { action ->
             val background =
@@ -92,9 +94,11 @@ fun PopupActionChips(
                     if (action.dismissOnLaunch) dismissForLaunch()
                     action.onClick()
                 },
-                modifier = Modifier.heightIn(min = 48.dp),
+                // Material retains its minimum interactive touch target; the visible
+                // container uses the compact button height and can grow for large text.
+                modifier = Modifier.heightIn(min = 40.dp),
                 shape = lunarisBarButtonShape(settings.integer("card_button_shape", 20, 0, 31)),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = background,
@@ -109,9 +113,9 @@ fun PopupActionChips(
                         if (action.role == PopupActionRole.AnswerCall) Icons.Default.Call
                         else Icons.Default.CallEnd,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     action.label,
