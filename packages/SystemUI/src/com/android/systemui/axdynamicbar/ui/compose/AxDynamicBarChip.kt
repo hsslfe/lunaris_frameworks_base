@@ -306,9 +306,14 @@ fun AxDynamicBarChip(
                                     .background(accent.copy(alpha = AlphaGlass))
                             } else chipMorphModifier,
                             frosted = allowStatusBarBlur,
-                            iconTint = if (!isOnKeyguard && event is IslandEvent.Hotspot) {
+                            iconTint = if (!isOnKeyguard &&
+                                (event is IslandEvent.Hotspot || event is IslandEvent.Call ||
+                                    (event is IslandEvent.AospChip &&
+                                        event.active.key.startsWith("callChip-")))
+                            ) {
                                 Color.White
                             } else contentColor,
+                            forceCallGlyph = !isOnKeyguard && event is IslandEvent.Call,
                         )
                     }
                 } else {

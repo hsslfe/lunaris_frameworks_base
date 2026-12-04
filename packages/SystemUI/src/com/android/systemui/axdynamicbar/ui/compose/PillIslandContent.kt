@@ -93,6 +93,7 @@ internal fun CircleChip(
     modifier: Modifier = Modifier,
     frosted: Boolean = true,
     iconTint: Color = contentColor,
+    forceCallGlyph: Boolean = false,
 ) {
     Box(
         modifier = modifier.size(CircleChipSize),
@@ -142,7 +143,9 @@ internal fun CircleChip(
         }
 
         Box(modifier = Modifier.size(CircleChipIconSize), contentAlignment = Alignment.Center) {
-            if (frosted) IslandPillEventIcon(event, tint = iconTint, animated = false)
+            if (forceCallGlyph && event is IslandEvent.Call) {
+                Icon(Icons.Filled.Call, null, tint = iconTint, modifier = Modifier.size(SizeBadge))
+            } else if (frosted) IslandPillEventIcon(event, tint = iconTint, animated = false)
             else PillEventIcon(event, tint = iconTint, animated = false)
         }
     }

@@ -252,8 +252,10 @@ constructor(
         combine(
             edgeAuroraRepository.suppressedStatusBarNotificationKeys,
             dynamicIslandStateRepository?.states ?: flowOf(emptyMap()),
-        ) { hiddenKeys, states ->
-            hiddenKeys + states[Display.DEFAULT_DISPLAY]?.callNotificationKeys.orEmpty()
+            dynamicIslandStateRepository?.dynamicBarCallKeys ?: flowOf(emptySet<String>()),
+        ) { hiddenKeys, states, dynamicBarCallKeys ->
+            hiddenKeys + states[Display.DEFAULT_DISPLAY]?.callNotificationKeys.orEmpty() +
+                dynamicBarCallKeys
         }
 
     val statusBarNotifs: Flow<Set<ActiveNotificationIconModel>> =
