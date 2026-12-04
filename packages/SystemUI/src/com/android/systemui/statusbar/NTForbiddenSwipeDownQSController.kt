@@ -18,6 +18,8 @@ package com.android.systemui.statusbar
 import android.content.Context
 import android.os.UserHandle
 import android.provider.Settings
+import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.util.ScrimUtils
 import javax.inject.Inject
@@ -40,6 +42,20 @@ class NTForbiddenSwipeDownQSController @Inject constructor(
     private val dozing get() = ScrimUtils.get().isDozing()
 
     fun getForbiddenSwipeDownQS(): Boolean = (keyguardShowing || dozing) && !enableSwipeDownQS
+
+    /** Independent of the QS switch; ColorOS notification presentation also requires this policy. */
+    fun isNotificationShadeRestricted(): Boolean =
+        !SceneContainerFlag.isEnabled &&
+            (AxDynamicBarColorOsController.isColorOsNotificationModeEnabled() ||
+                Settings.Secure.getIntForUser(
+                    context.contentResolver,
+                    "disable_lockscreen_notification_shade",
+                    0,
+                    UserHandle.USER_CURRENT,
+                ) != 0)
+
+    fun getForbiddenNotificationShade(): Boolean =
+        (keyguardShowing || dozing) && isNotificationShadeRestricted()
 
     companion object {
         @Volatile
