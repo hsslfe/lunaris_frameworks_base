@@ -69,8 +69,8 @@ fun PopupActionChips(
     val dismissForLaunch = LocalLunarisBarDismissForLaunch.current
     FlowRow(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         actions.forEach { action ->
             val background =
@@ -102,11 +102,10 @@ fun PopupActionChips(
                     if (action.dismissOnLaunch) dismissForLaunch()
                     action.onClick()
                 },
-                // Material retains its minimum interactive touch target; the visible
-                // container uses the compact button height and can grow for large text.
-                modifier = Modifier.heightIn(min = 32.dp),
+                // Restore the original action size while allowing long labels to wrap.
+                modifier = Modifier.heightIn(min = 48.dp),
                 shape = lunarisBarButtonShape(settings.integer("card_button_shape", 20, 0, 31)),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 border = actionBorder,
                 colors =
                     ButtonDefaults.buttonColors(
@@ -122,9 +121,9 @@ fun PopupActionChips(
                         if (action.role == PopupActionRole.AnswerCall) Icons.Default.Call
                         else Icons.Default.CallEnd,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                 }
                 Text(
                     action.label,
