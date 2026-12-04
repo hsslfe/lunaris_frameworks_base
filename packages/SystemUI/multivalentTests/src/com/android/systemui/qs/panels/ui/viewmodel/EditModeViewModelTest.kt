@@ -596,6 +596,19 @@ class EditModeViewModelTest(flags: FlagsParameterization) : SysuiTestCase() {
             assertThat(uiEventLoggerFake.numLogs()).isEqualTo(2)
         }
 
+    @Test
+    fun directPanelSettings_defersTileCatalogUntilEditorRequested() =
+        with(kosmos) {
+            testScope.runTest {
+                val tiles by collectLastValue(underTest.tiles)
+                underTest.startEditing(openPanelSettings = true)
+                assertThat(tiles).isNull()
+
+                underTest.setPanelSettingsOpen(false)
+                assertThat(tiles).isNotEmpty()
+            }
+        }
+
     // UI EVENT TESTS
 
     @Test

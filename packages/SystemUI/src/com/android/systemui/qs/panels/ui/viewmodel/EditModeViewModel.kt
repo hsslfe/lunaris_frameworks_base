@@ -17,6 +17,8 @@
 package com.android.systemui.qs.panels.ui.viewmodel
 
 import android.content.Context
+import android.content.res.Configuration
+import android.util.Log
 import androidx.compose.ui.util.fastMap
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListUpdateCallback
@@ -40,6 +42,7 @@ import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.util.kotlin.emitOnStart
 import javax.inject.Inject
 import javax.inject.Named
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,7 +58,13 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @SysUISingleton
@@ -86,6 +95,63 @@ constructor(
     // A direct Panel Settings session does not need the tile catalog. Once the
     // editor has been visited, retain the catalog while switching between pages.
     private val tileEditorRequested = MutableStateFlow(false)
+
+    private class AvailabilitySession {
+        var key: Triple<Int, Configuration, Set<TileSpec>>? = null
+        var cache = TilesAvailabilityInteractor.LegacyProbeCache()
+    }
+
+    // Owned by the visible, fully opened Modular QS composition, not applicationScope.
+    private var availabilitySession: AvailabilitySession? = null
+
+    private fun currentProbeCache(): TilesAvailabilityInteractor.LegacyProbeCache? {
+        val session = availabilitySession ?: return null
+        val key = Triple(
+            currentTilesInteractor.userId.value,
+            Configuration(context.resources.configuration),
+            currentTilesInteractor.currentTilesSpecs.toSet(),
+        )
+        if (session.key != key) {
+            session.key = key
+            session.cache = TilesAvailabilityInteractor.LegacyProbeCache()
+        }
+        return session.cache
+    }
+
+    /** One bounded warm-up per open QS session, cancelled on Edit entry or shade close. */
+    suspend fun prepareTileAvailabilityWhileQsOpen() {
+        val session = AvailabilitySession()
+        availabilitySession = session
+        try {
+            coroutineScope {
+                val preload = launch {
+                    // Do not compete with the initial QS expansion or a direct settings tap.
+                    delay(300L)
+                    if (!isEditing.value) {
+                        // Speculative work is optional. Never let a failed warm-up
+                        // crash the shade or keep probing indefinitely.
+                        try {
+                            withTimeoutOrNull(1_500L) {
+                                val specs = editTilesListInteractor.getStockTileSpecs()
+                                    .minus(currentTilesInteractor.currentTilesSpecs.toSet())
+                                tilesAvailabilityInteractor.getUnavailableTiles(specs, currentProbeCache())
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: RuntimeException) {
+                            Log.w("EditModeViewModel", "QS tile availability warm-up failed", failure)
+                        }
+                    }
+                }
+                isEditing.first { it }
+                preload.cancelAndJoin()
+                // Retain only the short-lived results while the shade remains open.
+                awaitCancellation()
+            }
+        } finally {
+            if (availabilitySession === session) availabilitySession = null
+        }
+    }
 
     /** Retained during the editor's exit animation and reset when a new session starts. */
     val isPanelSettingsOpen = _isPanelSettingsOpen.asStateFlow()
@@ -122,7 +188,8 @@ constructor(
                     tilesAvailabilityInteractor.getUnavailableTiles(
                         editTilesData.stockTiles
                             .map { it.tileSpec }
-                            .minus(currentTilesInteractor.currentTilesSpecs.toSet())
+                            .minus(currentTilesInteractor.currentTilesSpecs.toSet()),
+                        currentProbeCache(),
                     )
                 currentTilesInteractor.currentTiles
                     .map { tiles ->

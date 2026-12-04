@@ -36,6 +36,9 @@ constructor(
     private val qsTileConfigProvider: QSTileConfigProvider,
     private val iconAndNameCustomRepository: IconAndNameCustomRepository,
 ) {
+    /** Platform specs only; does not query installed custom tile services. */
+    fun getStockTileSpecs() = stockTilesRepository.stockTiles
+
     /**
      * Provides a list of the tiles to edit, with their UI information (icon, labels).
      *

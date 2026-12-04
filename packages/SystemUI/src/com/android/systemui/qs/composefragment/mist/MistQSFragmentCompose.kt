@@ -571,6 +571,12 @@ constructor(
         }
 
         val showQuickSettings = viewModel.isQsVisibleAndAnyShadeExpanded
+        val prepareEditor = showQuickSettings && viewModel.isQsFullyExpanded
+        LaunchedEffect(prepareEditor) {
+            if (prepareEditor) {
+                viewModel.containerViewModel.editModeViewModel.prepareTileAvailabilityWhileQsOpen()
+            }
+        }
         LaunchedEffect(showQuickSettings) {
             snapshotFlow {
                     useOverlayShadeHeader() &&

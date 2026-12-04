@@ -17,6 +17,7 @@
 package com.android.systemui.qs.panels.domain.interactor
 
 import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.qs.pipeline.shared.QSPipelineFlagsRepository
 import com.android.systemui.qs.qsTileFactory
 
@@ -25,5 +26,6 @@ val Kosmos.tilesAvailabilityInteractor by Kosmos.Fixture {
             newTilesAvailabilityInteractor,
             qsTileFactory,
             QSPipelineFlagsRepository(),
+            testDispatcher,
     )
 }

@@ -339,7 +339,7 @@ fun AxQsEditUi(
 
                 val loadingAlpha by
                     animateFloatAsState(
-                        targetValue = if (isSwitchingLayout) 1f else 0f,
+                        targetValue = if (isSwitchingLayout || allTiles == null) 1f else 0f,
                         animationSpec = tween(if (isSwitchingLayout) 140 else 180),
                         label = "AxQsLoadingIndicatorAlpha",
                     )

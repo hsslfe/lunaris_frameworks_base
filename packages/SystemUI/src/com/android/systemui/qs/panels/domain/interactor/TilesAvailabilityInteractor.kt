@@ -16,11 +16,16 @@
 
 package com.android.systemui.qs.panels.domain.interactor
 
+import android.os.SystemClock
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.plugins.qs.QSFactory
 import com.android.systemui.qs.pipeline.shared.QSPipelineFlagsRepository
 import com.android.systemui.qs.pipeline.shared.TileSpec
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
@@ -33,6 +38,7 @@ constructor(
         private val newTilesAvailabilityInteractor: NewTilesAvailabilityInteractor,
         private val qsFactoryImpl: QSFactory,
         private val qsPipelineFlagsRepository: QSPipelineFlagsRepository,
+        @Main private val mainDispatcher: CoroutineDispatcher,
 ){
     /**
      * Checks a list of tiles and returns which are unavailable. If there's no availability
@@ -40,18 +46,60 @@ constructor(
      * its availability and destroy it. Because of this it's recommended to call this method
      * sparingly.
      */
-    suspend fun getUnavailableTiles(platformTilesToCheck: Iterable<TileSpec>): Set<TileSpec> {
+    suspend fun getUnavailableTiles(
+        platformTilesToCheck: Iterable<TileSpec>,
+        probeCache: LegacyProbeCache? = null,
+    ): Set<TileSpec> {
         check(platformTilesToCheck.all { it is TileSpec.PlatformTileSpec })
         val newTilesAvailability = if (qsPipelineFlagsRepository.tilesEnabled) {
             newTilesAvailabilityInteractor.newTilesAvailable.first()
         } else {
             emptyMap()
         }
-        return (platformTilesToCheck.minus(newTilesAvailability.keys).filterNot {
-            val tile = qsFactoryImpl.createTile(it.spec)
-            (tile?.isAvailable ?: false).also {
-                tile?.destroy()
+        val legacySpecs = platformTilesToCheck.minus(newTilesAvailability.keys)
+        val unavailable = withContext(mainDispatcher) {
+            buildSet {
+                for (spec in legacySpecs) {
+                    val available = probeCache?.get(spec) ?: run {
+                        // A legacy tile constructor may register a Lifecycle observer.
+                        // Keep creation and destruction on main, but allow frames to
+                        // be processed between individual speculative/editor probes.
+                        if (probeCache != null) delay(16L)
+                        probeCache?.get(spec) ?: probeLegacyTile(spec).also {
+                            probeCache?.put(spec, it)
+                        }
+                    }
+                    if (!available) add(spec)
+                }
             }
-        } + newTilesAvailability.filterNot { it.value }.keys).toSet()
+        }
+        return unavailable + newTilesAvailability.filterNot { it.value }.keys
+    }
+
+    private fun probeLegacyTile(spec: TileSpec): Boolean {
+        val tile = qsFactoryImpl.createTile(spec.spec) ?: return false
+        return try {
+            tile.isAvailable
+        } finally {
+            tile.destroy()
+        }
+    }
+
+    /**
+     * Short-lived, main-thread-confined availability snapshot. Never retains tile
+     * objects or starts a worker. New-pipeline availability is always read live.
+     */
+    class LegacyProbeCache(private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime) {
+        private data class Result(val available: Boolean, val checkedAt: Long)
+        private val results = mutableMapOf<TileSpec, Result>()
+
+        internal fun get(spec: TileSpec): Boolean? =
+            results[spec]?.takeIf {
+                elapsedRealtime() - it.checkedAt < 5_000L
+            }?.available
+
+        internal fun put(spec: TileSpec, available: Boolean) {
+            results[spec] = Result(available, elapsedRealtime())
+        }
     }
 }
