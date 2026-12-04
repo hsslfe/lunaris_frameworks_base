@@ -65,6 +65,7 @@ import static android.view.WindowManagerGlobal.ADD_MULTIPLE_SINGLETON;
 import static android.view.WindowManagerGlobal.ADD_OKAY;
 import static android.view.WindowManagerPolicyConstants.ACTION_HDMI_PLUGGED;
 import static android.view.WindowManagerPolicyConstants.EXTRA_HDMI_PLUGGED_STATE;
+import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
 import static android.window.DesktopExperienceFlags.ENABLE_RESTRICT_FREEFORM_HIDDEN_SYSTEM_BARS_TO_FILLING_TASKS;
 import static android.window.DisplayAreaOrganizer.FEATURE_UNDEFINED;
 
@@ -1979,12 +1980,22 @@ public class DisplayPolicy {
         
         final boolean isMobileTaskbarEnabled = !isTablet() && mTaskBarEnabled;
 
-        final boolean shouldAttach =
-                res.getBoolean(R.bool.config_attachNavBarToAppDuringTransition)
-                        && !isMobileTaskbarEnabled;
+        final boolean shouldAttach = shouldAttachNavBarForMode(
+                res.getBoolean(R.bool.config_attachNavBarToAppDuringTransition),
+                isMobileTaskbarEnabled,
+                res.getInteger(R.integer.config_navBarInteractionMode));
         if (mShouldAttachNavBarToAppDuringTransition != shouldAttach) {
             mShouldAttachNavBarToAppDuringTransition = shouldAttach;
         }
+    }
+
+    @VisibleForTesting
+    static boolean shouldAttachNavBarForMode(boolean configAttach, boolean mobileTaskbarEnabled,
+            int navigationMode) {
+        // Keep the gesture handle on the display, not on the recents task's animated
+        // surface. Reparenting makes the pill shrink and move up with the closing app.
+        // Preserve the existing behavior for button navigation and mobile taskbar.
+        return configAttach && !mobileTaskbarEnabled && navigationMode != NAV_BAR_MODE_GESTURAL;
     }
 
     void updateConfigurationAndScreenSizeDependentBehaviors() {
