@@ -38,6 +38,8 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.media.NotificationMediaManager
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.statusbar.phone.LyricsFetcher
+import com.android.systemui.statusbar.phone.StatusBarLyricFetcher
 import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.media.controls.shared.model.MediaButton
 import com.android.systemui.media.controls.shared.model.MediaData
@@ -97,10 +99,43 @@ constructor(
     private val isEnabled = MutableStateFlow(false)
     private val isDynamicIslandEnabled = MutableStateFlow(false)
     private var isInitialized = false
-    private val currentLyrics = MutableStateFlow<String?>(null)
-    private val currentSyncedLyrics = MutableStateFlow<String?>(null)
-    private var lastFetchedSong: String? = null
-    private var lastFetchedArtist: String? = null
+    private data class TrackLyrics(
+        val packageName: String?,
+        val title: String?,
+        val artist: String?,
+        val userId: Int,
+        val result: StatusBarLyricFetcher.Result,
+    ) {
+        fun matches(model: MediaControlChipModel): Boolean =
+            packageName == model.packageName &&
+                title == model.songName?.toString() &&
+                artist == model.artistName?.toString() &&
+                (model.sourceUserId == null || model.sourceUserId == userId)
+    }
+
+    private fun observeLyrics(): Flow<TrackLyrics?> = callbackFlow {
+        val fetcher = LyricsFetcher.getInstance(context)
+        val callback = object : LyricsFetcher.Callback {
+            override fun onLyricsAvailable(
+                packageName: String?,
+                title: String?,
+                artist: String?,
+                userId: Int,
+                result: StatusBarLyricFetcher.Result,
+            ) {
+                trySend(TrackLyrics(packageName, title, artist, userId, result))
+            }
+
+            override fun needsSyncedLineUpdates(): Boolean = false
+
+            override fun onSyncedLineChanged(prevLine: String?, currentLine: String?, nextLine: String?) = Unit
+            override fun onPlainLyricsAvailable(plainLyrics: String?) = Unit
+            override fun onLyricsCleared() { trySend(null) }
+        }
+        trySend(null)
+        fetcher.addCallback(callback)
+        awaitClose { fetcher.removeCallback(callback) }
+    }
     private val dynamicIslandObserver =
         object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
@@ -172,8 +207,12 @@ constructor(
             }
 
     val mediaSeekBarStyle: StateFlow<MediaSeekBarStyle> =
-        MediaSeekBarStyle.observe(context)
-            .stateIn(backgroundScope, SharingStarted.WhileSubscribed(), MediaSeekBarStyle.read(context))
+        MediaSeekBarStyle.observe(context, MediaSeekBarStyle.ISLAND_SETTING)
+            .stateIn(
+                backgroundScope,
+                SharingStarted.WhileSubscribed(),
+                MediaSeekBarStyle.read(context, MediaSeekBarStyle.ISLAND_SETTING),
+            )
 
     val useRedesignedMedia: StateFlow<Boolean> =
         observeDynamicIslandFeatureEnabled(context, REDESIGNED_MEDIA)
@@ -183,14 +222,32 @@ constructor(
                 context.contentResolver.readDynamicIslandFeatureEnabled(REDESIGNED_MEDIA),
             )
 
+    // Subscribe only while Island media lyrics are enabled. The shared
+    // fetcher also serves Now Playing and status bar lyrics independently.
+    private val lyricsFlow =
+        combine(
+            isEnabled,
+            isDynamicIslandEnabled,
+            observeDynamicIslandFeatureEnabled(context, MEDIA_CONTROLS),
+            observeDynamicIslandFeatureEnabled(context, SHOW_LYRICS, false),
+        ) { enabled, island, media, lyrics -> enabled && island && media && lyrics }
+            .distinctUntilChanged()
+            .flatMapLatest { if (it) observeLyrics() else flowOf(null) }
+
     /** The currently active [MediaControlChipModel] */
     val mediaControlChipModel: StateFlow<MediaControlChipModel?> =
         combine(
             baseMediaControlChipModel,
-            currentLyrics,
-            currentSyncedLyrics,
-        ) { baseModel, lyrics, syncedLyrics ->
-            baseModel?.copy(lyrics = lyrics, syncedLyrics = syncedLyrics)
+            lyricsFlow,
+        ) { baseModel, trackLyrics ->
+            baseModel?.let { model ->
+                val result = trackLyrics?.takeIf { it.matches(model) }?.result
+                model.copy(
+                    lyrics = result?.plainLyrics,
+                    syncedLyrics = result?.syncedLyrics,
+                    lyricLines = result?.lines.orEmpty(),
+                )
+            }
         }
         .stateIn(backgroundScope, SharingStarted.WhileSubscribed(), null)
 
@@ -209,7 +266,6 @@ constructor(
         )
         updateDynamicIslandState()
         isEnabled.value = true
-        setupLyricsWorker()
     }
 
     private fun updateDynamicIslandState() {
@@ -222,88 +278,7 @@ constructor(
             ) != 0
     }
 
-    private fun setupLyricsWorker() {
-        backgroundScope.launch {
-            combine(
-                mediaControlState,
-                observeDynamicIslandFeatureEnabled(context, SHOW_LYRICS, false)
-            ) { state, lyricsEnabled ->
-                Pair(state.model, lyricsEnabled)
-            }.collect { (model, lyricsEnabled) ->
-                if (model != null && lyricsEnabled) {
-                    val song = model.songName?.toString()
-                    val artist = model.artistName?.toString()
-                    if (song != null && artist != null) {
-                        if (song != lastFetchedSong || artist != lastFetchedArtist) {
-                            lastFetchedSong = song
-                            lastFetchedArtist = artist
-                            currentLyrics.value = null
-                            currentSyncedLyrics.value = null
-                            fetchLyrics(cleanArtistName(artist), cleanSongTitle(song))
-                        }
-                    } else {
-                        lastFetchedSong = null
-                        lastFetchedArtist = null
-                        currentLyrics.value = null
-                        currentSyncedLyrics.value = null
-                    }
-                } else {
-                    if (model == null) {
-                        lastFetchedSong = null
-                        lastFetchedArtist = null
-                    }
-                    currentLyrics.value = null
-                    currentSyncedLyrics.value = null
-                }
-            }
-        }
-    }
 
-    private fun cleanSongTitle(title: String): String {
-        if (title.isBlank()) return title
-        val separatorRegex = Regex("\\s+[-–—|•]\\s+")
-        var cleaned = title.split(separatorRegex)[0]
-        val parentheticalRegex = Regex("(?i)\\s*[\\(\\[]([^\\)\\]]*(?:feat|remaster|live|video|version|edit|acoustic|single|studio|mono|stereo|re-recorded)[^\\)\\]]*)[\\]\\)]")
-        cleaned = cleaned.replace(parentheticalRegex, "")
-        val featRegex = Regex("(?i)\\s+\\b(feat\\.?|featuring|ft\\.?|with)\\b.*")
-        cleaned = cleaned.replace(featRegex, "")
-        return cleaned.trim()
-    }
-
-    private fun cleanArtistName(artist: String): String {
-        if (artist.isBlank()) return artist
-        val splitRegex = Regex("(?i)\\s*[,/;]\\s*|\\s+\\b(feat\\.?|featuring|ft\\.?|and|&)\\b\\s+")
-        return artist.split(splitRegex)[0].trim()
-    }
-
-    private suspend fun fetchLyrics(artist: String, song: String) {
-        try {
-            val query = java.net.URLEncoder.encode("$artist $song", "UTF-8")
-            val url = java.net.URL("https://lrclib.net/api/search?q=$query")
-            val connection = url.openConnection() as java.net.HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            connection.setRequestProperty("User-Agent", "SystemUI-DynamicIslandLyrics/1.0 (https://lineageos.org)")
-
-            if (connection.responseCode == 200) {
-                val response = connection.inputStream.bufferedReader().use { it.readText() }
-                val jsonArray = org.json.JSONArray(response)
-                if (jsonArray.length() > 0) {
-                    val bestMatch = jsonArray.getJSONObject(0)
-                    val plainLyrics = bestMatch.optString("plainLyrics", "")
-                    val syncedLyrics = bestMatch.optString("syncedLyrics", "")
-
-                    if (plainLyrics.isNotBlank() || syncedLyrics.isNotBlank()) {
-                        currentLyrics.value = plainLyrics.takeIf { it.isNotBlank() }
-                        currentSyncedLyrics.value = syncedLyrics.takeIf { it.isNotBlank() }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("MediaControlChipInteractor", "Failed to fetch lyrics from LRCLIB", e)
-        }
-    }
 }
 
 private fun MediaDataModel.toMediaControlState(
