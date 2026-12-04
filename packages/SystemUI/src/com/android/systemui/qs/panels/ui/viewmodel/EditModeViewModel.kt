@@ -50,6 +50,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -168,6 +170,10 @@ constructor(
                 emptyFlow()
             }
         }
+        // Catalog discovery, temporary tile availability probes, and label/model
+        // preparation are not UI work. Keep them off the shade's animation thread.
+        .flowOn(bgDispatcher)
+        .distinctUntilChanged()
 
     /** @see isEditing */
     fun startEditing() {

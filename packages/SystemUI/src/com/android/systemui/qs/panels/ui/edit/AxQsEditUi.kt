@@ -74,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -194,7 +195,7 @@ fun AxQsEditUi(
 ) {
     var editQqs by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
-    var viewportBounds by remember { mutableStateOf(Rect.Zero) }
+    val viewportBounds = remember { mutableStateOf(Rect.Zero) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showQqsEditor =
         !landscape && !splitShade && axQsViewModel.panelMode == AxQsPanelMode.TOGETHER &&
@@ -236,7 +237,7 @@ fun AxQsEditUi(
             modifier =
                 Modifier.fillMaxSize()
                     .padding(horizontal = axQsViewModel.spacing.sidePadding.dp)
-                    .onGloballyPositioned { viewportBounds = it.boundsInRoot() }
+                    .onGloballyPositioned { viewportBounds.value = it.boundsInRoot() }
                     .verticalScroll(scrollState),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -451,7 +452,7 @@ private fun AxEditableGrid(
         @Composable (AxQsControl, AxQsSpan, Int, LunarisQsSliderStyle) -> Unit,
     layout: AxQsLayout,
     scrollState: ScrollState,
-    viewportBounds: Rect,
+    viewportBounds: State<Rect>,
     animateItemBounds: Boolean,
     modifier: Modifier = Modifier,
 ) {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -471,19 +472,23 @@ internal fun <T> Modifier.axQsDropTarget(
 internal fun <T> AxQsDragAutoScroll(
     state: AxQsEditListState<T>,
     scrollState: ScrollState,
-    viewportBounds: Rect,
+    viewportBounds: State<Rect>,
 ) {
     val scrollTarget by
         remember(state, scrollState, viewportBounds) {
             derivedStateOf {
                 val position = state.draggedPosition
-                if (!state.dragInProgress || !position.isSpecified || viewportBounds.isEmpty) {
+                if (!state.dragInProgress || !position.isSpecified) {
                     null
                 } else {
+                    // Read geometry only for active drags, not on every frame of
+                    // the editor or panel-settings page transition.
+                    val bounds = viewportBounds.value
                     when {
-                        position.y < viewportBounds.top + AX_QS_AUTO_SCROLL_DISTANCE &&
+                        bounds.isEmpty -> null
+                        position.y < bounds.top + AX_QS_AUTO_SCROLL_DISTANCE &&
                             scrollState.value > 0 -> 0
-                        position.y > viewportBounds.bottom - AX_QS_AUTO_SCROLL_DISTANCE &&
+                        position.y > bounds.bottom - AX_QS_AUTO_SCROLL_DISTANCE &&
                             scrollState.value < scrollState.maxValue -> scrollState.maxValue
                         else -> null
                     }
