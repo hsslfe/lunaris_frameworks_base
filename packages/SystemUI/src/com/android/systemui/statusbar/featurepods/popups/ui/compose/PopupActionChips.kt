@@ -16,10 +16,14 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
@@ -34,8 +38,10 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionModel
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionRole
@@ -53,6 +59,12 @@ fun PopupActionChips(
 ) {
     val settings = LocalLunarisBarState.current.settings
     val scheme = MaterialTheme.colorScheme
+    val cardColors = LocalLunarisBarColors.current
+    // Neutral action chips use real translucency (80% transparent).
+    // Do not pre-composite or mix the fill with the Monet/island accent.
+    val surface = cardColors.surface.copy(alpha = 1f)
+    val darkSurface = surface.luminance() < 0.179f
+    val neutral = (if (darkSurface) Color.Black else Color.White).copy(alpha = 0.20f)
     val view = LocalView.current
     val dismissForLaunch = LocalLunarisBarDismissForLaunch.current
     FlowRow(
@@ -64,16 +76,23 @@ fun PopupActionChips(
             val background =
                 when {
                     action.role == PopupActionRole.EndCall -> scheme.error
-                    action.role == PopupActionRole.AnswerCall || action.emphasized -> accent
-                    else -> scheme.secondaryContainer
+                    action.role == PopupActionRole.AnswerCall -> accent
+                    else -> neutral
                 }
             val foreground =
-                when {
-                    action.role == PopupActionRole.EndCall -> scheme.onError
-                    action.role == PopupActionRole.AnswerCall || action.emphasized ->
-                        if (background.luminance() > 0.45f) Color.Black else Color.White
-                    else -> scheme.onSecondaryContainer
-                }
+                if (action.role == PopupActionRole.EndCall) scheme.onError
+                else if (background.compositeOver(surface).luminance() > 0.179f) Color.Black
+                else Color.White
+            // A neutral, fine ColorOS-like rim keeps black-on-black and white-on-white
+            // translucent chips legible. Selected toggles get a stronger rim.
+            val actionBorder =
+                if (action.role == PopupActionRole.AnswerCall ||
+                    action.role == PopupActionRole.EndCall
+                ) null
+                else BorderStroke(
+                    0.75.dp,
+                    foreground.copy(alpha = if (action.emphasized) 0.60f else 0.28f),
+                )
             Button(
                 onClick = {
                     if (settings.isHapticsEnabled)
@@ -83,9 +102,11 @@ fun PopupActionChips(
                     if (action.dismissOnLaunch) dismissForLaunch()
                     action.onClick()
                 },
-                modifier = Modifier.heightIn(min = 48.dp),
+                // Compact the visible container; Material retains its minimum touch target.
+                modifier = Modifier.heightIn(min = 36.dp),
                 shape = lunarisBarButtonShape(settings.integer("card_button_shape", 20, 0, 31)),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                border = actionBorder,
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = background,
@@ -100,12 +121,15 @@ fun PopupActionChips(
                         if (action.role == PopupActionRole.AnswerCall) Icons.Default.Call
                         else Icons.Default.CallEnd,
                         contentDescription = null,
+                        modifier = Modifier.size(20.dp),
                     )
+                    Spacer(Modifier.width(8.dp))
                 }
                 Text(
                     action.label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
