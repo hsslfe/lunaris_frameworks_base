@@ -55,6 +55,19 @@ internal val LocalBarEffectsActivity = staticCompositionLocalOf<PopupContentMode
 internal fun barEffectKey(mini: Boolean, dark: Boolean, key: String): String =
     (if (mini) "mini" else "capsule") + "_fx_" + key + if (dark) "_night" else "_day"
 
+// Keep persisted style IDs stable across upgrades.
+internal fun resolveBarBackgroundStyle(value: Int): Int = when (value) {
+    0, 1, 3, 4, 6 -> value
+    2, 5 -> 1
+    else -> 0
+}
+
+private fun resolveBarOutlineStyle(value: Int): Int = when (value) {
+    0, 1, 2, 3, 4, 6 -> value
+    5 -> 3
+    else -> 0
+}
+
 internal data class BarEffects(
     val backgroundStyle: Int,
     val backgroundStart: Color,
@@ -63,9 +76,6 @@ internal data class BarEffects(
     val backgroundMiddle: Color?,
     val backgroundGradientType: Int,
     val gradientStrength: Float,
-    val reflection: Float,
-    val reflectionPosition: Int,
-    val frostStrength: Float,
     val outlineStyle: Int,
     val outlineStart: Color,
     val outlineEnd: Color,
@@ -129,17 +139,14 @@ internal fun rememberBarEffects(
     val automaticGlow = flag("glow_auto")
     val inheritedOutline = if (settings.outlineColor != 0) Color(settings.outlineColor) else colors.outline
     return BarEffects(
-        backgroundStyle = number("background_style", 0, 6),
+        backgroundStyle = resolveBarBackgroundStyle(number("background_style", 0, 6)),
         backgroundStart = tint("background_start", Color(0xFF375C73)),
         backgroundEnd = tint("background_end", Color(0xFF43335F)),
         backgroundAngle = number("background_angle", 135, 360),
         backgroundMiddle = if (flag("background_three_colors")) tint("background_middle", Color(0xFF705080)) else null,
         backgroundGradientType = number("background_gradient_type", 0, 2),
         gradientStrength = number("gradient_strength", 65, 100) / 100f,
-        reflection = number("reflection", 50, 100) / 100f,
-        reflectionPosition = number("reflection_position", 0, 3),
-        frostStrength = number("frost_strength", 65, 100) / 100f,
-        outlineStyle = number("outline_style", 0, 6),
+        outlineStyle = resolveBarOutlineStyle(number("outline_style", 0, 6)),
         outlineStart = if (automaticOutline) outlinePrimary else tint("outline_start", inheritedOutline),
         outlineEnd = if (automaticOutline) outlineSecondary else tint("outline_end", Color(0xFF8A83C7)),
         outlineWidth = number("outline_width", (settings.outlineWidth * 10).toInt(), 30) / 10f,
@@ -214,8 +221,6 @@ private fun outlineBrush(effects: BarEffects, width: Float, height: Float, angle
         3 -> listOfNotNull(effects.outlineStart, effects.outlineMiddle, effects.outlineEnd)
         4 -> listOf(effects.outlineStart, Color(0xFFE0E0E0), Color(0xFF535359),
             Color(0xFFB5B5BC), effects.outlineEnd)
-        5 -> listOf(effects.outlineStart, Color.White.copy(alpha = 0.15f),
-            effects.outlineEnd.copy(alpha = 0.65f))
         6 -> listOf(effects.progressColor, effects.progressColor)
         else -> listOf(effects.outlineStart, effects.outlineStart)
     }
@@ -278,9 +283,8 @@ internal fun BarEffectBackground(
         val (start, end) = gradientEnds(size.width, size.height, effects.backgroundAngle)
         val radius = maxOf(size.width * 0.60f, size.height * 0.90f).coerceAtLeast(1f)
         val strength = effects.gradientStrength
-        val reflection = effects.reflection
         val base = when (effects.backgroundStyle) {
-            1 -> Brush.verticalGradient(listOf(surface.copy(alpha = 1f), surface.copy(alpha = 1f)))
+            1 -> androidx.compose.ui.graphics.SolidColor(surface.copy(alpha = 1f))
             4 -> effectGradient(
                 listOf(lerp(surface.copy(alpha = 1f), effects.backgroundStart, strength),
                     effects.backgroundMiddle?.let { lerp(surface.copy(alpha = 1f), it, strength) }
@@ -295,41 +299,32 @@ internal fun BarEffectBackground(
             )
             else -> Brush.verticalGradient(listOf(Color(0xFF171719), Color(0xFF08080A), Color(0xFF111113)))
         }
-        val top = if (effects.backgroundStyle == 3) effects.backgroundStart else Color(0xFF777777)
-        val bottom = if (effects.backgroundStyle == 3) effects.backgroundEnd else Color(0xFF555555)
-        val radians = Math.toRadians(effects.backgroundAngle.toDouble())
-        val dx = cos(radians).toFloat() * size.width * 0.36f
-        val dy = sin(radians).toFloat() * size.height * 0.82f
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val topGlow = Brush.radialGradient(
-            0f to top.copy(alpha = strength * 0.65f),
-            0.45f to top.copy(alpha = strength * 0.20f),
-            1f to top.copy(alpha = 0f),
-            center = center - Offset(dx, dy),
-            radius = radius,
-        )
-        val bottomGlow = Brush.radialGradient(
-            0f to bottom.copy(alpha = strength * 0.55f),
-            0.45f to bottom.copy(alpha = strength * 0.15f),
-            1f to bottom.copy(alpha = 0f),
-            center = center + Offset(dx, dy),
-            radius = radius,
-        )
-        val sheenColors = arrayOf(
-            0f to Color.White.copy(alpha = if (effects.reflectionPosition == 2) 0f else reflection * 0.25f),
-            0.20f to Color.Transparent,
-            0.82f to Color.Transparent,
-            1f to Color.White.copy(alpha = if (effects.reflectionPosition == 1) 0f else reflection * 0.10f),
-        )
-        val sheen = if (effects.reflectionPosition == 3)
-            Brush.horizontalGradient(*sheenColors) else Brush.verticalGradient(*sheenColors)
+        // Artwork colors remain independent of the removed reflection layer.
+        val artworkBrushes = if (effects.backgroundStyle == 3) {
+            val top = effects.backgroundStart
+            val bottom = effects.backgroundEnd
+            val radians = Math.toRadians(effects.backgroundAngle.toDouble())
+            val delta = Offset(cos(radians).toFloat() * size.width * 0.36f,
+                sin(radians).toFloat() * size.height * 0.82f)
+            val center = Offset(size.width / 2f, size.height / 2f)
+            listOf(
+                Brush.radialGradient(
+                    0f to top.copy(alpha = strength * 0.65f),
+                    0.45f to top.copy(alpha = strength * 0.20f),
+                    1f to top.copy(alpha = 0f),
+                    center = center - delta, radius = radius,
+                ),
+                Brush.radialGradient(
+                    0f to bottom.copy(alpha = strength * 0.55f),
+                    0.45f to bottom.copy(alpha = strength * 0.15f),
+                    1f to bottom.copy(alpha = 0f),
+                    center = center + delta, radius = radius,
+                ),
+            )
+        } else emptyList()
         onDrawBehind {
             drawRect(base)
-            if (effects.backgroundStyle == 2 || effects.backgroundStyle == 3) {
-                drawRect(topGlow)
-                drawRect(bottomGlow)
-            }
-            if (effects.backgroundStyle != 1) drawRect(sheen)
+            for (brush in artworkBrushes) drawRect(brush)
         }
     }) {}
 }
@@ -372,7 +367,7 @@ private fun rememberBarActivityProgress(model: PopupContentModel): Float? {
 @Composable
 internal fun rememberBarOutlineRotation(effects: BarEffects, width: Float): State<Float>? {
     val rotation = if (effects.outlineAnimated && !effects.reducedMotion && width > 0f &&
-        effects.outlineStyle in 3..5) {
+        effects.outlineStyle in 3..4) {
         val transition = rememberInfiniteTransition(label = "LunarisBarGradientOutline")
         transition.animateFloat(0f, 360f,
             infiniteRepeatable(tween(effects.outlineSpeed * 1000, easing = LinearEasing)),
