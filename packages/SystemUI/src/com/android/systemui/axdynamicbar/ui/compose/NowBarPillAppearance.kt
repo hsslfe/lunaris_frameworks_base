@@ -237,7 +237,7 @@ internal fun nowBarMediaDecoration(
         val right = size.width - left
         val length = (right - left).coerceAtLeast(0f)
         val wavePath = Path()
-        fun bottom(x: Float): Float {
+        fun originalBottom(x: Float): Float {
             val delta = when {
                 x < radius -> radius - x
                 x > size.width - radius -> x - (size.width - radius)
@@ -246,6 +246,17 @@ internal fun nowBarMediaDecoration(
             val rise = radius - sqrt((radius * radius - delta * delta).coerceAtLeast(0f))
             return size.height - rise - progressStroke
         }
+        // Positive offset raises every progress style without moving the pill or its content.
+        // Keep enough room for the tallest spectrum bars, wave and optional glow.
+        val progressHeadroom = (when (settings.mediaProgress) {
+            2 -> 2.3.dp.toPx()
+            5 -> 4.5.dp.toPx()
+            else -> 0f
+        }) + progressStroke / 2f + (if (settings.progressGlow) 1.5.dp.toPx() else 0f)
+        val maxOffset = (minOf(originalBottom(left), originalBottom(right)) -
+            progressHeadroom).coerceAtLeast(0f)
+        val offset = settings.progressOffset.dp.toPx().coerceAtMost(maxOffset)
+        fun bottom(x: Float): Float = originalBottom(x) - offset
         onDrawWithContent {
             if (settings.edgeGradient && intensity > 0f) {
                 val brush = Brush.linearGradient(listOf(edgeStart, edgeEnd), start, end)
