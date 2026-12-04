@@ -101,6 +101,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -193,6 +194,12 @@ fun AxQsEditUi(
     onResetTiles: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val catalogReady = allTiles != null
+    // Show the live active layout immediately even on a cold catalog read.
+    // This preview is discarded atomically when the authoritative data arrives.
+    val activePreview = if (!catalogReady) remember(editModeViewModel) {
+        editModeViewModel.currentTilePreview()
+    } else emptyList()
     var editQqs by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val viewportBounds = remember { mutableStateOf(Rect.Zero) }
@@ -321,10 +328,22 @@ fun AxQsEditUi(
                     },
                     label = "AxQsEditLayoutSwitch",
                 ) { currentLayout ->
-                    allTiles?.let { tiles ->
-                        key(currentLayout, resetEpoch) {
+                    key(currentLayout, resetEpoch, catalogReady) {
+                        Box(
+                            if (catalogReady) Modifier else Modifier
+                                .clearAndSetSemantics {}
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Initial)
+                                                .changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                        ) {
                             AxEditableGrid(
-                                allTiles = tiles,
+                                allTiles = allTiles ?: activePreview,
+                                catalogReady = catalogReady,
                                 editModeViewModel = editModeViewModel,
                                 axQsViewModel = axQsViewModel,
                                 controlPreview = controlPreview,
@@ -339,7 +358,7 @@ fun AxQsEditUi(
 
                 val loadingAlpha by
                     animateFloatAsState(
-                        targetValue = if (isSwitchingLayout || allTiles == null) 1f else 0f,
+                        targetValue = if (isSwitchingLayout) 1f else 0f,
                         animationSpec = tween(if (isSwitchingLayout) 140 else 180),
                         label = "AxQsLoadingIndicatorAlpha",
                     )
@@ -446,6 +465,7 @@ private fun AxQsEditFloatingTab(
 @Composable
 private fun AxEditableGrid(
     allTiles: List<EditTileViewModel>,
+    catalogReady: Boolean,
     editModeViewModel: EditModeViewModel,
     axQsViewModel: AxQsViewModel,
     controlPreview:
@@ -538,7 +558,8 @@ private fun AxEditableGrid(
     val saveSpan: (String, AxQsSpan) -> Unit = { id, span ->
         pendingSpans = pendingSpans + (id to span)
     }
-    val saveOrders = {
+    val saveOrders: () -> Unit = save@{
+        if (!catalogReady) return@save
         val positions = listState.positions()
         val controlOrder =
             listState.items.filter { it.section == AxQsGridSection.CONTROLS }.map { it.id }
@@ -914,7 +935,7 @@ private fun AxEditableGrid(
             }
         }
         val canAddItem: (AxAddItem) -> Boolean = { addGridItem(it) != null }
-        AxAvailableControls(
+        if (catalogReady) AxAvailableControls(
             allTiles = allTiles,
             currentIds = listState.items.flatMap { listOf(it.id) + it.value.memberSpecs }.toSet(),
             controlColumns = pickerControlColumns,

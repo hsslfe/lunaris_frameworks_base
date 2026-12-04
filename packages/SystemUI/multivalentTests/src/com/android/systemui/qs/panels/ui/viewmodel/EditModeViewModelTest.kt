@@ -66,6 +66,8 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -606,6 +608,39 @@ class EditModeViewModelTest(flags: FlagsParameterization) : SysuiTestCase() {
 
                 underTest.setPanelSettingsOpen(false)
                 assertThat(tiles).isNotEmpty()
+            }
+        }
+
+    @Test
+    fun currentTilePreview_containsOnlyAlreadyCreatedTilesWithoutEditActions() =
+        with(kosmos) {
+            testScope.runTest {
+                val expected = listOf(TileSpec.create("flashlight"), TileSpec.create("airplane"))
+                currentTilesInteractor.setTiles(expected)
+                val preview = underTest.currentTilePreview()
+                assertThat(preview.map { it.tileSpec }).containsExactlyElementsIn(expected).inOrder()
+                assertThat(preview.all { it.isCurrent && it.availableEditActions.isEmpty() }).isTrue()
+            }
+        }
+
+    @Test
+    fun modularCatalog_reusesPreparedModelsOnRepeatedEditorEntry() =
+        with(kosmos) {
+            testScope.runTest {
+                val prepared by collectLastValue(underTest.modularTiles { 0L })
+                advanceTimeBy(1_600L)
+                runCurrent()
+                val first = requireNotNull(prepared)
+                assertThat(first).isNotEmpty()
+
+                underTest.startEditing()
+                runCurrent()
+                assertThat(prepared).isSameInstanceAs(first)
+
+                underTest.stopEditing()
+                underTest.startEditing()
+                runCurrent()
+                assertThat(prepared).isSameInstanceAs(first)
             }
         }
 

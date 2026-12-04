@@ -18,12 +18,17 @@ package com.android.systemui.qs.panels.ui.viewmodel
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.util.fastMap
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListUpdateCallback
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
+import com.android.systemui.common.shared.model.ContentDescription
+import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.common.shared.model.Text
+import com.android.systemui.qs.shared.model.TileCategory
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
@@ -31,6 +36,7 @@ import com.android.systemui.qs.QSEditEvent
 import com.android.systemui.qs.panels.domain.interactor.EditTilesListInteractor
 import com.android.systemui.qs.panels.domain.interactor.GridLayoutTypeInteractor
 import com.android.systemui.qs.panels.domain.interactor.TilesAvailabilityInteractor
+import com.android.systemui.qs.panels.domain.model.EditTilesModel
 import com.android.systemui.qs.panels.shared.model.GridLayoutType
 import com.android.systemui.qs.panels.ui.compose.GridLayout
 import com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractor
@@ -58,11 +64,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -96,60 +100,109 @@ constructor(
     // editor has been visited, retain the catalog while switching between pages.
     private val tileEditorRequested = MutableStateFlow(false)
 
-    private class AvailabilitySession {
-        var key: Triple<Int, Configuration, Set<TileSpec>>? = null
-        var cache = TilesAvailabilityInteractor.LegacyProbeCache()
-    }
+    /**
+     * A single editor catalog for the visible, fully expanded Modular QS session.
+     * The caller owns collection and cancels it as soon as QS closes. Repeated
+     * Edit presses reuse the prepared data; app/user/config changes invalidate it.
+     */
+    fun modularTiles(
+        elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
+    ): Flow<List<EditTileViewModel>?> = flow {
+        var lastPreparedAt: Long? = null
+        var revision = 0L
+        val editorRequested = combine(isEditing, tileEditorRequested) { editing, requested ->
+            editing && requested
+        }.distinctUntilChanged()
+        val request = combine(isEditing, tileEditorRequested) { editing, requested ->
+            Pair(editing, requested)
+        }.distinctUntilChanged().map { (editing, requested) ->
+            if (editing && requested &&
+                lastPreparedAt?.let { elapsedRealtime() - it >= 5_000L } == true
+            ) {
+                revision++
+            }
+            (!editing || requested) to revision
+        }.distinctUntilChanged()
+        val identity = combine(
+            currentTilesInteractor.userAndTiles
+                .map { it.userId to it.installedComponents }
+                .distinctUntilChanged(),
+            configurationInteractor.onAnyConfigurationChange.emitOnStart()
+                .map { Configuration(context.resources.configuration) }
+                .distinctUntilChanged(),
+        ) { apps, configuration -> apps to configuration }
+        emitAll(
+            combine(identity, request, currentTilesInteractor.userId) { key, requested, user ->
+                Triple(key, requested, user)
+            }.distinctUntilChanged().flatMapLatest { (key, requested, user) ->
+                flow<List<EditTileViewModel>?> {
+                    emit(null)
+                    lastPreparedAt = null
+                    if (!requested.first || key.first.first != user) return@flow
 
-    // Owned by the visible, fully opened Modular QS composition, not applicationScope.
-    private var availabilitySession: AvailabilitySession? = null
-
-    private fun currentProbeCache(): TilesAvailabilityInteractor.LegacyProbeCache? {
-        val session = availabilitySession ?: return null
-        val key = Triple(
-            currentTilesInteractor.userId.value,
-            Configuration(context.resources.configuration),
-            currentTilesInteractor.currentTilesSpecs.toSet(),
-        )
-        if (session.key != key) {
-            session.key = key
-            session.cache = TilesAvailabilityInteractor.LegacyProbeCache()
-        }
-        return session.cache
-    }
-
-    /** One bounded warm-up per open QS session, cancelled on Edit entry or shade close. */
-    suspend fun prepareTileAvailabilityWhileQsOpen() {
-        val session = AvailabilitySession()
-        availabilitySession = session
-        try {
-            coroutineScope {
-                val preload = launch {
-                    // Do not compete with the initial QS expansion or a direct settings tap.
-                    delay(300L)
+                    // Start once the QS entrance settles, or immediately on Edit.
                     if (!isEditing.value) {
-                        // Speculative work is optional. Never let a failed warm-up
-                        // crash the shade or keep probing indefinitely.
+                        withTimeoutOrNull(150L) { editorRequested.first { it } }
+                    }
+                    val cache = TilesAvailabilityInteractor.LegacyProbeCache()
+                    val prepared = if (isEditing.value && tileEditorRequested.value) {
+                        loadCatalog(cache)
+                    } else {
+                        // A speculative catalog read is bounded. A user request
+                        // can finish the remaining work using the completed probes.
                         try {
-                            withTimeoutOrNull(1_500L) {
-                                val specs = editTilesListInteractor.getStockTileSpecs()
-                                    .minus(currentTilesInteractor.currentTilesSpecs.toSet())
-                                tilesAvailabilityInteractor.getUnavailableTiles(specs, currentProbeCache())
-                            }
+                            withTimeoutOrNull(1_500L) { loadCatalog(cache) }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: RuntimeException) {
-                            Log.w("EditModeViewModel", "QS tile availability warm-up failed", failure)
+                            Log.w("EditModeViewModel", "QS editor warm-up failed", failure)
+                            null
                         }
                     }
+                    val catalog = prepared ?: run {
+                        editorRequested.first { it }
+                        loadCatalog(cache)
+                    }
+                    lastPreparedAt = elapsedRealtime()
+                    emitAll(observeCatalog(catalog))
                 }
-                isEditing.first { it }
-                preload.cancelAndJoin()
-                // Retain only the short-lived results while the shade remains open.
-                awaitCancellation()
+            },
+        )
+    }
+
+    /**
+     * Immediate, read-only editor preview from the tiles that already exist.
+     * Never instantiate a tile or wait for package discovery here. The full
+     * catalog is still queried separately, and is required before editing.
+     */
+    fun currentTilePreview(): List<EditTileViewModel> {
+        val stock = editTilesListInteractor.getStockTileData().associateBy { it.tileSpec }
+        val current = currentTilesInteractor.currentTiles.value
+        return current.map { model ->
+            val data = stock[model.spec]
+            val state = model.tile.state
+            val label = state.label?.toString()?.takeIf { it.isNotBlank() } ?: model.spec.spec
+            val description = ContentDescription.Loaded(label)
+            val icon = data?.icon ?: run {
+                val drawable = try {
+                    (state.icon ?: state.iconSupplier?.get())?.getDrawable(context)
+                } catch (_: RuntimeException) {
+                    null
+                }
+                if (drawable != null) Icon.Loaded(drawable, description)
+                else Icon.Resource(android.R.drawable.star_on, description)
             }
-        } finally {
-            if (availabilitySession === session) availabilitySession = null
+            UnloadedEditTileViewModel(
+                tileSpec = model.spec,
+                icon = icon,
+                label = data?.label ?: Text.Loaded(label),
+                appName = null,
+                appIcon = null,
+                isCurrent = true,
+                isDualTarget = state.handlesSecondaryClick,
+                availableEditActions = emptySet(),
+                category = data?.category ?: TileCategory.UNKNOWN,
+            ).load(context)
         }
     }
 
@@ -179,74 +232,84 @@ constructor(
     val tiles: Flow<List<EditTileViewModel>> =
         combine(isEditing, tileEditorRequested) { editing, requested -> editing && requested }
             .distinctUntilChanged()
-            .flatMapLatest { isEditing ->
-            if (isEditing) {
-                val editTilesData = editTilesListInteractor.getTilesToEdit()
-                // Query only the non current platform tiles, as any current tile is clearly
-                // available
-                val unavailable =
-                    tilesAvailabilityInteractor.getUnavailableTiles(
-                        editTilesData.stockTiles
-                            .map { it.tileSpec }
-                            .minus(currentTilesInteractor.currentTilesSpecs.toSet()),
-                        currentProbeCache(),
-                    )
-                currentTilesInteractor.currentTiles
-                    .map { tiles ->
-                        val currentSpecs = tiles.map { it.spec }
-                        val dualTargetSpecs =
-                            tiles
-                                .filter { it.tile.state.handlesSecondaryClick }
-                                .map { it.spec }
-                                .toSet()
-                        val canRemoveTiles = currentSpecs.size > minTilesInteractor.minNumberOfTiles
-                        val allTiles = editTilesData.stockTiles + editTilesData.customTiles
-                        val allTilesMap = allTiles.associateBy { it.tileSpec }
-                        val currentTiles = currentSpecs.mapNotNull { allTilesMap[it] }
-                        val nonCurrentTiles = allTiles.filter { it.tileSpec !in currentSpecs }
-
-                        (currentTiles + nonCurrentTiles)
-                            .filterNot { it.tileSpec in unavailable }
-                            .map {
-                                val current = it.tileSpec in currentSpecs
-                                val isDualTarget = current && it.tileSpec in dualTargetSpecs
-                                val availableActions = buildSet {
-                                    if (current) {
-                                        add(AvailableEditActions.MOVE)
-                                        if (canRemoveTiles) {
-                                            add(AvailableEditActions.REMOVE)
-                                        }
-                                    } else {
-                                        add(AvailableEditActions.ADD)
-                                    }
-                                }
-                                UnloadedEditTileViewModel(
-                                    it.tileSpec,
-                                    it.icon,
-                                    it.label,
-                                    it.appName,
-                                    it.appIcon,
-                                    current,
-                                    isDualTarget,
-                                    availableActions,
-                                    it.category,
-                                )
-                            }
-                    }
-                    .combine(configurationInteractor.onAnyConfigurationChange.emitOnStart()) {
-                        tiles,
-                        _ ->
-                        // Only immutable label/model preparation can run off main.
-                        withContext(bgDispatcher) { tiles.fastMap { it.load(context) } }
-                    }
-            } else {
-                emptyFlow()
+            .flatMapLatest { editing ->
+                if (editing) observeCatalog(loadCatalog(null)) else emptyFlow()
             }
-        }
-        // Legacy tile construction registers Lifecycle observers. Keep availability
-        // probes in the original UI collector context; custom service discovery
-        // already uses its own background context.
-        .distinctUntilChanged()
+            .distinctUntilChanged()
+
+    private data class EditorCatalog(
+        val data: EditTilesModel,
+        val unavailable: Set<TileSpec>,
+    )
+
+    private suspend fun loadCatalog(
+        cache: TilesAvailabilityInteractor.LegacyProbeCache?,
+    ): EditorCatalog {
+        val data = editTilesListInteractor.getTilesToEdit()
+        val unavailable = tilesAvailabilityInteractor.getUnavailableTiles(
+            data.stockTiles.map { it.tileSpec }.minus(currentTilesInteractor.currentTilesSpecs.toSet()),
+            cache,
+        )
+        return EditorCatalog(data, unavailable)
+    }
+
+    private fun observeCatalog(catalog: EditorCatalog): Flow<List<EditTileViewModel>> {
+        val editTilesData = catalog.data
+        val unavailable = catalog.unavailable
+        // Tiles already instantiated successfully during this session must remain
+        // available to re-add when removed, just like the original current tiles.
+        val knownCurrent = mutableSetOf<TileSpec>()
+        return currentTilesInteractor.currentTiles
+            .map { tiles ->
+                val currentSpecs = tiles.map { it.spec }
+                knownCurrent.addAll(currentSpecs)
+                val dualTargetSpecs =
+                    tiles
+                        .filter { it.tile.state.handlesSecondaryClick }
+                        .map { it.spec }
+                        .toSet()
+                val canRemoveTiles = currentSpecs.size > minTilesInteractor.minNumberOfTiles
+                val allTiles = editTilesData.stockTiles + editTilesData.customTiles
+                val allTilesMap = allTiles.associateBy { it.tileSpec }
+                val currentTiles = currentSpecs.mapNotNull { allTilesMap[it] }
+                val nonCurrentTiles = allTiles.filter { it.tileSpec !in currentSpecs }
+
+                (currentTiles + nonCurrentTiles)
+                    .filter { it.tileSpec in knownCurrent || it.tileSpec !in unavailable }
+                    .map {
+                        val current = it.tileSpec in currentSpecs
+                        val isDualTarget = current && it.tileSpec in dualTargetSpecs
+                        val availableActions = buildSet {
+                            if (current) {
+                                add(AvailableEditActions.MOVE)
+                                if (canRemoveTiles) {
+                                    add(AvailableEditActions.REMOVE)
+                                }
+                            } else {
+                                add(AvailableEditActions.ADD)
+                            }
+                        }
+                        UnloadedEditTileViewModel(
+                            it.tileSpec,
+                            it.icon,
+                            it.label,
+                            it.appName,
+                            it.appIcon,
+                            current,
+                            isDualTarget,
+                            availableActions,
+                            it.category,
+                        )
+                    }
+            }
+            .combine(configurationInteractor.onAnyConfigurationChange.emitOnStart()) {
+                tiles,
+                _ ->
+                // Only immutable label/model preparation can run off main.
+                withContext(bgDispatcher) { tiles.fastMap { it.load(context) } }
+            }
+            .distinctUntilChanged()
+    }
 
     /** @see isEditing */
     fun startEditing() {

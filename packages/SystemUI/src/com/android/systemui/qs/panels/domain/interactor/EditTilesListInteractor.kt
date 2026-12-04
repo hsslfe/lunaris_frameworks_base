@@ -39,41 +39,41 @@ constructor(
     /** Platform specs only; does not query installed custom tile services. */
     fun getStockTileSpecs() = stockTilesRepository.stockTiles
 
+    /** Stock UI metadata is resource-backed and does not instantiate or probe tiles. */
+    fun getStockTileData(): List<EditTileData> =
+        stockTilesRepository.stockTiles.map {
+            if (qsTileConfigProvider.hasConfig(it.spec)) {
+                val config = qsTileConfigProvider.getConfig(it.spec)
+                EditTileData(
+                    it,
+                    Icon.Resource(
+                        config.uiConfig.iconRes,
+                        ContentDescription.Resource(config.uiConfig.labelRes),
+                    ),
+                    Text.Resource(config.uiConfig.labelRes),
+                    null,
+                    null,
+                    category = config.category,
+                )
+            } else {
+                EditTileData(
+                    it,
+                    Icon.Resource(
+                        android.R.drawable.star_on,
+                        ContentDescription.Loaded(it.spec),
+                    ),
+                    Text.Loaded(it.spec),
+                    null,
+                    null,
+                    category = TileCategory.UNKNOWN,
+                )
+            }
+        }
+
     /**
      * Provides a list of the tiles to edit, with their UI information (icon, labels).
-     *
      * The icons have the label as their content description.
      */
-    suspend fun getTilesToEdit(): EditTilesModel {
-        val stockTiles =
-            stockTilesRepository.stockTiles.map {
-                if (qsTileConfigProvider.hasConfig(it.spec)) {
-                    val config = qsTileConfigProvider.getConfig(it.spec)
-                    EditTileData(
-                        it,
-                        Icon.Resource(
-                            config.uiConfig.iconRes,
-                            ContentDescription.Resource(config.uiConfig.labelRes),
-                        ),
-                        Text.Resource(config.uiConfig.labelRes),
-                        null,
-                        null,
-                        category = config.category,
-                    )
-                } else {
-                    EditTileData(
-                        it,
-                        Icon.Resource(
-                            android.R.drawable.star_on,
-                            ContentDescription.Loaded(it.spec),
-                        ),
-                        Text.Loaded(it.spec),
-                        null,
-                        null,
-                        category = TileCategory.UNKNOWN,
-                    )
-                }
-            }
-        return EditTilesModel(stockTiles, iconAndNameCustomRepository.getCustomTileData())
-    }
+    suspend fun getTilesToEdit(): EditTilesModel =
+        EditTilesModel(getStockTileData(), iconAndNameCustomRepository.getCustomTileData())
 }
