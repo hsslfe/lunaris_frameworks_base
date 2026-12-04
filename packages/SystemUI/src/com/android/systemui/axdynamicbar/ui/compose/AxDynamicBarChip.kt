@@ -78,6 +78,8 @@ import com.android.systemui.axdynamicbar.shared.SpaceMd
 import com.android.systemui.axdynamicbar.shared.SpaceSm
 import com.android.systemui.axdynamicbar.shared.SpaceXs
 import com.android.systemui.axdynamicbar.shared.TsBadge
+import com.android.systemui.axdynamicbar.shared.chipAccentColorFor
+import com.android.systemui.axdynamicbar.shared.chipContentColorOn
 import com.android.systemui.axdynamicbar.shared.islandChipColorFor
 import com.android.systemui.axdynamicbar.shared.islandChipContentColorFor
 import com.android.systemui.axdynamicbar.shared.chipProgressFor
@@ -99,6 +101,8 @@ fun AxDynamicBarChip(
 ) {
     val state by viewModel.chipState.collectAsStateWithLifecycle()
     val isOnKeyguard by viewModel.isOnKeyguard.collectAsStateWithLifecycle()
+    val statusBarBlur by viewModel.interactor.settings.statusBarBlur.collectAsStateWithLifecycle()
+    val allowStatusBarBlur = isOnKeyguard || statusBarBlur
     val nowBarStyle by viewModel.nowBarAppearance.collectAsStateWithLifecycle()
     val keyguardCarrier by viewModel.keyguardCarrierText.collectAsStateWithLifecycle()
     val chipStyle by viewModel.chipStyle.collectAsStateWithLifecycle()
@@ -252,10 +256,10 @@ fun AxDynamicBarChip(
                     },
                     label = "chip_event",
                 ) { (event, isAlert) ->
-                    val rawAccent = islandChipColorFor(event)
+                    val rawAccent = if (allowStatusBarBlur) islandChipColorFor(event) else chipAccentColorFor(event)
                     val accent by animateColorAsState(rawAccent, MaterialTheme.motionScheme.fastEffectsSpec(), label = "accent")
                     val contentColor by animateColorAsState(
-                        islandChipContentColorFor(event), MaterialTheme.motionScheme.fastEffectsSpec(), label = "content",
+                        if (allowStatusBarBlur) islandChipContentColorFor(event) else chipContentColorOn(rawAccent), MaterialTheme.motionScheme.fastEffectsSpec(), label = "content",
                     )
                     val statusBarEventCount = remember(chipState.allEvents, isMediaEventTypeEnabled) {
                         if (isMediaEventTypeEnabled) chipState.eventCount
@@ -294,14 +298,17 @@ fun AxDynamicBarChip(
                             accent = accent,
                             contentColor = contentColor,
                             progress = progress,
-                            modifier = chipMorphModifier
-                                .clip(CircleShape)
-                                .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), CircleShape)
-                                .islandBlur(
-                                    cornerRadius = 14.dp,
-                                    fallbackColor = accent,
-                                )
-                                .background(accent.copy(alpha = AlphaGlass)),
+                            modifier = if (allowStatusBarBlur) {
+                                chipMorphModifier
+                                    .clip(CircleShape)
+                                    .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), CircleShape)
+                                    .islandBlur(cornerRadius = 14.dp, fallbackColor = accent)
+                                    .background(accent.copy(alpha = AlphaGlass))
+                            } else chipMorphModifier,
+                            frosted = allowStatusBarBlur,
+                            iconTint = if (!isOnKeyguard && event is IslandEvent.Hotspot) {
+                                Color.White
+                            } else contentColor,
                         )
                     }
                 } else {
@@ -314,12 +321,13 @@ fun AxDynamicBarChip(
                             chipMorphModifier.height(ChipHeight)
                                 .widthIn(max = 100.dp)
                                 .clip(ChipShape)
-                                .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), ChipShape)
-                                .islandBlur(
-                                    cornerRadius = ChipHeight / 2,
-                                    fallbackColor = accent,
+                                .then(
+                                    if (allowStatusBarBlur) Modifier
+                                        .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), ChipShape)
+                                        .islandBlur(cornerRadius = ChipHeight / 2, fallbackColor = accent)
+                                        .background(accent.copy(alpha = AlphaGlass))
+                                    else Modifier.background(accent)
                                 )
-                                .background(accent.copy(alpha = AlphaGlass))
                                 .then(
                                     if (progress != null) {
                                         val trackColor = lerp(accent, contentColor, 0.2f)
@@ -414,7 +422,8 @@ fun AxDynamicBarChip(
                                 },
                                 label = "chip_icon",
                             ) {
-                                IslandPillEventIcon(event, tint = contentColor, animated = false)
+                                if (allowStatusBarBlur) IslandPillEventIcon(event, tint = contentColor, animated = false)
+                                else PillEventIcon(event, tint = contentColor, animated = false)
                             }
                             Spacer(Modifier.width(SpaceXs))
                             AnimatedContent(
