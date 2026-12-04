@@ -23,6 +23,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Handler
+import android.os.SystemClock
 import android.os.UserHandle
 import android.service.notification.NotificationListenerService.Ranking
 import android.service.notification.StatusBarNotification
@@ -81,19 +82,28 @@ class EdgeLightViewController @Inject constructor(
     private var ambientPulse = false
     private var requestGeneration = 0
     private var lastNotifColor = Utils.getColorAccentDefaultColor(context)
+    private enum class Trigger { UNLOCK, CALL, NOTIFICATION }
+    private data class AmbientAlert(val trigger: Trigger, val key: String, val time: Long)
+    private var activeTrigger = Trigger.NOTIFICATION
+    private var pendingAmbientAlert: AmbientAlert? = null
     private var activeNotificationKey: String? = null
+    // Track the incoming notification through wakeup and CallStyle updates.
+    private var ringingCallKey: String? = null
+    private var pendingCallKey: String? = null
     private val notificationContents = LinkedHashMap<String, List<String?>>()
     private var keyguardWasShowing = keyguardStateController.isShowing
     private var unlockPending = false
 
     private val finishPulse = Runnable { stopPulse() }
     private val unlockPulse = Runnable { maybePulseOnUnlock() }
+    private val refreshCall = Runnable { maybePulseForCall() }
     private val refreshAuroraOverlay = Runnable {
         if (isAuroraPulseContext()) {
             if (ambientPulse && !overlayAdded && edgeLightView.pulseRunning) {
                 val key = activeNotificationKey
+                val trigger = activeTrigger
                 stopPulse()
-                startLockscreenPulse(key)
+                startLockscreenPulse(trigger, key)
             }
         } else if (auroraOverlay) {
             stopPulse()
@@ -104,7 +114,7 @@ class EdgeLightViewController @Inject constructor(
         override fun onKeyguardShowingChanged() {
             val showing = keyguardStateController.isShowing
             if (showing != keyguardWasShowing) {
-                stopPulse()
+                if (!isScreenCallPulse()) stopPulse()
                 unlockPending = keyguardWasShowing && !showing
                 keyguardWasShowing = showing
             }
@@ -112,30 +122,32 @@ class EdgeLightViewController @Inject constructor(
         }
 
         override fun onKeyguardFadingAwayChanged() {
-            if (keyguardStateController.isKeyguardFadingAway) stopPulse()
+            if (keyguardStateController.isKeyguardFadingAway && !isScreenCallPulse()) stopPulse()
             scheduleUnlockPulse()
         }
 
         override fun onKeyguardGoingAwayChanged() {
-            if (keyguardStateController.isKeyguardGoingAway) stopPulse()
+            if (keyguardStateController.isKeyguardGoingAway && !isScreenCallPulse()) stopPulse()
             scheduleUnlockPulse()
         }
     }
 
     private val stateListener = object : StatusBarStateController.StateListener {
         override fun onStateChanged(newState: Int) {
-            stopPulse()
+            if (!isScreenCallPulse()) stopPulse()
             scheduleUnlockPulse()
+            scheduleCallPulse()
         }
 
         override fun onDozingChanged(isDozing: Boolean) {
             stopPulse()
             if (isDozing) unlockPending = false
             scheduleUnlockPulse()
+            scheduleCallPulse()
         }
 
         override fun onExpandedChanged(isExpanded: Boolean) {
-            if (isExpanded && !keyguardStateController.isShowing) {
+            if (isExpanded && !keyguardStateController.isShowing && !isScreenCallPulse()) {
                 stopPulse()
             }
             if (!isExpanded) scheduleUnlockPulse()
@@ -145,35 +157,42 @@ class EdgeLightViewController @Inject constructor(
             if (isDreaming) {
                 unlockPending = false
                 stopPulse()
-            }
+            } else scheduleCallPulse()
         }
     }
 
     private val wakefulnessObserver = object : WakefulnessLifecycle.Observer {
         override fun onStartedGoingToSleep() {
             unlockPending = false
+            pendingCallKey = null
+            mainHandler.removeCallbacks(refreshCall)
+            pendingAmbientAlert = null
             stopPulse()
         }
 
         override fun onStartedWakingUp() {
+            pendingAmbientAlert = null
             stopPulse()
-            if (!keyguardStateController.isShowing) unlockPending = true
         }
 
         override fun onFinishedWakingUp() {
             scheduleUnlockPulse()
+            scheduleCallPulse()
         }
     }
 
     private val userCallback = object : UserTracker.Callback {
         override fun onUserChanging(newUser: Int, userContext: Context) {
             unlockPending = false
+            clearRingingCall()
             stopPulse()
         }
 
         override fun onUserChanged(newUser: Int, userContext: Context) {
             unlockPending = false
+            clearRingingCall()
             stopPulse()
+            pendingAmbientAlert = null
             notificationContents.clear()
             lastNotifColor = Utils.getColorAccentDefaultColor(context)
             applySettings(settingsRepo.currentSettings())
@@ -184,17 +203,28 @@ class EdgeLightViewController @Inject constructor(
         override fun onConfigChanged(newConfig: Configuration) {
             stopPulse()
             scheduleUnlockPulse()
+            scheduleCallPulse()
         }
     }
 
     init {
         INSTANCE = this
-        edgeLightView.onPulseFinished = { mainHandler.post(finishPulse) }
+        edgeLightView.onPulseFinished = {
+            val generation = requestGeneration
+            mainHandler.post {
+                if (generation == requestGeneration && !edgeLightView.pulseRunning) stopPulse()
+            }
+        }
         edgeLightView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {}
 
             override fun onViewDetachedFromWindow(view: View) {
-                if (overlayAdded) mainHandler.post(finishPulse)
+                if (overlayAdded) {
+                    val generation = requestGeneration
+                    mainHandler.post {
+                        if (generation == requestGeneration && !edgeLightView.isAttachedToWindow) stopPulse()
+                    }
+                }
             }
         })
         ScrimUtils.get().addListener(this)
@@ -214,9 +244,15 @@ class EdgeLightViewController @Inject constructor(
     }
 
     fun attachToLockscreen(container: ViewGroup) {
+        // A ringing call uses a screen overlay, not the lockscreen view hierarchy.
+        if (isScreenCallPulse()) {
+            lockscreenContainer = container
+            return
+        }
         stopPulse()
         lockscreenContainer = container
         attachLockscreenView()
+        scheduleCallPulse()
     }
 
     private fun attachLockscreenView() {
@@ -234,8 +270,8 @@ class EdgeLightViewController @Inject constructor(
             stopPulse()
         }
         currentSettings = settings
+        if (!enabled(Trigger.CALL)) clearRingingCall()
         edgeLightView.apply {
-            userPulseCount = settings.pulseCount
             userStrokeWidth = settings.strokeWidth
             edgeStyle = settings.edgeStyle
             animationEffect = settings.animationEffect
@@ -248,6 +284,7 @@ class EdgeLightViewController @Inject constructor(
             animationDirection = settings.animationDirection
         }
         updateColor()
+        scheduleCallPulse()
     }
 
     private fun getColor(): Int = when (currentSettings.colorMode) {
@@ -274,28 +311,95 @@ class EdgeLightViewController @Inject constructor(
             statusBarStateController.state == StatusBarState.SHADE &&
             !statusBarStateController.isExpanded
 
+    // Incoming calls are allowed on both visible screen states regardless of
+    // the normal display mode, including a full-screen incoming call activity.
+    private fun canShowCallOverlay(): Boolean =
+        wakefulnessLifecycle.wakefulness == WakefulnessLifecycle.WAKEFULNESS_AWAKE &&
+            !statusBarStateController.isDozing && !statusBarStateController.isDreaming
+
+    private fun isScreenCallPulse(): Boolean =
+        overlayAdded && !auroraOverlay && activeTrigger == Trigger.CALL
+
+    private fun clearRingingCall() {
+        ringingCallKey = null
+        pendingCallKey = null
+        mainHandler.removeCallbacks(refreshCall)
+        if (pendingAmbientAlert?.trigger == Trigger.CALL) pendingAmbientAlert = null
+    }
+
+    private fun endRingingCall(key: String) {
+        if (ringingCallKey != key && pendingCallKey != key) return
+        clearRingingCall()
+        if (activeTrigger == Trigger.CALL && activeNotificationKey == key) stopPulse()
+    }
+
+    private fun scheduleCallPulse() {
+        mainHandler.removeCallbacks(refreshCall)
+        if (enabled(Trigger.CALL) && canShowCallOverlay() &&
+            (pendingCallKey != null || (ringingCallKey != null && currentSettings.callPulseWhileRinging))) {
+            mainHandler.post(refreshCall)
+        }
+    }
+
+    private fun maybePulseForCall() {
+        if (!enabled(Trigger.CALL) || !canShowCallOverlay()) return
+        val key = pendingCallKey ?: ringingCallKey?.takeIf { currentSettings.callPulseWhileRinging }
+            ?: return
+        pendingCallKey = null
+        if (isScreenCallPulse() && activeNotificationKey == key &&
+            (preDrawListener != null || edgeLightView.pulseRunning)) return
+        if (auroraOverlay || ambientPulse) stopPulse()
+        requestUnlockedPulse(Trigger.CALL, key)
+    }
+
+    private fun enabled(trigger: Trigger): Boolean = currentSettings.isEnabled && when (trigger) {
+        Trigger.UNLOCK -> currentSettings.triggerUnlock
+        Trigger.CALL -> currentSettings.triggerCall
+        Trigger.NOTIFICATION -> currentSettings.triggerNotification
+    }
+
+    private fun pulseCount(trigger: Trigger): Int = when (trigger) {
+        Trigger.UNLOCK -> currentSettings.unlockPulseCount
+        Trigger.CALL -> currentSettings.callPulseCount
+        Trigger.NOTIFICATION -> currentSettings.notificationPulseCount
+    }
+
     private fun scheduleUnlockPulse() {
         mainHandler.removeCallbacks(unlockPulse)
-        if (unlockPending) mainHandler.postDelayed(unlockPulse, UNLOCK_SETTLE_DELAY_MS)
+        if (unlockPending && enabled(Trigger.UNLOCK) && currentSettings.showWhenUnlocked) {
+            mainHandler.postDelayed(unlockPulse, UNLOCK_SETTLE_DELAY_MS)
+        } else if (!enabled(Trigger.UNLOCK) || !currentSettings.showWhenUnlocked) {
+            unlockPending = false
+        }
     }
 
     private fun maybePulseOnUnlock() {
         if (!unlockPending) return
-        if (!currentSettings.showWhenUnlocked) {
+        if (!enabled(Trigger.UNLOCK) || !currentSettings.showWhenUnlocked) {
             unlockPending = false
             return
         }
         if (!isUnlockedContext()) return
-        requestUnlockedPulse()
+        if (isScreenCallPulse() || pendingCallKey != null) {
+            unlockPending = false
+            return
+        }
+        requestUnlockedPulse(Trigger.UNLOCK)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.userId != UserHandle.USER_ALL &&
             userTracker.userProfiles.none { it.id == sbn.userId }) return
-        if (currentSettings.triggerUnlockOnly) {
-            return
-        }
         val notification = sbn.notification
+        val callType = notification.extras.getInt(Notification.EXTRA_CALL_TYPE, 0)
+        val isCall = notification.category == Notification.CATEGORY_CALL || callType in 1..3
+        val incoming = callType == Notification.CallStyle.CALL_TYPE_INCOMING ||
+            (callType == 0 && isCall && notification.fullScreenIntent != null)
+        // Answered calls update CallStyle to ONGOING (often with the same key).
+        // Stop immediately, even if the visible notification text did not change.
+        if (!incoming) endRingingCall(sbn.key)
+        if (isCall && !incoming) return
+        val trigger = if (incoming) Trigger.CALL else Trigger.NOTIFICATION
         val contents = listOf(
             notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
             notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
@@ -312,14 +416,9 @@ class EdgeLightViewController @Inject constructor(
             Utils.getColorAccentDefaultColor(context)
         } else color
 
-        if (statusBarStateController.isDozing) {
-            if (currentSettings.showOnLockscreen &&
-                currentSettings.colorMode == COLOR_MODE_NOTIFICATION) {
-                updateColor()
-            }
-            return
-        }
-        if (previous == contents ||
+        if (trigger == Trigger.CALL) {
+            if (ringingCallKey == sbn.key || notification.isGroupSummary) return
+        } else if (previous == contents ||
             (previous != null && notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0) ||
             sbn.isOngoing || notification.isGroupSummary) return
         val ranking = Ranking()
@@ -330,17 +429,36 @@ class EdgeLightViewController @Inject constructor(
                 NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK or
                     NotificationManager.Policy.SUPPRESSED_EFFECT_LIGHTS
             ) != 0) return
+        if (trigger == Trigger.CALL && enabled(trigger)) {
+            ringingCallKey = sbn.key
+            pendingCallKey = sbn.key
+            scheduleCallPulse()
+            if (!statusBarStateController.isDozing) return
+        } else if (isScreenCallPulse()) return
+        if (statusBarStateController.isDozing) {
+            // Retain the cause for the real notification-driven doze pulse; never wake the device here.
+            pendingAmbientAlert = AmbientAlert(trigger, sbn.key, SystemClock.uptimeMillis())
+            if ((currentSettings.showOnLockscreen || trigger == Trigger.CALL) &&
+                currentSettings.colorMode == COLOR_MODE_NOTIFICATION) {
+                updateColor()
+            }
+            return
+        }
+        if (!enabled(trigger)) return
         if (isUnlockedContext()) {
-            requestUnlockedPulse(notificationKey = sbn.key)
+            requestUnlockedPulse(trigger, sbn.key)
         } else if (wakefulnessLifecycle.wakefulness == WakefulnessLifecycle.WAKEFULNESS_AWAKE) {
-            startLockscreenPulse(sbn.key)
+            startLockscreenPulse(trigger, sbn.key)
         }
     }
 
-    private fun requestUnlockedPulse(notificationKey: String? = null) {
-        if (!isUnlockedContext()) return
+    private fun requestUnlockedPulse(trigger: Trigger, notificationKey: String? = null) {
+        if (!enabled(trigger) ||
+            !(if (trigger == Trigger.CALL) canShowCallOverlay() else isUnlockedContext())) return
+        if (trigger != Trigger.CALL && isScreenCallPulse()) return
         unlockPending = false
         mainHandler.removeCallbacks(unlockPulse)
+        activeTrigger = trigger
         activeNotificationKey = notificationKey
         if (overlayAdded) {
             if (preDrawListener == null && edgeLightView.isAttachedToWindow) startPulse()
@@ -350,7 +468,8 @@ class EdgeLightViewController @Inject constructor(
     }
 
     private fun isAuroraPulseContext(): Boolean =
-        currentSettings.showOnLockscreen && statusBarStateController.isDozing &&
+        (currentSettings.showOnLockscreen || enabled(Trigger.CALL) && activeTrigger == Trigger.CALL) &&
+            statusBarStateController.isDozing &&
             dozeHost.auroraPulseBrightness >= 0f &&
             !keyguardStateController.isKeyguardGoingAway &&
             !keyguardStateController.isKeyguardFadingAway
@@ -363,8 +482,10 @@ class EdgeLightViewController @Inject constructor(
         preDrawListener = OneShotPreDrawListener.add(edgeLightView) {
             preDrawListener = null
             if (generation == requestGeneration) {
-                val allowed = if (forAurora) isAuroraPulseContext() else isUnlockedContext()
-                if (overlayAdded && edgeLightView.isAttachedToWindow && allowed) {
+                val allowed = if (forAurora) isAuroraPulseContext()
+                    else if (activeTrigger == Trigger.CALL) canShowCallOverlay()
+                    else isUnlockedContext()
+                if (overlayAdded && edgeLightView.isAttachedToWindow && allowed && enabled(activeTrigger)) {
                     startPulse()
                 } else {
                     stopPulse()
@@ -406,9 +527,11 @@ class EdgeLightViewController @Inject constructor(
         preDrawListener?.removeListener()
         preDrawListener = null
         edgeLightView.pulseRunning = false
+        edgeLightView.repeatPulseWhileRinging = false
         ambientPulse = false
         auroraOverlay = false
         activeNotificationKey = null
+        activeTrigger = Trigger.NOTIFICATION
         if (overlayAdded) {
             overlayAdded = false
             try {
@@ -420,21 +543,27 @@ class EdgeLightViewController @Inject constructor(
         }
     }
 
-    override fun setPulsing(pulsing: Boolean) {
+    override fun onDozePulseChanged(pulsing: Boolean, notificationPulse: Boolean) {
         if (!pulsing) {
+            pendingAmbientAlert = null
             if (ambientPulse) stopPulse()
-        } else if (statusBarStateController.isDozing) {
-            startLockscreenPulse()
+        } else if (notificationPulse && statusBarStateController.isDozing) {
+            val alert = pendingAmbientAlert?.takeIf {
+                SystemClock.uptimeMillis() - it.time <= AMBIENT_ALERT_MAX_AGE_MS
+            }
+            pendingAmbientAlert = null
+            startLockscreenPulse(alert?.trigger ?: Trigger.NOTIFICATION, alert?.key)
         }
     }
 
-    private fun startLockscreenPulse(notificationKey: String? = null) {
-        if (currentSettings.triggerUnlockOnly || !currentSettings.showOnLockscreen ||
+    private fun startLockscreenPulse(trigger: Trigger, notificationKey: String? = null) {
+        if (!enabled(trigger) || (trigger != Trigger.CALL && !currentSettings.showOnLockscreen) ||
             (!keyguardStateController.isShowing && !statusBarStateController.isDozing) ||
             keyguardStateController.isKeyguardGoingAway ||
             keyguardStateController.isKeyguardFadingAway ||
             (statusBarStateController.isDreaming && !statusBarStateController.isDozing) ||
             overlayAdded) return
+        activeTrigger = trigger
         if (isAuroraPulseContext()) {
             activeNotificationKey = notificationKey
             ambientPulse = true
@@ -450,17 +579,26 @@ class EdgeLightViewController @Inject constructor(
     private fun startPulse() {
         mainHandler.removeCallbacks(finishPulse)
         edgeLightView.pulseRunning = false
+        if (!enabled(activeTrigger)) return
+        edgeLightView.userPulseCount = pulseCount(activeTrigger)
+        // Only the visible incoming call overlay repeats. Doze retains its existing duration.
+        edgeLightView.repeatPulseWhileRinging = activeTrigger == Trigger.CALL && !ambientPulse &&
+            currentSettings.callPulseWhileRinging && ringingCallKey != null &&
+            ringingCallKey == activeNotificationKey
         updateColor()
         edgeLightView.pulseRunning = true
     }
 
     override fun onScreenTurnedOff() {
         unlockPending = false
+        mainHandler.removeCallbacks(refreshCall)
         stopPulse()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         notificationContents.remove(sbn.key)
+        endRingingCall(sbn.key)
+        if (pendingAmbientAlert?.key == sbn.key) pendingAmbientAlert = null
         if (activeNotificationKey == sbn.key) stopPulse()
     }
 
@@ -468,6 +606,7 @@ class EdgeLightViewController @Inject constructor(
         private const val TAG = "EdgeLightViewController"
         private const val MAX_TRACKED_NOTIFICATIONS = 64
         private const val UNLOCK_SETTLE_DELAY_MS = 200L
+        private const val AMBIENT_ALERT_MAX_AGE_MS = 3000L
         private const val WINDOW_TIMEOUT_MS = 2000L
         private const val COLOR_MODE_NOTIFICATION = "notification"
         private const val COLOR_MODE_WALLPAPER = "wallpaper"
