@@ -322,6 +322,8 @@ public class NotificationStackScrollLayout
     private boolean mSeparateNotificationShade;
     protected StackScrollerDecorView mEmptyShadeView;
     private boolean mClearAllInProgress;
+    // Row swipe completion is independent of stack position animations.
+    private boolean mClearAllDismissPending;
     private boolean mFlingAfterUpEvent;
     /**
      * Was the scroller scrolled to the top when the down motion was observed?
@@ -5407,6 +5409,12 @@ public class NotificationStackScrollLayout
     }
 
     private void finalizeClearAllAnimation() {
+        if (mClearAllDismissPending) {
+            // An unrelated stack animation must not finish a pending row dismissal.
+            // If the shade was closed, don't close a newly opened shade on completion.
+            if (!mIsExpanded) mShadeNeedsToClose = false;
+            return;
+        }
         if (mAmbientState.isClearAllInProgress()) {
             setClearAllInProgress(false);
             if (mShadeNeedsToClose) {
@@ -5477,6 +5485,8 @@ public class NotificationStackScrollLayout
         runAnimationFinishedRunnables();
         setAnimationRunning(false);
         updateViewShadows();
+        // No stack animator means no onChildAnimationFinished callback.
+        finalizeClearAllAnimation();
     }
 
     /**
@@ -7070,19 +7080,35 @@ public class NotificationStackScrollLayout
      */
     void clearNotifications(@SelectedRows int selection, boolean closeShade,
             boolean hideSilentSection) {
+        if (mClearAllDismissPending || mClearAllInProgress) return;
         // Animate-swipe all dismissable notifications, then animate the shade closed
         final ArrayList<View> viewsToAnimateAway = getVisibleViewsToAnimateAway(selection,
                 hideSilentSection);
         final ArrayList<ExpandableNotificationRow> rowsToDismissInBackend =
                 getRowsToDismissInBackend(selection);
+        mClearAllDismissPending = true;
         if (mClearAllListener != null) {
             mClearAllListener.onClearAll(selection);
         }
+        final Runnable finishDismiss = () -> {
+            try {
+                onClearAllAnimationsEnd(rowsToDismissInBackend, selection);
+            } finally {
+                mClearAllDismissPending = false;
+                if (isAttachedToWindow()) {
+                    requestChildrenUpdate();
+                } else {
+                    mShadeNeedsToClose = false;
+                    finalizeClearAllAnimation();
+                }
+            }
+        };
         final Consumer<Boolean> dismissInBackend = (cancelled) -> {
             if (cancelled) {
-                post(() -> onClearAllAnimationsEnd(rowsToDismissInBackend, selection));
+                // Avoid reentrant row mutations, even if the view is being detached.
+                getContext().getMainExecutor().execute(finishDismiss);
             } else {
-                onClearAllAnimationsEnd(rowsToDismissInBackend, selection);
+                finishDismiss.run();
             }
         };
         if (viewsToAnimateAway.isEmpty()) {
@@ -7100,12 +7126,18 @@ public class NotificationStackScrollLayout
         int currentDelay = 60;
         int totalDelay = 0;
         final int numItems = viewsToAnimateAway.size();
+        // Wait for actual completion rather than the nominal last animator.
+        final HashSet<View> pendingViews = new HashSet<>(viewsToAnimateAway);
+        final boolean[] anyCancelled = {false};
         for (int i = numItems - 1; i >= 0; i--) {
             View view = viewsToAnimateAway.get(i);
-            Consumer<Boolean> endRunnable = null;
-            if (i == 0) {
-                endRunnable = dismissInBackend;
-            }
+            Consumer<Boolean> endRunnable = cancelled -> {
+                if (!pendingViews.remove(view)) return;
+                anyCancelled[0] |= cancelled;
+                if (pendingViews.isEmpty()) {
+                    dismissInBackend.accept(anyCancelled[0]);
+                }
+            };
             dismissViewAnimated(view, endRunnable, totalDelay, ANIMATION_DURATION_SWIPE);
             currentDelay = Math.max(30, currentDelay - rowDelayDecrement);
             totalDelay += currentDelay;

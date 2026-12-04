@@ -212,6 +212,9 @@ public abstract class StackScrollerDecorView extends ExpandableView {
     private void setViewVisible(View view, boolean visible,
             boolean animate, Consumer<Boolean> onAnimationEnded) {
         if (view == null) {
+            if (onAnimationEnded != null) {
+                onAnimationEnded.accept(true /* cancelled */);
+            }
             return;
         }
 
