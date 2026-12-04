@@ -492,6 +492,17 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             promptAppUnlock();
             return;
         }
+        // Dispatch the expand request before changing any row/group geometry.
+        // The presenter will request keyguard dismissal and expand after unlock.
+        if (isOnKeyguard() && NTForbiddenSwipeDownQSController.get(mContext)
+                .isNotificationShadeRestricted()) {
+            if (NotificationBundleUi.isEnabled()) {
+                mOnExpandClickListener.onExpandClicked(this, mEntryAdapter, true);
+            } else {
+                mOnExpandClickListener.onExpandClicked(getEntryLegacy(), v, true);
+            }
+            return;
+        }
         if ((isBundle()
                 || (!shouldShowPublic() && (!mIsMinimized || isExpanded()) && isGroupRoot()))
                 && !NTForbiddenSwipeDownQSController.get(mContext).getForbiddenSwipeDownQS()) {

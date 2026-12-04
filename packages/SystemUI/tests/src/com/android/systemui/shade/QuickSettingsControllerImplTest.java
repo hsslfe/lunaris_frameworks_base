@@ -34,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -90,6 +91,45 @@ public class QuickSettingsControllerImplTest extends QuickSettingsControllerImpl
 
         assertThat(mQsController.getExpanded()).isEqualTo(false);
         assertThat(mQsController.isExpandImmediate()).isEqualTo(false);
+    }
+
+    @Test
+    public void directKeyguardQs_hidesStackUntilClosed() {
+        mQsController.setQs(mQs);
+        enableSplitShade(false);
+        lockScreen();
+        clearInvocations(mNotificationStackScrollLayoutController);
+
+        mQsController.setExpandImmediate(true);
+        verify(mNotificationStackScrollLayoutController, atLeastOnce()).setQuickQsHidden(true);
+
+        clearInvocations(mNotificationStackScrollLayoutController);
+        mQsController.closeQs();
+        verify(mNotificationStackScrollLayoutController, atLeastOnce()).setQuickQsHidden(false);
+    }
+
+    @Test
+    public void keyguardNotificationShadeDrag_doesNotKeepDirectQsGate() {
+        mQsController.setQs(mQs);
+        enableSplitShade(false);
+        lockScreen();
+        mQsController.setExpandImmediate(true);
+        clearInvocations(mNotificationStackScrollLayoutController);
+
+        openLockedQS();
+        verify(mNotificationStackScrollLayoutController, atLeastOnce()).setQuickQsHidden(false);
+    }
+
+    @Test
+    public void directKeyguardQs_inLargeScreenSplitShade_keepsStackAvailable() {
+        mQsController.setQs(mQs);
+        enableSplitShade(true);
+        lockScreen();
+        clearInvocations(mNotificationStackScrollLayoutController);
+
+        mQsController.setExpandImmediate(true);
+        verify(mNotificationStackScrollLayoutController, atLeastOnce()).setQuickQsHidden(false);
+        verify(mNotificationStackScrollLayoutController, never()).setQuickQsHidden(true);
     }
 
     @Test
