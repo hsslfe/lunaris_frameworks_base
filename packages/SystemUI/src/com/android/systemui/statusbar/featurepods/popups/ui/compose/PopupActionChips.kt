@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,14 +60,11 @@ fun PopupActionChips(
     val settings = LocalLunarisBarState.current.settings
     val scheme = MaterialTheme.colorScheme
     val cardColors = LocalLunarisBarColors.current
-    // Use a restrained card-relative tone with a hint of the island accent.
-    // This avoids the heavy grey buttons on pure black and harsh grey on white.
+    // Neutral action chips use real translucency (80% transparent).
+    // Do not pre-composite or mix the fill with the Monet/island accent.
     val surface = cardColors.surface.copy(alpha = 1f)
     val darkSurface = surface.luminance() < 0.179f
-    val base = (if (darkSurface) Color.White else Color.Black)
-        .copy(alpha = if (darkSurface) 0.13f else 0.08f)
-        .compositeOver(surface)
-    val neutral = lerp(base, accent.copy(alpha = 1f), 0.08f)
+    val neutral = (if (darkSurface) Color.White else Color.Black).copy(alpha = 0.20f)
     val view = LocalView.current
     val dismissForLaunch = LocalLunarisBarDismissForLaunch.current
     FlowRow(
@@ -79,12 +76,18 @@ fun PopupActionChips(
             val background =
                 when {
                     action.role == PopupActionRole.EndCall -> scheme.error
-                    action.role == PopupActionRole.AnswerCall || action.emphasized -> accent
+                    action.role == PopupActionRole.AnswerCall -> accent
                     else -> neutral
                 }
             val foreground =
                 if (action.role == PopupActionRole.EndCall) scheme.onError
-                else if (background.luminance() > 0.179f) Color.Black else Color.White
+                else if (background.compositeOver(surface).luminance() > 0.179f) Color.Black
+                else Color.White
+            // Preserve the selected state of ordinary toggles without tinting
+            // their background or changing the call answer/end colors.
+            val selectedBorder = if (action.emphasized &&
+                action.role != PopupActionRole.AnswerCall && action.role != PopupActionRole.EndCall
+            ) BorderStroke(1.dp, foreground.copy(alpha = 0.45f)) else null
             Button(
                 onClick = {
                     if (settings.isHapticsEnabled)
@@ -96,9 +99,10 @@ fun PopupActionChips(
                 },
                 // Material retains its minimum interactive touch target; the visible
                 // container uses the compact button height and can grow for large text.
-                modifier = Modifier.heightIn(min = 40.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 shape = lunarisBarButtonShape(settings.integer("card_button_shape", 20, 0, 31)),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                border = selectedBorder,
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = background,
