@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -804,6 +805,8 @@ internal fun Modifier.islandCompactMorph(
     state: DynamicIslandCollapseState,
     outline: Color,
     drawBackground: Boolean = true,
+    outerGlow: BarEffects? = null,
+    glowRotation: State<Float>? = null,
 ): Modifier =
     graphicsLayer {
             scaleX = state.pulseScale
@@ -847,6 +850,14 @@ internal fun Modifier.islandCompactMorph(
                         RoundRect(left, top, left + width, top + height, CornerRadius(radius))
                     )
                 }
+            if (outerGlow != null) {
+                // The body still morphs and clips exactly as before; only the
+                // ambient halo is rendered on the outside of the moving path.
+                clipPath(path, clipOp = androidx.compose.ui.graphics.ClipOp.Difference) {
+                    drawBarMorphOuterGlow(path, outerGlow, width, height, glowRotation,
+                        state.surfaceAlpha.coerceIn(0f, 1f))
+                }
+            }
             clipPath(path) { this@drawWithContent.drawContent() }
         }
 
