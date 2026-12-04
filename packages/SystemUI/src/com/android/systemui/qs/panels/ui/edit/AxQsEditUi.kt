@@ -74,7 +74,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -101,7 +100,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -194,15 +192,9 @@ fun AxQsEditUi(
     onResetTiles: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val catalogReady = allTiles != null
-    // Show the live active layout immediately even on a cold catalog read.
-    // This preview is discarded atomically when the authoritative data arrives.
-    val activePreview = if (!catalogReady) remember(editModeViewModel) {
-        editModeViewModel.currentTilePreview()
-    } else emptyList()
     var editQqs by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
-    val viewportBounds = remember { mutableStateOf(Rect.Zero) }
+    var viewportBounds by remember { mutableStateOf(Rect.Zero) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showQqsEditor =
         !landscape && !splitShade && axQsViewModel.panelMode == AxQsPanelMode.TOGETHER &&
@@ -244,7 +236,7 @@ fun AxQsEditUi(
             modifier =
                 Modifier.fillMaxSize()
                     .padding(horizontal = axQsViewModel.spacing.sidePadding.dp)
-                    .onGloballyPositioned { viewportBounds.value = it.boundsInRoot() }
+                    .onGloballyPositioned { viewportBounds = it.boundsInRoot() }
                     .verticalScroll(scrollState),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -328,22 +320,10 @@ fun AxQsEditUi(
                     },
                     label = "AxQsEditLayoutSwitch",
                 ) { currentLayout ->
-                    key(currentLayout, resetEpoch, catalogReady) {
-                        Box(
-                            if (catalogReady) Modifier else Modifier
-                                .clearAndSetSemantics {}
-                                .pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(PointerEventPass.Initial)
-                                                .changes.forEach { it.consume() }
-                                        }
-                                    }
-                                }
-                        ) {
+                    allTiles?.let { tiles ->
+                        key(currentLayout, resetEpoch) {
                             AxEditableGrid(
-                                allTiles = allTiles ?: activePreview,
-                                catalogReady = catalogReady,
+                                allTiles = tiles,
                                 editModeViewModel = editModeViewModel,
                                 axQsViewModel = axQsViewModel,
                                 controlPreview = controlPreview,
@@ -465,14 +445,13 @@ private fun AxQsEditFloatingTab(
 @Composable
 private fun AxEditableGrid(
     allTiles: List<EditTileViewModel>,
-    catalogReady: Boolean,
     editModeViewModel: EditModeViewModel,
     axQsViewModel: AxQsViewModel,
     controlPreview:
         @Composable (AxQsControl, AxQsSpan, Int, LunarisQsSliderStyle) -> Unit,
     layout: AxQsLayout,
     scrollState: ScrollState,
-    viewportBounds: State<Rect>,
+    viewportBounds: Rect,
     animateItemBounds: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -558,8 +537,7 @@ private fun AxEditableGrid(
     val saveSpan: (String, AxQsSpan) -> Unit = { id, span ->
         pendingSpans = pendingSpans + (id to span)
     }
-    val saveOrders: () -> Unit = save@{
-        if (!catalogReady) return@save
+    val saveOrders = {
         val positions = listState.positions()
         val controlOrder =
             listState.items.filter { it.section == AxQsGridSection.CONTROLS }.map { it.id }
@@ -935,7 +913,7 @@ private fun AxEditableGrid(
             }
         }
         val canAddItem: (AxAddItem) -> Boolean = { addGridItem(it) != null }
-        if (catalogReady) AxAvailableControls(
+        AxAvailableControls(
             allTiles = allTiles,
             currentIds = listState.items.flatMap { listOf(it.id) + it.value.memberSpecs }.toSet(),
             controlColumns = pickerControlColumns,

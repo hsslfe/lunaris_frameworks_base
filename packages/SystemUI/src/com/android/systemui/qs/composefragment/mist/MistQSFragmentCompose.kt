@@ -109,7 +109,6 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced
@@ -572,17 +571,6 @@ constructor(
         }
 
         val showQuickSettings = viewModel.isQsVisibleAndAnyShadeExpanded
-        val prepareEditor = showQuickSettings && viewModel.isQsFullyExpanded
-        val preparedEditorTiles = remember(prepareEditor) {
-            mutableStateOf<List<EditTileViewModel>?>(null)
-        }
-        LaunchedEffect(prepareEditor) {
-            if (prepareEditor) {
-                viewModel.containerViewModel.editModeViewModel.modularTiles().collect {
-                    preparedEditorTiles.value = it
-                }
-            }
-        }
         LaunchedEffect(showQuickSettings) {
             snapshotFlow {
                     useOverlayShadeHeader() &&
@@ -669,9 +657,7 @@ constructor(
 
                 scene(SceneKeys.EditMode) {
                     Box(Modifier.fillMaxSize()) {
-                        Element(SceneKeys.EditMode.rootElementKey, Modifier) {
-                            EditModeElement(allTiles = preparedEditorTiles.value)
-                        }
+                        Element(SceneKeys.EditMode.rootElementKey, Modifier) { EditModeElement() }
                         /*
                          * This provides the position of the bottom nav bar wrt to the root. As it's
                          * full screen (and the container view has the same bounds) this can be used to
@@ -1352,11 +1338,9 @@ constructor(
     }
 
     @Composable
-    private fun EditModeElement(
-        allTiles: List<EditTileViewModel>?,
-        modifier: Modifier = Modifier,
-    ) {
+    private fun EditModeElement(modifier: Modifier = Modifier) {
         val editModeViewModel = viewModel.containerViewModel.editModeViewModel
+        val allTiles by editModeViewModel.tiles.collectAsStateWithLifecycle(initialValue = null)
         val showPanelSettings by editModeViewModel.isPanelSettingsOpen.collectAsStateWithLifecycle()
         var panelSettingsLayout by rememberSaveable {
             mutableStateOf(if (viewModel.isInSplitShade) AxQsLayout.SPLIT_SHADE else AxQsLayout.QS)

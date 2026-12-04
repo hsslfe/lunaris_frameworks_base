@@ -41,7 +41,6 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import platform.test.runner.parameterized.ParameterizedAndroidJunit4
@@ -213,50 +212,6 @@ class TilesAvailabilityInteractorTest(flags: FlagsParameterization) : SysuiTestC
                 underTest.getUnavailableTiles(allTiles.map(TileSpec::create))
                 assertThat(createdTiles.map { it.tileSpec }).containsExactlyElementsIn(allTiles)
                 assertThat(createdTiles.all { it.isDestroyed }).isTrue()
-            }
-        }
-
-    @Test
-    @DisableFlags(FLAG_QS_NEW_TILES)
-    fun sessionCache_reusesResultsWithoutRetainingTiles() =
-        with(kosmos) {
-            testScope.runTest {
-                val specs = listOf(TileSpec.create(INTERNET_TILE_SPEC),
-                    TileSpec.create(FLASHLIGHT_TILE_SPEC))
-                var now = 0L
-                val cache = TilesAvailabilityInteractor.LegacyProbeCache { now }
-                val first = underTest.getUnavailableTiles(specs, cache)
-                assertThat(first).containsExactly(TileSpec.create(FLASHLIGHT_TILE_SPEC))
-                assertThat(createdTiles).hasSize(2)
-                assertThat(createdTiles.all { it.isDestroyed }).isTrue()
-
-                assertThat(underTest.getUnavailableTiles(specs, cache)).isEqualTo(first)
-                assertThat(createdTiles).hasSize(2)
-
-                now += 5_000L
-                underTest.getUnavailableTiles(specs, cache)
-                assertThat(createdTiles).hasSize(4)
-            }
-        }
-
-    @Test
-    @DisableFlags(FLAG_QS_NEW_TILES)
-    fun cancelledWarmup_stopsProbesAndKeepsCompletedResults() =
-        with(kosmos) {
-            testScope.runTest {
-                val specs = listOf(TileSpec.create(INTERNET_TILE_SPEC),
-                    TileSpec.create(FLASHLIGHT_TILE_SPEC))
-                val cache = TilesAvailabilityInteractor.LegacyProbeCache { 0L }
-                assertThat(withTimeoutOrNull(25L) {
-                    underTest.getUnavailableTiles(specs, cache)
-                }).isNull()
-                assertThat(createdTiles.map { it.tileSpec }).containsExactly(INTERNET_TILE_SPEC)
-                assertThat(createdTiles.all { it.isDestroyed }).isTrue()
-
-                assertThat(underTest.getUnavailableTiles(specs, cache))
-                    .containsExactly(TileSpec.create(FLASHLIGHT_TILE_SPEC))
-                assertThat(createdTiles.map { it.tileSpec })
-                    .containsExactly(INTERNET_TILE_SPEC, FLASHLIGHT_TILE_SPEC)
             }
         }
 
