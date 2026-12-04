@@ -216,7 +216,11 @@ constructor(
         fun notificationActions(items: List<IslandEvent.NotificationAction>) {
             items.forEach { item ->
                 send(item.action.actionIntent, item.action.isAuthenticationRequired)?.let {
-                    actions += PopupActionModel(item.label.toString(), it)
+                    actions += PopupActionModel(
+                        item.label.toString(),
+                        it,
+                        dismissOnLaunch = item.action.actionIntent?.isActivity == true,
+                    )
                 }
             }
         }
