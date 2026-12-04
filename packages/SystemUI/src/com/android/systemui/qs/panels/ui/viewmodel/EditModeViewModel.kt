@@ -83,6 +83,9 @@ constructor(
     val isEditing = _isEditing.asStateFlow()
 
     private val _isPanelSettingsOpen = MutableStateFlow(false)
+    // A direct Panel Settings session does not need the tile catalog. Once the
+    // editor has been visited, retain the catalog while switching between pages.
+    private val tileEditorRequested = MutableStateFlow(false)
 
     /** Retained during the editor's exit animation and reset when a new session starts. */
     val isPanelSettingsOpen = _isPanelSettingsOpen.asStateFlow()
@@ -108,7 +111,9 @@ constructor(
      *   cannot be created), and they won't be able to be added.
      */
     val tiles: Flow<List<EditTileViewModel>> =
-        isEditing.flatMapLatest { isEditing ->
+        combine(isEditing, tileEditorRequested) { editing, requested -> editing && requested }
+            .distinctUntilChanged()
+            .flatMapLatest { isEditing ->
             if (isEditing) {
                 val editTilesData = editTilesListInteractor.getTilesToEdit()
                 // Query only the non current platform tiles, as any current tile is clearly
@@ -183,6 +188,7 @@ constructor(
 
     fun startEditing(openPanelSettings: Boolean) {
         if (!isEditing.value) {
+            tileEditorRequested.value = !openPanelSettings
             _isPanelSettingsOpen.value = openPanelSettings
             uiEventLogger.log(QSEditEvent.QS_EDIT_OPEN)
         }
@@ -191,6 +197,7 @@ constructor(
 
     fun setPanelSettingsOpen(open: Boolean) {
         if (isEditing.value) {
+            if (!open) tileEditorRequested.value = true
             _isPanelSettingsOpen.value = open
         }
     }
