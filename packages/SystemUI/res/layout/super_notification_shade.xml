@@ -66,6 +66,16 @@
         android:clipChildren="false"
         />
 
+    <!-- Above the keyguard/depth wallpaper and below the notification stack.
+         The depth subject is inserted immediately after keyguard_root_view. -->
+    <com.android.systemui.axdynamicbar.ui.AxColorOsRevealDimView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:clickable="false"
+        android:focusable="false"
+        sysui:ignoreRightInset="true" />
+
     <!-- Shared container for the notification stack. Can be positioned by either
          the keyguard_root_view or notification_panel -->
     <com.android.systemui.statusbar.notification.stack.ui.view.SharedNotificationContainer
