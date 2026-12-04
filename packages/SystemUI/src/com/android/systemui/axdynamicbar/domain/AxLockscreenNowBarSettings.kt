@@ -70,7 +70,17 @@ data class AxLockscreenNowBarSettings(
     val progressColor: Int = 0,
     val progressGlow: Boolean = false,
     val progressAnimate: Boolean = true,
+    val musicHeight: Int = 58,
+    val musicWidth: Int = 180,
+    val musicCorners: Int = 100,
+    val musicRaise: Int = 0,
 ) {
+    /** Resolve geometry once for the displayed activity; every renderer uses the same fields. */
+    fun forEvent(event: IslandEvent?): AxLockscreenNowBarSettings =
+        if (enabled && (event is IslandEvent.Media || event is IslandEvent.NowPlaying)) {
+            copy(height = musicHeight, width = musicWidth, corners = musicCorners, raise = musicRaise)
+        } else this
+
     // Null means the Now Bar is disabled. An enabled bar can have no activity sources.
     val sourceTypes: Set<String>? = if (!enabled) null else buildSet {
         if (music) addAll(listOf("media", "now_playing"))
@@ -109,6 +119,8 @@ data class AxLockscreenNowBarSettings(
             "now_bar", "now_bar_look", "now_bar_material", "now_bar_color",
             "now_bar_opacity", "now_bar_outline", "now_bar_shadow", "now_bar_more",
             "now_bar_height", "now_bar_width", "now_bar_corners", "now_bar_raise",
+            "now_bar_music_height", "now_bar_music_width", "now_bar_music_corners",
+            "now_bar_music_raise",
             "now_bar_art", "now_bar_buttons", "now_bar_text", "now_bar_text_size",
             "now_bar_scroll_text", "now_bar_wave", "now_bar_music", "now_bar_timers", "now_bar_calls",
             "now_bar_live_updates", "now_bar_live_apps", "now_bar_scores",
@@ -209,6 +221,10 @@ data class AxLockscreenNowBarSettings(
                 progressColor = value("now_bar_fx_progress_color", 0),
                 progressGlow = on("now_bar_fx_progress_glow", false),
                 progressAnimate = on("now_bar_fx_progress_animate", true),
+                musicHeight = value("now_bar_music_height", 58).coerceIn(48, 96),
+                musicWidth = value("now_bar_music_width", 180).coerceIn(120, 420),
+                musicCorners = value("now_bar_music_corners", 100).coerceIn(20, 100),
+                musicRaise = value("now_bar_music_raise", 0).coerceIn(0, 40),
             )
         }
     }

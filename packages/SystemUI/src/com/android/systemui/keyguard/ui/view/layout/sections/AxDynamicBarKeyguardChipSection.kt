@@ -209,8 +209,12 @@ constructor(
                             }
                     }
                     scope.launch {
-                        combine(viewModel.isKeyguardExpanded, viewModel.isLowUdfps, viewModel.nowBarAppearance) { expanded, lowUdfps, style ->
-                            Triple(expanded, lowUdfps, if (style.enabled) style.raise else 0)
+                        combine(
+                            viewModel.isKeyguardExpanded, viewModel.isLowUdfps,
+                            viewModel.nowBarAppearance, viewModel.chipState, viewModel.keyguardBatteryInfo,
+                        ) { expanded, lowUdfps, style, state, battery ->
+                            val event = state?.nowBarDisplayEvent(battery.isCharging)
+                            Triple(expanded, lowUdfps, if (style.enabled) style.forEvent(event).raise else 0)
                         }.distinctUntilChanged().collect { (expanded, lowUdfps, _) ->
                             if (!expanded && !expandedExitPending) applyCollapsedLp(composeView, lowUdfps)
                         }
@@ -232,7 +236,10 @@ constructor(
     }
 
     private fun collapsedBottomMarginPx(): Int {
-        val style = viewModel.nowBarAppearance.value
+        val event = viewModel.chipState.value?.nowBarDisplayEvent(
+            viewModel.keyguardBatteryInfo.value.isCharging,
+        )
+        val style = viewModel.nowBarAppearance.value.forEvent(event)
         return extraBottomMarginPx(context) + if (style.enabled) style.raise.toFloat().dpToPx(context) else 0
     }
 
