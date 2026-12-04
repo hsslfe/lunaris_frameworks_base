@@ -1487,7 +1487,12 @@ public class StatusBarKeyguardViewManager implements RemoteInputController.Callb
              * by computing the hideImmediately boolean.
              */
             boolean hideImmediately = mCentralSurfaces.shouldKeyguardHideImmediately();
-            reset(hideImmediately);
+            // Returning from PIN must not depend on a notification expansion callback.
+            // Restricted shades and already-expanded panels can both ignore that request.
+            boolean dismissPin = mKeyguardSecurityModel.getSecurityMode(
+                    mSelectedUserInteractor.getSelectedUserId())
+                    == KeyguardSecurityModel.SecurityMode.PIN;
+            reset(hideImmediately || dismissPin);
             if (hideImmediately) {
                 mStatusBarStateController.setLeaveOpenOnKeyguardHide(false);
             } else {
