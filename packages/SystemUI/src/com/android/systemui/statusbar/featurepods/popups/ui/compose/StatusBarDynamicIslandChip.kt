@@ -639,39 +639,62 @@ private fun CollapsedGlyphBadge(
     badgeSize: Dp = 20.dp,
     iconSize: Dp = 13.dp,
 ) {
-    val transition = rememberInfiniteTransition(label = "collapsed_glyph")
-    val breathe by
-        transition.animateFloat(
-            initialValue = 0.92f,
-            targetValue = 1.08f,
-            animationSpec =
-                infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "breathe",
-        )
-    val recScale by
-        transition.animateFloat(
-            initialValue = 0.9f,
-            targetValue = 1.12f,
-            animationSpec =
-                infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "rec_scale",
-        )
-    val recAlpha by
-        transition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "rec_alpha",
-        )
-    val spin by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec =
-                infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart),
-            label = "spin",
-        )
+    val glyph = Modifier.size(iconSize)
+    val animatedGlyph =
+        when (content) {
+            is PopupContentModel.ScreenRecord -> {
+                val transition = rememberInfiniteTransition(label = "collapsed_glyph")
+                val recScale by
+                    transition.animateFloat(
+                        initialValue = 0.9f,
+                        targetValue = 1.12f,
+                        animationSpec =
+                            infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "rec_scale",
+                    )
+                val recAlpha by
+                    transition.animateFloat(
+                        initialValue = 0.45f,
+                        targetValue = 1f,
+                        animationSpec =
+                            infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "rec_alpha",
+                    )
+                glyph.graphicsLayer {
+                    scaleX = recScale
+                    scaleY = recScale
+                    alpha = recAlpha
+                }
+            }
+            is PopupContentModel.Stopwatch -> {
+                val transition = rememberInfiniteTransition(label = "collapsed_glyph")
+                val spin by
+                    transition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec =
+                            infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart),
+                        label = "spin",
+                    )
+                glyph.graphicsLayer { rotationZ = spin }
+            }
+            is PopupContentModel.Alarm -> {
+                val transition = rememberInfiniteTransition(label = "collapsed_glyph")
+                val breathe by
+                    transition.animateFloat(
+                        initialValue = 0.92f,
+                        targetValue = 1.08f,
+                        animationSpec =
+                            infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "breathe",
+                    )
+                glyph.graphicsLayer {
+                    scaleX = breathe
+                    scaleY = breathe
+                }
+            }
+            else -> glyph
+        }
 
     Box(
         modifier =
@@ -680,22 +703,7 @@ private fun CollapsedGlyphBadge(
     ) {
         Icon(
             icon = icon,
-            modifier =
-                Modifier.size(iconSize).graphicsLayer {
-                    when (content) {
-                        is PopupContentModel.ScreenRecord -> {
-                            scaleX = recScale
-                            scaleY = recScale
-                            alpha = recAlpha
-                        }
-                        is PopupContentModel.Stopwatch -> rotationZ = spin
-                        is PopupContentModel.Alarm -> {
-                            scaleX = breathe
-                            scaleY = breathe
-                        }
-                        else -> Unit
-                    }
-                },
+            modifier = animatedGlyph,
             tint = accent,
         )
     }
