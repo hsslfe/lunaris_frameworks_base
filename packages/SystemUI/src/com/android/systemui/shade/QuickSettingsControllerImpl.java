@@ -697,7 +697,15 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private void onNotificationScrolled(int newScrollPosition) {
+        updateNotificationShadeScroll(newScrollPosition);
         updateExpansionEnabledAmbient();
+    }
+
+    private void updateNotificationShadeScroll(int scrollY) {
+        if (mQs == null) return;
+        final boolean separateNotifications = isMistSeparateShade()
+                && mBarState == StatusBarState.SHADE;
+        mQs.setNotificationShadeScrollY(separateNotifications ? Math.max(0, scrollY) : 0);
     }
 
     @VisibleForTesting
@@ -1440,6 +1448,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 .setSeparateNotificationShade(isMistQsEnabled()
                         && mAxQsShadePolicy.get().getPanelMode().getValue() == AxQsPanelMode.SEPARATE);
         if (mQs == null) return;
+        updateNotificationShadeScroll(mAmbientState.getScrollY());
         boolean qsAllowed = !isLockscreenQsDisabled();
         mQs.setExpanded(qsAllowed && getExpanded());
 
@@ -2051,6 +2060,15 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 float realFraction = (mShadeExpandedFraction
                         - minFraction) / (1f - minFraction);
                 top *= MathUtils.saturate(realFraction / minFraction);
+            }
+            if (isMistSeparateNotificationShade() && mTransitioningToFullShadeProgress == 0f) {
+                // The overlay header is fixed; the notification stack's edge, however, follows
+                // scrollY. Do not let it expose rows on top of the header. The media
+                // scroll offset is bounded by the measured media section, never the clock.
+                final int protectedHeight = Math.max(0,
+                        qsPanelBottomY - mQs.getNotificationShadeScrollOffset());
+                top = Math.max(top, Math.round(protectedHeight
+                        * MathUtils.saturate(mShadeExpandedFraction)));
             }
         }
         return top;
