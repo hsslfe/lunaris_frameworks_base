@@ -157,9 +157,14 @@ internal fun LunarisBarSurface(
         colors.miniSurface.alpha + (settings.collapsedOpacity - colors.miniSurface.alpha) * restBlend
         else surfaceColor.alpha
     val outlineRotation = outlineRotationOverride ?: rememberBarOutlineRotation(effects, effectWidth)
+    val chipGlow = LocalBarChipGlow.current
+    val glowModifier = when {
+        !drawOuterGlow -> Modifier
+        mini && chipGlow != null -> barWindowOuterGlow(chipGlow, effects, shape, outlineRotation)
+        else -> Modifier.barOuterGlow(effects, shape, outlineRotation)
+    }
     Surface(
-        modifier = if (drawOuterGlow) modifier.barOuterGlow(effects, shape, outlineRotation)
-            else modifier,
+        modifier = modifier.then(glowModifier),
         shape = shape,
         color =
             if (customBackground || background != null || blur) Color.Transparent
