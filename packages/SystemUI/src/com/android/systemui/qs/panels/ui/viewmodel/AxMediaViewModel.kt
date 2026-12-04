@@ -157,11 +157,12 @@ constructor(
     }
 
     fun currentSession(surface: AxMediaSurface): MediaSessionModel? {
-        val visible = visibleSessions(surface)
-        return visible.firstOrNull { it.key == currentSession?.key } ?: visible.firstOrNull()
+        val selected = currentSession
+        return selected?.takeIf { it.isVisibleOn(surface) }
+            ?: activeSessions.firstOrNull { it.isVisibleOn(surface) }
     }
 
-    fun hasVisibleSessions(surface: AxMediaSurface): Boolean = visibleSessions(surface).isNotEmpty()
+    fun hasVisibleSessions(surface: AxMediaSurface): Boolean = activeSessions.any { it.isVisibleOn(surface) }
 
     fun sessionForKey(sessionKey: Any): MediaSessionModel? {
         return sessions.firstOrNull { it.key == sessionKey }
