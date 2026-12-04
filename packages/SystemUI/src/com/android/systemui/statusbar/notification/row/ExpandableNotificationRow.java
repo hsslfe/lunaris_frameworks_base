@@ -103,6 +103,7 @@ import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin.MenuItem
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
+import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.RedactionType;
 import com.android.systemui.statusbar.RemoteInputController;
 import com.android.systemui.statusbar.SmartReplyController;
@@ -3736,7 +3737,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
      * @return whether the view state is currently expanded.
      */
     public boolean isExpanded() {
-        return isExpanded(mMotoCompactPreview /* allowOnKeyguard */);
+        // Only an explicit user expansion may expand a ColorOS lockscreen row.
+        // isExpanded(boolean) still enforces the public/redacted layout.
+        final boolean colorOsUserExpansion = mOnKeyguard && !isDozing()
+                && !SceneContainerFlag.isEnabled()
+                && mHasUserChangedExpansion
+                && AxDynamicBarColorOsController.isColorOsNotificationModeEnabled()
+                && !NTForbiddenSwipeDownQSController.get(mContext).getForbiddenSwipeDownQS();
+        return isExpanded(mMotoCompactPreview || colorOsUserExpansion);
     }
 
     public boolean isExpanded(boolean allowOnKeyguard) {

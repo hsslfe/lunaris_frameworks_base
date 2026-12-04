@@ -14,6 +14,7 @@ import androidx.annotation.FloatRange
 import androidx.annotation.VisibleForTesting
 import com.android.systemui.Dumpable
 import com.android.systemui.ExpandHelper
+import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
 import com.android.systemui.Gefingerpoken
 import com.android.systemui.classifier.Classifier
 import com.android.systemui.classifier.FalsingCollector
@@ -287,8 +288,20 @@ constructor(
         touchHelper.expandCallback = nsslController.expandHelperCallback
     }
 
+    /**
+     * Keep notifications on the lockscreen when ColorOS-style reveal is enabled.
+     * Handheld combined/separate QS share this policy. Real large-screen split shade,
+     * AOD/pulse, unlocked shade and scene-based navigation retain their own routing.
+     */
+    fun isColorOsNotificationShadeBlocked(): Boolean =
+        !SceneContainerFlag.isEnabled && !useSplitShade &&
+            statusBarStateController.state == StatusBarState.KEYGUARD &&
+            !statusBarStateController.isDozing &&
+            AxDynamicBarColorOsController.isColorOsNotificationModeEnabled()
+
     /** @return true if the interaction is accepted, false if it should be cancelled */
     internal fun canDragDown(): Boolean {
+        if (isColorOsNotificationShadeBlocked()) return false
         return (statusBarStateController.state == StatusBarState.KEYGUARD ||
             nsslController.isInLockedDownShade()) && (isQsFullyCollapsed || useSplitShade)
             && !forbiddenSwipeDownQSController.getForbiddenSwipeDownQS()
@@ -394,6 +407,7 @@ constructor(
      * @param view The view to check or `null` to check if it's enabled at all
      */
     internal fun isDragDownEnabledForView(view: ExpandableView?): Boolean {
+        if (isColorOsNotificationShadeBlocked()) return false
         if (isDragDownAnywhereEnabled) {
             return true
         }
@@ -415,7 +429,8 @@ constructor(
     /** @return if drag down is enabled anywhere, not just on selected views. */
     internal val isDragDownAnywhereEnabled: Boolean
         get() =
-            (statusBarStateController.getState() == StatusBarState.KEYGUARD &&
+            (!isColorOsNotificationShadeBlocked() &&
+                statusBarStateController.getState() == StatusBarState.KEYGUARD &&
                 !keyguardBypassController.bypassEnabled &&
                 (isQsFullyCollapsed || useSplitShade))
 
@@ -538,6 +553,11 @@ constructor(
     fun goToLockedShade(expandedView: View?, needsQSAnimation: Boolean = true) {
         val isKeyguard = statusBarStateController.state == StatusBarState.KEYGUARD
         logger.logTryGoToLockedShade(isKeyguard)
+        // A row expansion is local in ColorOS mode, not a request to open shade.
+        // Keep explicit QS/accessibility expansion (no row) untouched.
+        if (expandedView is ExpandableNotificationRow && isColorOsNotificationShadeBlocked()) {
+            return
+        }
         if (isKeyguard) {
             val animationHandler: ((Long) -> Unit)?
             if (needsQSAnimation || useSplitShade) {
@@ -856,6 +876,10 @@ class DragDownHelper(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isDraggingDown) {
             return false
+        }
+        if (dragDownCallback.isColorOsNotificationShadeBlocked()) {
+            stopDragging()
+            return true
         }
         val y = event.y
         when (event.actionMasked) {

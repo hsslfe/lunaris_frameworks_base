@@ -629,16 +629,18 @@ public class NotificationShadeWindowViewController implements Dumpable {
                 if (mPanelExpansionInteractor.isFullyExpanded()
                         && !bouncerShowing
                         && !mStatusBarStateController.isDozing()) {
-                    if (mDragDownHelper.isDragDownEnabled()) {
-                        // When on lockscreen, if the touch originates at the top of the screen go
-                        // directly to QS and not the shade
-                        if (mStatusBarStateController.getState() == KEYGUARD
-                                && mQuickSettingsController.shouldQuickSettingsIntercept(
+                    final boolean dragDownEnabled = mDragDownHelper.isDragDownEnabled();
+                    // Header QS remains accessible even when the lockscreen's
+                    // notification drag-down transition has been disabled.
+                    if ((dragDownEnabled
+                            || mLockscreenShadeTransitionController.isColorOsNotificationShadeBlocked())
+                            && mStatusBarStateController.getState() == KEYGUARD
+                            && mQuickSettingsController.shouldQuickSettingsIntercept(
                                     ev.getX(), ev.getY(), 0)) {
-                            mShadeLogger.d("NSWVC: QS intercepted");
-                            return true;
-                        }
-
+                        mShadeLogger.d("NSWVC: QS intercepted");
+                        return true;
+                    }
+                    if (dragDownEnabled) {
                         // This handles drag down over lockscreen
                         boolean result = mDragDownHelper.onInterceptTouchEvent(ev);
                         if (result) {

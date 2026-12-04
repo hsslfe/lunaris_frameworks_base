@@ -510,6 +510,11 @@ constructor(
             _mediaBlurFractionStatic.value = clamped
         }
 
+        /** ColorOS lockscreen notification presentation owns its own reveal gesture. */
+        @JvmStatic
+        fun isColorOsNotificationModeEnabled(): Boolean =
+            INSTANCE?.isModeActive?.value == true
+
         @JvmStatic
         fun getOrNull(): AxDynamicBarColorOsController? = INSTANCE
 
