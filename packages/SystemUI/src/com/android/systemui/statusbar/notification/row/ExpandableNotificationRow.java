@@ -103,7 +103,6 @@ import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin.MenuItem
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
-import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.RedactionType;
 import com.android.systemui.statusbar.RemoteInputController;
 import com.android.systemui.statusbar.SmartReplyController;
@@ -491,6 +490,17 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private void toggleExpansionState(View v, boolean shouldLogExpandClickMetric) {
         if (doesNotificationNeedAuth() && !isOnKeyguard()) {
             promptAppUnlock();
+            return;
+        }
+        // Dispatch the expand request before changing any row/group geometry.
+        // The presenter will request keyguard dismissal and expand after unlock.
+        if (isOnKeyguard() && NTForbiddenSwipeDownQSController.get(mContext)
+                .isNotificationShadeRestricted()) {
+            if (NotificationBundleUi.isEnabled()) {
+                mOnExpandClickListener.onExpandClicked(this, mEntryAdapter, true);
+            } else {
+                mOnExpandClickListener.onExpandClicked(getEntryLegacy(), v, true);
+            }
             return;
         }
         if ((isBundle()
@@ -3737,14 +3747,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
      * @return whether the view state is currently expanded.
      */
     public boolean isExpanded() {
-        // Only an explicit user expansion may expand a ColorOS lockscreen row.
-        // isExpanded(boolean) still enforces the public/redacted layout.
-        final boolean colorOsUserExpansion = mOnKeyguard && !isDozing()
-                && !SceneContainerFlag.isEnabled()
-                && mHasUserChangedExpansion
-                && AxDynamicBarColorOsController.isColorOsNotificationModeEnabled()
-                && !NTForbiddenSwipeDownQSController.get(mContext).getForbiddenSwipeDownQS();
-        return isExpanded(mMotoCompactPreview || colorOsUserExpansion);
+        return isExpanded(mMotoCompactPreview /* allowOnKeyguard */);
     }
 
     public boolean isExpanded(boolean allowOnKeyguard) {

@@ -1483,6 +1483,9 @@ public final class NotificationPanelViewController implements
 
     @Override
     public void expandToNotifications() {
+        if (mLockscreenShadeTransitionController.isLockscreenNotificationShadeBlocked()) {
+            return;
+        }
         if (mSplitShadeEnabled && (isShadeFullyExpanded() || isExpandingOrCollapsing())) {
             return;
         }

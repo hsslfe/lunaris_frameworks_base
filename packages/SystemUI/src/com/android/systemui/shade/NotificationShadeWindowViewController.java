@@ -633,7 +633,7 @@ public class NotificationShadeWindowViewController implements Dumpable {
                     // Header QS remains accessible even when the lockscreen's
                     // notification drag-down transition has been disabled.
                     if ((dragDownEnabled
-                            || mLockscreenShadeTransitionController.isColorOsNotificationShadeBlocked())
+                            || mLockscreenShadeTransitionController.isLockscreenNotificationShadeBlocked())
                             && mStatusBarStateController.getState() == KEYGUARD
                             && mQuickSettingsController.shouldQuickSettingsIntercept(
                                     ev.getX(), ev.getY(), 0)) {
