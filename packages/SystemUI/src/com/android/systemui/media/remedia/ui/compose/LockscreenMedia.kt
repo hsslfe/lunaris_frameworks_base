@@ -38,6 +38,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 // Only the lockscreen media host can opt transport controls into the
 // explicitly revealed ColorOS tap path. Other media surfaces retain falsing.
 internal val LocalLockscreenMediaTransport = staticCompositionLocalOf { false }
+internal val LocalLockscreenArtworkGradient = staticCompositionLocalOf { false }
 
 internal fun isRevealedColorOsLockscreenMedia(): Boolean {
     val controller = AxDynamicBarColorOsController.getOrNull() ?: return false
@@ -81,6 +82,7 @@ fun LockscreenMedia(
         CompositionLocalProvider(
             LocalMediaButtonSquish provides true,
             LocalLockscreenMediaTransport provides true,
+            LocalLockscreenArtworkGradient provides artworkGradient,
             LocalMediaAnimationsEnabled provides (visible && allowed && active),
         ) {
             Media(

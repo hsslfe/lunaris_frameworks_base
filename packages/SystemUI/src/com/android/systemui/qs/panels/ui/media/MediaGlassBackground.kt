@@ -46,9 +46,25 @@ internal fun MediaGlassBackground(
     artworkColors: Boolean,
     shape: Shape,
 ) {
-    val artwork = session?.background
-    val fallback = session?.colorScheme?.primary
-    val track = Triple(session?.key, session?.title, session?.subtitle)
+    MediaGlassBackground(
+        artwork = session?.background,
+        fallback = session?.colorScheme?.primary,
+        track = Triple(session?.key, session?.title, session?.subtitle),
+        artworkColors = artworkColors,
+        shape = shape,
+    )
+}
+
+/** Shared by the native media card and the modular media styles. */
+@Composable
+internal fun MediaGlassBackground(
+    artwork: Icon?,
+    fallback: Color?,
+    track: Any?,
+    artworkColors: Boolean,
+    shape: Shape,
+    modifier: Modifier = Modifier.fillMaxSize(),
+) {
     val palette = remember(artwork, track, artworkColors, fallback) {
         mutableStateOf(NeutralGlass)
     }
@@ -78,8 +94,7 @@ internal fun MediaGlassBackground(
         )
     }
     Box(
-        Modifier.fillMaxSize()
-            .drawWithCache {
+        modifier.drawWithCache {
                 val base = Brush.verticalGradient(
                     0f to Color(0xFF171719),
                     0.27f to Color(0xFF09090B),
