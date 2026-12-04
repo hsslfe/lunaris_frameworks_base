@@ -65,7 +65,6 @@ import android.os.Trace;
 import android.os.UserHandle;
 import android.permission.PermissionManager;
 import android.text.TextUtils;
-import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Slog;
 import android.view.IWindow;
@@ -130,9 +129,6 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
     private String mRelayoutTag;
     private final InsetsSourceControl.Array mDummyControls =  new InsetsSourceControl.Array();
     final boolean mSetsUnrestrictedKeepClearAreas;
-    private final ArrayMap<IBinder, Float> mPendingWallpaperZoomOut = new ArrayMap<>();
-    private final Runnable mApplyPendingWallpaperZoomOut = this::applyPendingWallpaperZoomOut;
-    private boolean mApplyWallpaperZoomOutPending;
 
     public Session(WindowManagerService service, IWindowSessionCallback callback) {
         this(service, callback, Binder.getCallingPid(), Binder.getCallingUid());
@@ -606,31 +602,13 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
             throw new IllegalArgumentException("Zoom must be a valid float between 0 and 1: "
                     + zoom);
         }
+        // The caller already drives zoom with animation frames. An extra Handler hop
+        // delays the transform and can make it land after the corresponding app frame.
         synchronized (mService.mGlobalLock) {
-            mPendingWallpaperZoomOut.put(window, zoom);
-            if (!mApplyWallpaperZoomOutPending) {
-                mApplyWallpaperZoomOutPending = true;
-                mService.mH.post(mApplyPendingWallpaperZoomOut);
-            }
-        }
-    }
-
-    private void applyPendingWallpaperZoomOut() {
-        synchronized (mService.mGlobalLock) {
-            mApplyWallpaperZoomOutPending = false;
-            final int size = mPendingWallpaperZoomOut.size();
-            if (size == 0) {
-                return;
-            }
-            final ArrayMap<IBinder, Float> pending = new ArrayMap<>(mPendingWallpaperZoomOut);
-            mPendingWallpaperZoomOut.clear();
             final long ident = Binder.clearCallingIdentity();
             try {
-                for (int i = 0; i < size; i++) {
-                    final float zoom = pending.valueAt(i);
-                    actionOnWallpaper(pending.keyAt(i), (wpController, windowState) ->
-                            wpController.setWallpaperZoomOut(windowState, zoom));
-                }
+                actionOnWallpaper(window, (wpController, windowState) ->
+                        wpController.setWallpaperZoomOut(windowState, zoom));
             } finally {
                 Binder.restoreCallingIdentity(ident);
             }
