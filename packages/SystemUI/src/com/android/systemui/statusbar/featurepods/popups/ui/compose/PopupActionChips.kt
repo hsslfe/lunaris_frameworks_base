@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
@@ -34,8 +37,10 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionModel
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionRole
@@ -53,6 +58,14 @@ fun PopupActionChips(
 ) {
     val settings = LocalLunarisBarState.current.settings
     val scheme = MaterialTheme.colorScheme
+    val cardColors = LocalLunarisBarColors.current
+    // An opaque tonal action surface is distinct even on pure black/white cards.
+    // Derive contrast from the actual card color rather than the system theme alone.
+    val surface = cardColors.surface.copy(alpha = 1f)
+    val darkSurface = surface.luminance() < 0.179f
+    val neutral = (if (darkSurface) Color.White else Color.Black)
+        .copy(alpha = if (darkSurface) 0.23f else 0.18f)
+        .compositeOver(surface)
     val view = LocalView.current
     val dismissForLaunch = LocalLunarisBarDismissForLaunch.current
     FlowRow(
@@ -65,15 +78,11 @@ fun PopupActionChips(
                 when {
                     action.role == PopupActionRole.EndCall -> scheme.error
                     action.role == PopupActionRole.AnswerCall || action.emphasized -> accent
-                    else -> scheme.secondaryContainer
+                    else -> neutral
                 }
             val foreground =
-                when {
-                    action.role == PopupActionRole.EndCall -> scheme.onError
-                    action.role == PopupActionRole.AnswerCall || action.emphasized ->
-                        if (background.luminance() > 0.45f) Color.Black else Color.White
-                    else -> scheme.onSecondaryContainer
-                }
+                if (action.role == PopupActionRole.EndCall) scheme.onError
+                else if (background.luminance() > 0.179f) Color.Black else Color.White
             Button(
                 onClick = {
                     if (settings.isHapticsEnabled)
@@ -100,12 +109,15 @@ fun PopupActionChips(
                         if (action.role == PopupActionRole.AnswerCall) Icons.Default.Call
                         else Icons.Default.CallEnd,
                         contentDescription = null,
+                        modifier = Modifier.size(20.dp),
                     )
+                    Spacer(Modifier.width(8.dp))
                 }
                 Text(
                     action.label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
