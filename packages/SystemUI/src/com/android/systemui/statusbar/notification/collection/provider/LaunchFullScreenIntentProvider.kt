@@ -21,6 +21,9 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.util.ListenerSet
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * A class that enables communication of decisions to launch a notification's full screen intent.
@@ -31,6 +34,15 @@ class LaunchFullScreenIntentProvider @Inject constructor() {
         private const val TAG = "LaunchFullScreenIntentProvider"
     }
     private val listeners = ListenerSet<Listener>()
+
+    // Keep the actual launch decision for the lifetime of the notification. A
+    // fullScreenIntent merely being present does not mean it will be launched.
+    private val requestedKeys = MutableStateFlow<Set<String>>(emptySet())
+    val requestedFullScreenIntentKeys = requestedKeys.asStateFlow()
+
+    fun onNotificationRemoved(key: String) {
+        requestedKeys.update { it - key }
+    }
 
     /**
      * Registers a listener with this provider. These listeners will be updated whenever a full
@@ -50,6 +62,8 @@ class LaunchFullScreenIntentProvider @Inject constructor() {
      * registered listeners.
      */
     fun launchFullScreenIntent(entry: NotificationEntry) {
+        // Publish before dispatching the launch, which may wake/unlock the display.
+        requestedKeys.update { it + entry.key }
         if (listeners.isEmpty()) {
             // This should never happen, but we should definitely know if it does because having
             // no listeners would indicate that FSIs are getting entirely dropped on the floor.
