@@ -141,6 +141,7 @@ internal class MiuiQsPanelMotion(
     }
 
     fun updateBounds(value: Rect) {
+        if (bounds == value) return
         bounds = value
         updateHeader()
     }
@@ -148,6 +149,8 @@ internal class MiuiQsPanelMotion(
     fun updateGrid(geometry: MiuiQsGridGeometry, row: Int, origin: Offset) {
         geometry.origin = origin
         geometry.placed = true
+        val previous = grids[geometry]
+        if (previous?.first == row && previous.second == origin.y) return
         grids[geometry] = row to origin.y
         updateHeader()
     }

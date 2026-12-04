@@ -153,8 +153,8 @@ constructor(
         scrubbingTrack = null
     }
 
-    fun visibleSessions(surface: AxMediaSurface): List<MediaSessionModel> {
-        return activeSessions.filter { it.isVisibleOn(surface) }
+    fun visibleSessionCount(surface: AxMediaSurface): Int {
+        return activeSessions.count { it.isVisibleOn(surface) }
     }
 
     fun currentSession(surface: AxMediaSurface): MediaSessionModel? {
