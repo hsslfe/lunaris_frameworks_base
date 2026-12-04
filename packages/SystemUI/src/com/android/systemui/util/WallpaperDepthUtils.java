@@ -15,6 +15,9 @@
  */
 package com.android.systemui.util;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -129,6 +132,7 @@ public class WallpaperDepthUtils {
     private int mOffsetX;
     private int mOffsetY;
     private boolean mUnlocking;
+    private ValueAnimator mDepthFade;
 
     private int mBottomFadeDp = DEFAULT_BOTTOM_FADE_DP;
     private int mFadeCurvePercent = DEFAULT_FADE_CURVE_PERCENT;
@@ -294,10 +298,12 @@ public class WallpaperDepthUtils {
     }
 
     public void onUnlockCancelled() {
-        if (!mUnlocking) {
+        if (!mUnlocking && mDepthFade == null) {
             return;
         }
         mUnlocking = false;
+        cancelDepthFade();
+        applyWallpaperZoom();
         mLockScreenSubject.animate().cancel();
         mLockScreenSubject.setAlpha(1f);
         mLockScreenBackground.animate().cancel();
@@ -307,8 +313,8 @@ public class WallpaperDepthUtils {
     }
 
     public void onUnlockCompleted() {
-        mUnlocking = false;
-        updateSpatialEffectActive();
+        // Suppress queued visibility updates until the next keyguard entry.
+        onUnlockStarted();
     }
 
     public void onDozingChanged(boolean dozing) {
@@ -349,11 +355,7 @@ public class WallpaperDepthUtils {
             return;
         }
         mDynamicBarExpanded = expanded;
-        // The full wallpaper already includes the subject. Hide the clock overlay
-        // before the panel's first frame, keeping the background at its current tilt.
-        if (expanded && mLockScreenSubject != null) {
-            mLockScreenSubject.setVisibility(View.GONE);
-        }
+        // Keep both layers attached while the panel animates above the wallpaper.
         updateDepthWallpaperVisibility();
     }
 
@@ -463,8 +465,11 @@ public class WallpaperDepthUtils {
         if (mLockScreenSubject == null) {
             return;
         }
-        mLockScreenSubject.post(() -> mLockScreenSubject.setAlpha(
-                canShowAmbientWallpaper() ? 1f : subjectAlpha));
+        mLockScreenSubject.post(() -> {
+            if (mDepthFade == null) {
+                mLockScreenSubject.setAlpha(canShowAmbientWallpaper() ? 1f : subjectAlpha);
+            }
+        });
     }
 
     private void applyBottomFade() {
@@ -567,7 +572,7 @@ public class WallpaperDepthUtils {
     }
 
     private void applyWallpaperZoom() {
-        if (!mHasWallpaperZoom) return;
+        if (!mHasWallpaperZoom || mDepthFade != null) return;
         mSpatialEffectController.setWallpaperZoom(
                 mWallpaperZoomScale, mWallpaperZoomPivotX, mWallpaperZoomPivotY);
         if (canShowAmbientWallpaper()) {
@@ -596,7 +601,6 @@ public class WallpaperDepthUtils {
                 && mHasWallpaperZoom
                 && !mBouncerShowing
                 && !mGlanceableHubShowing
-                && (!mDynamicBarExpanded || mSpatialEffectEnabled)
                 && !mUnlocking
                 && mContext.getResources().getConfiguration().orientation
                         != Configuration.ORIENTATION_LANDSCAPE
@@ -606,7 +610,8 @@ public class WallpaperDepthUtils {
     private boolean canShowDepthWallpaper() {
         return canShowWallpaperLayers()
                 && !mDozing
-                && mScrimController.getState() == ScrimState.KEYGUARD;
+                && (mScrimController.getState() == ScrimState.KEYGUARD
+                        || mScrimController.getState() == ScrimState.SHADE_LOCKED);
     }
 
     private boolean canShowAmbientWallpaper() {
@@ -623,6 +628,7 @@ public class WallpaperDepthUtils {
         }
 
         mLockScreenSubject.post(() -> {
+            if (mDepthFade != null) return;
             ViewGroup parent = (ViewGroup) mLockScreenSubject.getParent();
             if (parent != null && mLockScreenBackground.getParent() == null) {
                 parent.addView(mLockScreenBackground, 0);
@@ -650,7 +656,7 @@ public class WallpaperDepthUtils {
                 applySubjectRenderEffect();
             }
             mLockScreenSubject.setVisibility(
-                    !mDynamicBarExpanded && (showDepth || showAmbient) ? View.VISIBLE : View.GONE);
+                    (showDepth || showAmbient) ? View.VISIBLE : View.GONE);
             mLockScreenBackground.setVisibility(
                     showDepth || showAmbient ? View.VISIBLE : View.GONE);
         });
@@ -682,32 +688,35 @@ public class WallpaperDepthUtils {
         }
 
         Runnable fade = () -> {
-            mLockScreenSubject.animate().cancel();
-
-            if (mLockScreenBackground != null) {
-                mLockScreenBackground.animate().cancel();
+            if (mDepthFade != null || (mLockScreenSubject.getVisibility() != View.VISIBLE
+                    && mLockScreenBackground.getVisibility() != View.VISIBLE)) {
+                return;
             }
-
-            mLockScreenSubject.animate()
-                    .alpha(0f)
-                    .setDuration(120)
-                    .withEndAction(() -> {
-                        mLockScreenSubject.setVisibility(View.GONE);
-                        mLockScreenSubject.setAlpha(1f);
-
-                        if (mLockScreenBackground != null) {
-                            mLockScreenBackground.setVisibility(View.GONE);
-                            mLockScreenBackground.setAlpha(1f);
-                        }
-                    })
-                    .start();
-
-            if (mLockScreenBackground != null) {
-                mLockScreenBackground.animate()
-                        .alpha(0f)
-                        .setDuration(120)
-                        .start();
-            }
+            // A single timeline keeps the foreground and background in the same frame.
+            // Leave the current pose and zoom in place until both layers are hidden.
+            final float subjectAlpha = mLockScreenSubject.getAlpha();
+            final float backgroundAlpha = mLockScreenBackground.getAlpha();
+            mDepthFade = ValueAnimator.ofFloat(1f, 0f);
+            mDepthFade.setDuration(120);
+            mDepthFade.addUpdateListener(animation -> {
+                float alpha = (float) animation.getAnimatedValue();
+                mLockScreenSubject.setAlpha(subjectAlpha * alpha);
+                mLockScreenBackground.setAlpha(backgroundAlpha * alpha);
+            });
+            mDepthFade.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animation != mDepthFade) return;
+                    mDepthFade = null;
+                    mLockScreenSubject.setVisibility(View.GONE);
+                    mLockScreenBackground.setVisibility(View.GONE);
+                    mLockScreenSubject.setAlpha(1f);
+                    mLockScreenBackground.setAlpha(1f);
+                    applyWallpaperZoom();
+                    updateSpatialEffectActive();
+                }
+            });
+            mDepthFade.start();
         };
         if (Looper.myLooper() == Looper.getMainLooper()) {
             fade.run();
@@ -718,8 +727,14 @@ public class WallpaperDepthUtils {
         updateSpatialEffectActive();
     }
 
+    private void cancelDepthFade() {
+        ValueAnimator fade = mDepthFade;
+        mDepthFade = null;
+        if (fade != null) fade.cancel();
+    }
+
     private void updateSpatialEffectActive() {
-        if (mSpatialEffectController == null) {
+        if (mSpatialEffectController == null || mDepthFade != null) {
             return;
         }
 
@@ -792,6 +807,7 @@ public class WallpaperDepthUtils {
             mLoadWallpaperTask.cancel(false);
             mLoadWallpaperTask = null;
         }
+        cancelDepthFade();
         mWallpaperLoaded = false;
         mLoadedBounds = null;
         mLoadedSubjectPath = null;
