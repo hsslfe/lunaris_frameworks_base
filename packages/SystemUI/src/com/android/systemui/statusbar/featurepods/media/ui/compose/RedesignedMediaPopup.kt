@@ -119,6 +119,8 @@ fun RedesignedMediaPopup(
                     is ArtworkStyleSeekBar -> {
                         bar.setBarColor(accent)
                         bar.setArtwork(artwork)
+                        bar.isScrubbing = scrubbing
+                        bar.setPlaybackState(playing)
                     }
                     is GradientWaveSeekBar -> {
                         bar.setTrackColor(accent)
