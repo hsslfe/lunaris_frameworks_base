@@ -135,6 +135,7 @@ import com.android.systemui.brightness.ui.compose.BrightnessSliderContainer
 import com.android.systemui.brightness.ui.compose.ContainerColors
 import com.android.systemui.compose.modifiers.sysUiResTagContainer
 import com.android.systemui.compose.modifiers.sysuiResTag
+import com.android.systemui.animation.ShadeInterpolation
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.initOnBackPressedDispatcherOwner
@@ -429,7 +430,13 @@ constructor(
                                     }
                                 }
                             }
-                            .graphicsLayer { alpha = viewModel.viewAlpha }
+                            .graphicsLayer {
+                                alpha = if (isSeparateShade) {
+                                    minOf(viewModel.viewAlpha, ShadeInterpolation.getContentAlpha(
+                                        viewModel.panelExpansionFraction
+                                    ))
+                                } else viewModel.viewAlpha
+                            }
                             .thenIf(!Flags.notificationShadeBlur()) {
                                 Modifier.offset {
                                     IntOffset(

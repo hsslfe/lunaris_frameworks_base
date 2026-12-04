@@ -22,8 +22,6 @@ import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotif
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,7 +32,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -219,34 +216,18 @@ constructor(
 
     val isOnKeyguard: StateFlow<Boolean> = interactor.isOnKeyguard
 
-    /**
-     * Only the Now Bar's idle Always-mode battery fallback waits after a screen
-     * wake. Real events stay immediately eligible for the normal entrance
-     * animation. Switching the screen off cancels the pending one-shot delay.
-     */
-    val idleBatteryWakeReady: StateFlow<Boolean> =
-        combine(
-            isOnKeyguard,
-            nowBarAppearance,
-            powerInteractor.isInteractive,
-        ) { onKeyguard, style, interactive ->
-            onKeyguard && interactive && style.enabled && style.charging &&
-                style.batteryMode == 1
-        }.distinctUntilChanged()
-            .flatMapLatest { alwaysModeAwake ->
-                flow {
-                    emit(false)
-                    if (alwaysModeAwake) {
-                        delay(IDLE_BATTERY_WAKE_GRACE_MS)
-                        emit(true)
-                    }
-                }
-            }
-            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+    val idleBatteryWakeReady = powerInteractor.isInteractive
 
     val shouldSuppressKeyguardIndication: StateFlow<Boolean> =
-        combine(isOnKeyguard, isKeyguardEnabled, nowBarAppearance) { onKeyguard, keyguardEnabled, nowBar ->
-            onKeyguard && keyguardEnabled && !nowBar.enabled
+        combine(isOnKeyguard, isKeyguardEnabled, nowBarAppearance, interactor.uiState,
+            keyguardBatteryInfo) { onKeyguard, keyguardEnabled, nowBar, state, battery ->
+            // Events survive doze even while their chips are hidden. Reserve the
+            // indication slot before the first awake frame is drawn.
+            onKeyguard && if (nowBar.enabled) {
+                (nowBar.charging && (nowBar.batteryMode == 1 || battery.isCharging)) ||
+                    (!state.manuallyHidden && state.events.any { nowBar.shows(it) &&
+                        (it !is IslandEvent.Charging || battery.isCharging) })
+            } else keyguardEnabled
         }.distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
@@ -388,7 +369,6 @@ constructor(
     }
 
     companion object {
-        private const val IDLE_BATTERY_WAKE_GRACE_MS = 550L
         private const val LOW_UDFPS_THRESHOLD = 0.93f
         private const val NO_OUTSIDE_COLLAPSE = -1L
         private const val SAME_GESTURE_TOLERANCE_MS = 100L
