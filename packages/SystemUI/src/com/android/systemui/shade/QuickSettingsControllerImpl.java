@@ -1250,6 +1250,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         if (mBarState == StatusBarState.SHADE && barState != StatusBarState.SHADE) {
             cancelShadeOverscroll();
         }
+        if (mBarState != barState) {
+            mShadeHeaderController.updateHeaderWallpaperExpansion(0f);
+        }
         mBarState = barState;
         updateQsSplitShadeState();
         updateQsFrameTranslation();
@@ -1725,6 +1728,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
         final boolean qsVisible = qsExpansionFraction > 0;
         final boolean qsOrQqsVisible = qqsVisible || qsVisible;
+        // Publish the current target even when an older clipping animation is
+        // still running. A closed shade must always publish zero.
+        mShadeHeaderController.updateHeaderWallpaperExpansion(
+                qsOrQqsVisible && !isLockscreenQsDisabled() && !mDozing
+                        ? (mBarState == KEYGUARD
+                                ? getLockscreenShadeDragProgress() : mShadeExpandedFraction)
+                        : 0f);
         // Keep the depth subject above keyguard content when QS is closed. Use the
         // current clipping target rather than the visibility captured by an old animator.
         ScrimUtils.get().setDepthWallpaperQsVisible(
