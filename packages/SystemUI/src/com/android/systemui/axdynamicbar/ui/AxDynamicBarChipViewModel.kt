@@ -46,13 +46,7 @@ data class AxDynamicBarChipState(
     val pinnedIndex: Int,
     val allEvents: List<IslandEvent>,
     val notificationAlert: IslandEvent.Notification? = null,
-) {
-    /** Keep the native anchor and Compose pill on the same activity, including charge teardown. */
-    fun nowBarDisplayEvent(isCharging: Boolean): IslandEvent? =
-        if (event is IslandEvent.Charging && !isCharging)
-            allEvents.firstOrNull { it !is IslandEvent.Charging }
-        else event
-}
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @SysUISingleton
