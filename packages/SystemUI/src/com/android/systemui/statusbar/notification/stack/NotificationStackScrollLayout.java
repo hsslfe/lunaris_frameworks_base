@@ -512,6 +512,9 @@ public class NotificationStackScrollLayout
             new MiuiNotificationShadeAnimator(this);
     private final ColorOsLockscreenRevealAnimator mColorOsRevealAnimator =
             new ColorOsLockscreenRevealAnimator(this);
+    private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+            .RevealContentSource mColorOsRevealContentSource =
+                    mColorOsRevealAnimator::hasRevealableContent;
     private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.Listener
             mColorOsRevealListener = (active, revealed) ->
             mColorOsRevealAnimator.updateState(active, revealed);
@@ -3371,6 +3374,9 @@ public class NotificationStackScrollLayout
         super.onViewRemoved(child);
         mMiuiShadeAnimator.remove(child);
         mColorOsRevealAnimator.remove(child);
+        if (mColorOsRevealAnimator.isRevealedAndActive()) {
+            reportColorOsRevealContent(mColorOsRevealAnimator.hasRevealableContent());
+        }
         // we only call our internal methods if this is actually a removal and not just a
         // notification which becomes a child notification
         ExpandableView expandableView = (ExpandableView) child;
@@ -6564,12 +6570,16 @@ public class NotificationStackScrollLayout
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                .registerRevealContentSource(mColorOsRevealContentSource);
         com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.registerListener(
                 mColorOsRevealListener);
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                .unregisterRevealContentSource(mColorOsRevealContentSource);
         com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.unregisterListener(
                 mColorOsRevealListener);
         mColorOsRevealAnimator.cancel();
@@ -6668,6 +6678,11 @@ public class NotificationStackScrollLayout
             }
         }
         return false;
+    }
+
+    void reportColorOsRevealContent(boolean available) {
+        com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.reportRevealContent(
+                mColorOsRevealContentSource, available);
     }
 
     boolean isInteractiveRevealedChild(ExpandableView child) {
