@@ -74,7 +74,7 @@ fun <T> AxQsGrid(
     staticItemId: String? = null,
     motionRowOffset: Int = 0,
     miuiEntranceVisible: () -> Boolean = { true },
-    onItemBounds: (String, Rect) -> Unit = { _, _ -> },
+    onItemBounds: ((String, Rect) -> Unit)? = null,
     onCells: ((List<AxQsGridCell>) -> Unit)? = null,
     content: @Composable (AxQsGridItem<T>) -> Unit,
 ) {
@@ -165,7 +165,8 @@ fun <T> AxQsGrid(
                             (physicalLeft + itemWidth).toFloat(), (top + itemHeight).toFloat(),
                         ),
                     )
-                    onItemBounds(
+                    // Live grids do not need editor hit-test rectangles.
+                    onItemBounds?.invoke(
                         placement.item.id,
                         Rect(
                             left = start.toFloat(),

@@ -6215,6 +6215,9 @@ public class NotificationStackScrollLayout
     }
 
     public void setPanelSwipeProgress(float progress, int width) {
+        if (mPanelSwipeProgress == progress && mPanelSwipeWidth == width) {
+            return;
+        }
         if (mPanelSwipeProgress < 0f) {
             mPanelSwipeFromQs = progress >= 0.5f;
         }
@@ -7663,10 +7666,11 @@ public class NotificationStackScrollLayout
         float swipeAlpha = mPanelSwipeInProgress && mPanelSwipeProgress >= 0f
                 ? 1f - LunarisQsMotion.panelSwipeAlpha(mPanelSwipeProgress) : 1f;
         float swipeOverflow = mPanelSwipeWidth * 0.25f;
-        int saveCount = swipeAlpha < 1f
+        int layerAlpha = Math.round(255f * swipeAlpha);
+        // Skip the offscreen alpha layer when it would be fully opaque.
+        int saveCount = layerAlpha < 255
                 ? canvas.saveLayerAlpha(-swipeOverflow, 0f,
-                        canvas.getWidth() + swipeOverflow, canvas.getHeight(),
-                        Math.round(255f * swipeAlpha)) : -1;
+                        canvas.getWidth() + swipeOverflow, canvas.getHeight(), layerAlpha) : -1;
         try {
             dispatchDrawContent(canvas);
         } finally {
@@ -7781,6 +7785,7 @@ public class NotificationStackScrollLayout
         float depth = (getTop() + child.getY()) / Math.max(1f, getRootView().getHeight());
         float translation = LunarisQsMotion.panelRowOffset(
                 mPanelSwipeProgress, mPanelSwipeFromQs, depth, mPanelSwipeWidth);
+        if (translation == 0f) return -1;
         int saveCount = canvas.save();
         canvas.translate(translation, 0f);
         return saveCount;
