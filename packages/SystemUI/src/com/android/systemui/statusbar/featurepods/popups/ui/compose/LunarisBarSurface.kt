@@ -122,8 +122,11 @@ internal fun LunarisBarSurface(
     val surfaceColor =
         if (resting) colors.miniSurface.copy(alpha = settings.collapsedOpacity)
         else if (mini) colors.miniSurface else colors.surface
+    // Resolve the custom color at the drawing surface, after activity palette overrides.
+    val customOutline = settings.outlineColor
+    val outlineColor = if (customOutline != 0) Color(customOutline) else colors.outline
     // Idle borders keep their independent width and visibility settings.
-    val restingOutline = if (settings.outlineColor != 0) colors.outline else surfaceColor
+    val restingOutline = if (customOutline != 0) outlineColor else surfaceColor
     val foreground = if (mini) colors.miniContent else colors.content
     val blur = !mini && settings.enabled("capsule_blur", false)
     val elevation = if (settings.shadow(colors.dark)) settings.shadowElevation.dp else 0.dp
@@ -151,12 +154,12 @@ internal fun LunarisBarSurface(
             else if (resting) 0.dp else if (mini) minOf(elevation, 4.dp) else elevation,
         border =
             if (blendedBorder != null && blendedBorder > 0f)
-                BorderStroke(blendedBorder.dp, lerp(colors.outline, restingOutline, restBlend!!))
+                BorderStroke(blendedBorder.dp, lerp(outlineColor, restingOutline, restBlend!!))
             else if (restBlend != null) null
             else if (resting && settings.collapsedBorder > 0)
                 BorderStroke(settings.collapsedBorder.dp, restingOutline)
             else if (!resting && settings.outline(colors.dark) && settings.outlineWidth > 0f)
-                BorderStroke(settings.outlineWidth.dp, colors.outline)
+                BorderStroke(settings.outlineWidth.dp, outlineColor)
             else null,
     ) {
         Box(propagateMinConstraints = true) {
