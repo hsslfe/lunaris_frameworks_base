@@ -48,6 +48,21 @@ data class AxDynamicBarChipState(
     val notificationAlert: IslandEvent.Notification? = null,
 )
 
+/** Select the legacy keyguard event consistently for indication and battery ownership. */
+internal fun AxDynamicBarChipState?.legacyKeyguardEvent(
+    dynamicBar: Boolean,
+    musicPill: Boolean,
+): IslandEvent? {
+    val state = this ?: return null
+    val rawEvent = state.notificationAlert ?: state.event
+    return when {
+        !dynamicBar -> state.allEvents.firstOrNull { musicPill && it is IslandEvent.Media }
+        musicPill -> rawEvent
+        rawEvent is IslandEvent.Media -> state.allEvents.firstOrNull { it !is IslandEvent.Media }
+        else -> rawEvent
+    }
+}
+
 /** A null owner message represents the compact idle battery, not an activity. */
 data class NowBarIdleContent(val ownerText: String? = null)
 
@@ -251,16 +266,23 @@ constructor(
         .distinctUntilChanged().stateIn(applicationScope, SharingStarted.Eagerly, false)
 
 
+    private val legacyKeyguardActivity = combine(
+        chipState, isKeyguardEnabled, isKeyguardMusicPillEnabled,
+    ) { state, enabled, music -> state.legacyKeyguardEvent(enabled, music) != null }
+        .distinctUntilChanged()
+
     val shouldSuppressKeyguardIndication: StateFlow<Boolean> =
         combine(isOnKeyguard, isKeyguardEnabled, nowBarAppearance, interactor.uiState,
-            keyguardBatteryInfo) { onKeyguard, keyguardEnabled, nowBar, state, battery ->
+            combine(keyguardBatteryInfo, keyguardBatteryChipMode, legacyKeyguardActivity) {
+                battery, mode, active -> Triple(battery, mode, active)
+            }) { onKeyguard, keyguardEnabled, nowBar, state, (battery, mode, active) ->
             // Events survive doze even while their chips are hidden. Reserve the
             // indication slot before the first awake frame is drawn.
             onKeyguard && if (nowBar.enabled) {
                 (nowBar.charging && battery.isCharging) ||
                     (!state.manuallyHidden && state.events.any { nowBar.shows(it) &&
                         (it !is IslandEvent.Charging || battery.isCharging) })
-            } else keyguardEnabled
+            } else keyguardEnabled && (active || (mode > 0 && battery.isCharging))
         }.distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
@@ -331,6 +353,40 @@ constructor(
                 emit(content)
             }
             .stateIn(applicationScope, SharingStarted.Eagerly, null)
+
+    // The legacy bar has its own battery mode (0 off, 1 charging, 2 always).
+    // Share the idle timeout with Now Bar, without changing the status bar.
+    val legacyKeyguardBatteryVisible: StateFlow<Boolean> =
+        combine(
+            combine(isOnKeyguard, isKeyguardEnabled, nowBarAppearance,
+                interactor.isDozing, idleBatteryWakeReady) { locked, enabled, style, dozing, ready ->
+                locked && enabled && !style.enabled && !dozing && ready
+            },
+            combine(keyguardExpansion.isExpanded, interactor.isBouncerShowing,
+                isKeyguardColorOsRevealed) { expanded, bouncer, revealed ->
+                expanded || bouncer || revealed
+            },
+            combine(keyguardBatteryInfo, keyguardBatteryChipMode) { info, mode ->
+                info.isCharging to mode
+            },
+            legacyKeyguardActivity,
+            hasVisibleKeyguardText,
+        ) { eligible, blocked, (charging, mode), activity, text ->
+            when {
+                !eligible || blocked || activity || mode <= 0 -> 0
+                charging -> 2
+                mode > 1 && !text -> 1
+                else -> 0
+            }
+        }.distinctUntilChanged()
+            .transformLatest { mode ->
+                if (mode == 1) {
+                    emit(false)
+                    delay(IDLE_BATTERY_RETURN_DELAY_MS)
+                }
+                emit(mode != 0)
+            }
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
     val isKeyguardChipVisible: StateFlow<Boolean> =
         combine(

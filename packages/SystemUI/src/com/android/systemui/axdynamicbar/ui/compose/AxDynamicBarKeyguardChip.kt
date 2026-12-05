@@ -125,6 +125,8 @@ import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.axdynamicbar.shared.*
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
+import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipState
+import com.android.systemui.axdynamicbar.ui.legacyKeyguardEvent
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
 import android.content.Context
@@ -208,6 +210,12 @@ fun AxDynamicBarKeyguardChip(
     }
 }
 
+private data class LegacyKeyguardPill(
+    val event: IslandEvent? = null,
+    val chipState: AxDynamicBarChipState? = null,
+    val battery: Boolean = false,
+)
+
 @Composable
 private fun LegacyAxDynamicBarKeyguardChip(
     viewModel: AxDynamicBarChipViewModel,
@@ -227,6 +235,13 @@ private fun LegacyAxDynamicBarKeyguardChip(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val batteryString by viewModel.batteryString.collectAsStateWithLifecycle()
     val isKeyguardDynamicBarEnabled = isKeyguardEnabled
+    val batteryVisible by viewModel.legacyKeyguardBatteryVisible.collectAsStateWithLifecycle()
+    val displayEvent = state.legacyKeyguardEvent(isKeyguardDynamicBarEnabled, isKeyguardMusicPillEnabled)
+    val presentation = when {
+        displayEvent != null -> LegacyKeyguardPill(event = displayEvent, chipState = state)
+        isKeyguardDynamicBarEnabled && batteryVisible -> LegacyKeyguardPill(battery = true)
+        else -> LegacyKeyguardPill()
+    }
 
     val motionScheme = MaterialTheme.motionScheme
     val expandableController = rememberExpandableController(color = Color.Transparent, shape = ChipShape)
@@ -398,37 +413,14 @@ private fun LegacyAxDynamicBarKeyguardChip(
                     }
                 },
         ) {
-            val chipState = state
-            if (chipState != null) {
-                val rawEvent = chipState.notificationAlert ?: chipState.event
-                val displayEvent: com.android.systemui.islandevents.model.IslandEvent? =
-                    when {
-                        !isKeyguardDynamicBarEnabled -> chipState.allEvents.firstOrNull {
-                            isKeyguardMusicPillEnabled && it is IslandEvent.Media
-                        }
-                        isKeyguardMusicPillEnabled -> rawEvent
-                        rawEvent is com.android.systemui.islandevents.model.IslandEvent.Media -> {
-                            chipState.allEvents.firstOrNull { it !is com.android.systemui.islandevents.model.IslandEvent.Media }
-                        }
-                        else -> rawEvent
-                    }
-
-                if (displayEvent == null) {
-                    if (isKeyguardDynamicBarEnabled) {
-                        KeyguardBatteryChip(
-                            batteryInfo,
-                            keyguardBatteryChipMode,
-                            batteryString,
-                            viewModel.keyguardExpansion::expandCharging,
-                            modifier,
-                        )
-                    }
-                    return@AnimatedVisibility
-                }
-
-                AnimatedContent(
-                    targetState = displayEvent,
-                    transitionSpec = {
+            AnimatedContent(
+                targetState = presentation,
+                transitionSpec = {
+                    if (initialState.battery || targetState.battery) {
+                        val enterDelay = if (initialState.battery || initialState.event != null) 110 else 0
+                        (fadeIn(tween(160, delayMillis = enterDelay, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(110, easing = FastOutSlowInEasing))) using SizeTransform(clip = false)
+                    } else {
                         (fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(
                             initialScale = 0.95f,
                             animationSpec = motionScheme.defaultSpatialSpec(),
@@ -436,10 +428,22 @@ private fun LegacyAxDynamicBarKeyguardChip(
                             targetScale = 0.95f,
                             animationSpec = motionScheme.fastSpatialSpec(),
                         )) using SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> motionScheme.defaultSpatialSpec() })
-                    },
-                    contentKey = { it::class.simpleName },
-                    label = "keyguard_chip_event",
-                ) { event ->
+                    }
+                },
+                contentAlignment = Alignment.BottomCenter,
+                contentKey = { pill ->
+                    if (pill.battery) "battery" else pill.event?.let { it::class.simpleName } ?: "empty"
+                },
+                label = "keyguard_chip_event",
+            ) { pill ->
+                val event = pill.event
+                val chipState = pill.chipState
+                if (pill.battery) {
+                    KeyguardBatteryChip(
+                        batteryInfo, keyguardBatteryChipMode, batteryString,
+                        viewModel.keyguardExpansion::expandCharging, modifier,
+                    )
+                } else if (event != null && chipState != null) {
                     val rawAccent = chipAccentColorFor(event)
                     val accent by animateColorAsState(
                         rawAccent,
@@ -490,15 +494,9 @@ private fun LegacyAxDynamicBarKeyguardChip(
                             aospChipExpandable = expandable,
                         )
                     }
+                } else {
+                    Box(Modifier)
                 }
-            } else if (isKeyguardDynamicBarEnabled) {
-                KeyguardBatteryChip(
-                    batteryInfo,
-                    keyguardBatteryChipMode,
-                    batteryString,
-                    viewModel.keyguardExpansion::expandCharging,
-                    modifier,
-                )
             }
         }
         }
