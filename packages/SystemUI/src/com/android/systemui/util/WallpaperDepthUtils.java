@@ -15,9 +15,6 @@
  */
 package com.android.systemui.util;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -132,7 +129,6 @@ public class WallpaperDepthUtils {
     private int mOffsetX;
     private int mOffsetY;
     private boolean mUnlocking;
-    private ValueAnimator mDepthFade;
 
     private int mBottomFadeDp = DEFAULT_BOTTOM_FADE_DP;
     private int mFadeCurvePercent = DEFAULT_FADE_CURVE_PERCENT;
@@ -297,27 +293,11 @@ public class WallpaperDepthUtils {
         updateSpatialEffectActive();
     }
 
-    /** Hold the existing scene until the remote wallpaper surfaces are ready. */
-    public void holdForBiometricUnlock() {
-        if (mLockScreenBackground.getVisibility() != View.VISIBLE
-                || mLockScreenBackground.getBackground() == null) {
-            return;
-        }
-        onUnlockStarted();
-        if (mDepthFade != null) mDepthFade.pause();
-    }
-
-    public void releaseBiometricHold() {
-        if (mDepthFade != null && mDepthFade.isPaused()) mDepthFade.resume();
-    }
-
     public void onUnlockCancelled() {
-        if (!mUnlocking && mDepthFade == null) {
+        if (!mUnlocking) {
             return;
         }
         mUnlocking = false;
-        cancelDepthFade();
-        applyWallpaperZoom();
         mLockScreenSubject.animate().cancel();
         mLockScreenSubject.setAlpha(1f);
         mLockScreenBackground.animate().cancel();
@@ -327,8 +307,8 @@ public class WallpaperDepthUtils {
     }
 
     public void onUnlockCompleted() {
-        // Suppress queued visibility updates until the next keyguard entry.
-        onUnlockStarted();
+        mUnlocking = false;
+        updateSpatialEffectActive();
     }
 
     public void onDozingChanged(boolean dozing) {
@@ -476,11 +456,8 @@ public class WallpaperDepthUtils {
         if (mLockScreenSubject == null) {
             return;
         }
-        mLockScreenSubject.post(() -> {
-            if (mDepthFade == null) {
-                mLockScreenSubject.setAlpha(canShowAmbientWallpaper() ? 1f : subjectAlpha);
-            }
-        });
+        mLockScreenSubject.post(() -> mLockScreenSubject.setAlpha(
+                canShowAmbientWallpaper() ? 1f : subjectAlpha));
     }
 
     private void applyBottomFade() {
@@ -583,7 +560,7 @@ public class WallpaperDepthUtils {
     }
 
     private void applyWallpaperZoom() {
-        if (!mHasWallpaperZoom || mDepthFade != null) return;
+        if (!mHasWallpaperZoom) return;
         mSpatialEffectController.setWallpaperZoom(
                 mWallpaperZoomScale, mWallpaperZoomPivotX, mWallpaperZoomPivotY);
         if (canShowAmbientWallpaper()) {
@@ -639,7 +616,6 @@ public class WallpaperDepthUtils {
         }
 
         mLockScreenSubject.post(() -> {
-            if (mDepthFade != null) return;
             ViewGroup parent = (ViewGroup) mLockScreenSubject.getParent();
             if (parent != null && mLockScreenBackground.getParent() == null) {
                 parent.addView(mLockScreenBackground, 0);
@@ -699,53 +675,32 @@ public class WallpaperDepthUtils {
         }
 
         Runnable fade = () -> {
-            if (mDepthFade != null || (mLockScreenSubject.getVisibility() != View.VISIBLE
-                    && mLockScreenBackground.getVisibility() != View.VISIBLE)) {
-                return;
-            }
-            // Keep both layers aligned, but let spatial wallpaper ease back toward
-            // the original photo before fading into the home wallpaper.
-            final float subjectAlpha = mLockScreenSubject.getAlpha();
-            final float backgroundAlpha = mLockScreenBackground.getAlpha();
-            final boolean settleSpatial = mUnlocking && mSpatialEffectEnabled
-                    && mLockScreenSubject.getVisibility() == View.VISIBLE
-                    && mLockScreenBackground.getVisibility() == View.VISIBLE;
-            mDepthFade = ValueAnimator.ofFloat(0f, 1f);
-            mDepthFade.setDuration(settleSpatial ? 260L : 120L);
-            mDepthFade.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                private boolean mSettleStarted;
+            mLockScreenSubject.animate().cancel();
 
-                @Override
-                public void onAnimationUpdate(ValueAnimator animation) {
-                    float progress = (float) animation.getAnimatedValue();
-                    // Start on the first advancing frame, not while a biometric
-                    // handoff has paused the fade at its initial pose.
-                    if (settleSpatial && !mSettleStarted && progress > 0f
-                            && !animation.isPaused()) {
-                        mSettleStarted = true;
-                        mSpatialEffectController.settleForUnlock(220L);
-                    }
-                    float alpha = settleSpatial
-                            ? 1f - MathUtils.constrain((progress - 0.20f) / 0.80f, 0f, 1f)
-                            : 1f - progress;
-                    mLockScreenSubject.setAlpha(subjectAlpha * alpha);
-                    mLockScreenBackground.setAlpha(backgroundAlpha * alpha);
-                }
-            });
-            mDepthFade.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    if (animation != mDepthFade) return;
-                    mDepthFade = null;
-                    mLockScreenSubject.setVisibility(View.GONE);
-                    mLockScreenBackground.setVisibility(View.GONE);
-                    mLockScreenSubject.setAlpha(1f);
-                    mLockScreenBackground.setAlpha(1f);
-                    applyWallpaperZoom();
-                    updateSpatialEffectActive();
-                }
-            });
-            mDepthFade.start();
+            if (mLockScreenBackground != null) {
+                mLockScreenBackground.animate().cancel();
+            }
+
+            mLockScreenSubject.animate()
+                    .alpha(0f)
+                    .setDuration(120)
+                    .withEndAction(() -> {
+                        mLockScreenSubject.setVisibility(View.GONE);
+                        mLockScreenSubject.setAlpha(1f);
+
+                        if (mLockScreenBackground != null) {
+                            mLockScreenBackground.setVisibility(View.GONE);
+                            mLockScreenBackground.setAlpha(1f);
+                        }
+                    })
+                    .start();
+
+            if (mLockScreenBackground != null) {
+                mLockScreenBackground.animate()
+                        .alpha(0f)
+                        .setDuration(120)
+                        .start();
+            }
         };
         if (Looper.myLooper() == Looper.getMainLooper()) {
             fade.run();
@@ -756,14 +711,8 @@ public class WallpaperDepthUtils {
         updateSpatialEffectActive();
     }
 
-    private void cancelDepthFade() {
-        ValueAnimator fade = mDepthFade;
-        mDepthFade = null;
-        if (fade != null) fade.cancel();
-    }
-
     private void updateSpatialEffectActive() {
-        if (mSpatialEffectController == null || mDepthFade != null) {
+        if (mSpatialEffectController == null) {
             return;
         }
 
@@ -836,7 +785,6 @@ public class WallpaperDepthUtils {
             mLoadWallpaperTask.cancel(false);
             mLoadWallpaperTask = null;
         }
-        cancelDepthFade();
         mWallpaperLoaded = false;
         mLoadedBounds = null;
         mLoadedSubjectPath = null;
