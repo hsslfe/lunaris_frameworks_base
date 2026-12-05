@@ -1,6 +1,11 @@
 package com.android.systemui.axdynamicbar.data.source
 
+import android.app.UriGrantsManager
+import android.content.ContentProvider
+import android.content.ContentResolver
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -9,9 +14,13 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.net.Uri
 import android.media.session.MediaSessionManager as SystemMediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
 import android.os.SystemClock
 import android.util.Log
 import com.android.systemui.islandevents.model.IslandEvent
@@ -28,6 +37,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+
+/** Artwork taken from a single, identified media-session metadata snapshot. */
+internal data class LegacyKeyguardArtwork(
+    val packageName: String,
+    val track: String,
+    val artist: String,
+    val drawable: Drawable?,
+) {
+    fun matches(event: IslandEvent.Media): Boolean =
+        packageName == event.packageName && track == event.track && artist == event.artist
+}
 
 @SysUISingleton
 class MediaIslandManager
@@ -66,6 +86,141 @@ constructor(
 
     private var mediaControllerCallback: MediaController.Callback? = null
 
+    // Only the legacy lockscreen Dynamic Bar consumes this stream. Do not change
+    // the shared mediaEvent or its Now Bar / status-bar artwork behavior.
+    private val _legacyKeyguardArtwork = MutableStateFlow<LegacyKeyguardArtwork?>(null)
+    internal val legacyKeyguardArtwork = _legacyKeyguardArtwork.asStateFlow()
+    private var legacyArtworkActive = false
+
+    private data class LegacyArtworkRequest(
+        val token: MediaSession.Token,
+        val packageName: String,
+        val track: String,
+        val artist: String,
+        val mediaId: String?,
+        val bitmap: Bitmap?,
+        val bitmapGeneration: Int,
+        val uris: List<String>,
+    )
+
+    @Volatile private var legacyArtworkRequest: LegacyArtworkRequest? = null
+
+    private fun onArtworkMain(block: () -> Unit) {
+        if (Looper.myLooper() == mainHandler.looper) block()
+        else mainHandler.post { block() }
+    }
+
+    internal fun setLegacyKeyguardArtworkActive(active: Boolean) = onArtworkMain {
+        if (legacyArtworkActive != active) {
+            legacyArtworkActive = active
+            if (active) refreshLegacyKeyguardArtwork()
+            else clearLegacyKeyguardArtwork()
+        }
+    }
+
+    private fun clearLegacyKeyguardArtwork() {
+        legacyArtworkRequest = null
+        _legacyKeyguardArtwork.value = null
+    }
+
+    private fun refreshLegacyKeyguardArtwork() = onArtworkMain {
+        if (legacyArtworkActive && listening) {
+            val controller = activeMediaController
+            if (controller == null) clearLegacyKeyguardArtwork()
+            else publishLegacyKeyguardArtwork(controller,
+                runCatching { controller.metadata }.getOrNull())
+        }
+    }
+
+    private fun publishLegacyKeyguardArtwork(controller: MediaController, metadata: MediaMetadata?) {
+        if (!legacyArtworkActive || !listening || activeMediaController !== controller) return
+        val key = mediaTrackKey(metadata)
+        if (metadata == null || key == null || key.first.isBlank()) {
+            clearLegacyKeyguardArtwork()
+            return
+        }
+        val bitmap = (metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON))
+            ?.takeUnless { it.isRecycled }
+        val request = LegacyArtworkRequest(
+            controller.sessionToken, controller.packageName, key.first, key.second,
+            metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID), bitmap,
+            bitmap?.generationId ?: 0,
+            listOfNotNull(
+                metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI),
+                metadata.getString(MediaMetadata.METADATA_KEY_ART_URI),
+                metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI),
+            ).filter { it.isNotBlank() }.distinct(),
+        )
+        val previous = legacyArtworkRequest
+        if (previous == request) return
+        legacyArtworkRequest = request
+
+        // Never inherit artwork from another track/session. A track with no
+        // image yet has a neutral placeholder, rather than a misleading cover.
+        val sameTrack = previous != null && previous.token == request.token &&
+            previous.track == request.track && previous.artist == request.artist &&
+            previous.mediaId == request.mediaId
+        val artwork = bitmap?.let { BitmapDrawable(context.resources, it) }
+            ?: _legacyKeyguardArtwork.value?.drawable?.takeIf { sameTrack && request.uris.isEmpty() }
+        _legacyKeyguardArtwork.value =
+            LegacyKeyguardArtwork(request.packageName, request.track, request.artist, artwork)
+        if (bitmap != null || request.uris.isEmpty()) return
+
+        // URI-only players are supported without doing image decoding on the UI
+        // thread. Check the session owner's access just as the media pipeline does.
+        backgroundExecutor.execute {
+            if (legacyArtworkRequest !== request) return@execute
+            val decoded = request.uris.firstNotNullOfOrNull { raw ->
+                if (legacyArtworkRequest !== request) null
+                else loadLegacyArtworkUri(request, raw)
+            }
+            mainHandler.post {
+                if (legacyArtworkRequest === request && legacyArtworkActive && listening &&
+                    activeMediaController?.sessionToken == request.token && decoded != null) {
+                    _legacyKeyguardArtwork.value = LegacyKeyguardArtwork(
+                        request.packageName, request.track, request.artist,
+                        BitmapDrawable(context.resources, decoded),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadLegacyArtworkUri(request: LegacyArtworkRequest, raw: String): Bitmap? {
+        return try {
+            val uri = Uri.parse(raw)
+            val uid = request.token.uid
+            val userId = UserHandle.getUserId(uid)
+            // Do not read arbitrary file paths or network URLs on behalf of apps.
+            if (uri.scheme != ContentResolver.SCHEME_CONTENT &&
+                !(uri.scheme == ContentResolver.SCHEME_ANDROID_RESOURCE &&
+                    uri.authority == request.packageName)) return null
+            UriGrantsManager.getService().checkGrantUriPermission_ignoreNonSystem(
+                uid, request.packageName, ContentProvider.getUriWithoutUserId(uri),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION, ContentProvider.getUserIdFromUri(uri, userId),
+            )
+            val resolver = context.createContextAsUser(UserHandle.of(userId), 0).contentResolver
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val width = info.size.width
+                val height = info.size.height
+                val scale = minOf(1f, 1024f / maxOf(width, height).coerceAtLeast(1))
+                decoder.setTargetSize(
+                    (width * scale).toInt().coerceAtLeast(1),
+                    (height * scale).toInt().coerceAtLeast(1),
+                )
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Unable to load keyguard artwork", e)
+            null
+        } catch (e: OutOfMemoryError) {
+            Log.w(TAG, "Unable to allocate keyguard artwork", e)
+            null
+        }
+    }
+
     private inner class SessionCallback : MediaController.Callback() {
         private fun isCurrent(): Boolean = listening && mediaControllerCallback === this
 
@@ -76,7 +231,9 @@ constructor(
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            if (isCurrent() && metadata != null && _mediaEvent.value == null) {
+            if (!isCurrent()) return
+            activeMediaController?.let { publishLegacyKeyguardArtwork(it, metadata) }
+            if (metadata != null && _mediaEvent.value == null) {
                 restorePausedSession(activeMediaController)
             }
         }
@@ -162,6 +319,7 @@ constructor(
                 val callback = SessionCallback()
                 mediaControllerCallback = callback
                 controller.registerCallback(callback, mainHandler)
+                refreshLegacyKeyguardArtwork()
                 restorePausedSession(controller)
             }
         }
@@ -186,6 +344,7 @@ constructor(
         val callback = mediaControllerCallback
         activeMediaController = null
         mediaControllerCallback = null
+        onArtworkMain { if (activeMediaController == null) clearLegacyKeyguardArtwork() }
         if (controller != null && callback != null) {
             try {
                 controller.unregisterCallback(callback)

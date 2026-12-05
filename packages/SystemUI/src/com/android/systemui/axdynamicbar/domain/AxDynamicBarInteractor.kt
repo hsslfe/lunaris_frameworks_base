@@ -72,6 +72,7 @@ constructor(
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
     override val chargerReadings = repository.system.chargerReadings
+    internal val legacyKeyguardArtwork = repository.media.legacyKeyguardArtwork
 
     private val _lockscreenPrivacyTick = MutableStateFlow(0)
 
@@ -347,6 +348,17 @@ constructor(
         }
 
         applicationScope.launch {
+            combine(
+                isOnKeyguard, isDozing, settings.isKeyguardMusicPillEnabled,
+                settings.nowBarAppearance.map { it.enabled }.distinctUntilChanged(),
+            ) { locked, dozing, music, nowBar ->
+                locked && !dozing && music && !nowBar
+            }.distinctUntilChanged().collect { active ->
+                repository.media.setLegacyKeyguardArtworkActive(active)
+            }
+        }
+
+        applicationScope.launch {
             settings.isHeadsUpEnabled.collect { enabled ->
                 if (!enabled) dismissNotificationAlert()
             }
@@ -378,6 +390,8 @@ constructor(
                     }
                 } to kg
             }.collect { (rawEvents, onKeyguard) ->
+                // Do not publish a status-bar selection after the keyguard handoff.
+                if (onKeyguard != _isOnKeyguard.value) return@collect
                 dismissedEventIds.removeAll { id -> rawEvents.none { it.id == id } }
                 val events = rawEvents.mapNotNull { e ->
                     if (e.id in dismissedEventIds) return@mapNotNull null
@@ -437,8 +451,9 @@ constructor(
                 val prevPinnedId =
                     current.events.getOrNull(current.pinnedEventIndex)?.id
 
-                val musicOnEntryIndex = if (onKeyguard && settings.nowBarAppearance.value.enabled &&
-                    prioritizeMusicOnKeyguardEntry) {
+                val musicOnEntryIndex = if (onKeyguard && prioritizeMusicOnKeyguardEntry &&
+                    (settings.nowBarAppearance.value.enabled ||
+                        settings.isKeyguardMusicPillEnabled.value)) {
                     val playing = events.indexOfFirst { it is IslandEvent.Media && it.isPlaying }
                     if (playing >= 0) playing else events.indexOfFirst { it is IslandEvent.Media }
                 } else -1
@@ -483,7 +498,8 @@ constructor(
                         pinnedEventIndex = pinnedIndex,
                         manuallyHidden = if (shouldReset) false else current.manuallyHidden,
                         forceVisible = false,
-                        notificationAlert = current.notificationAlert,
+                        notificationAlert = current.notificationAlert.takeUnless { onKeyguard },
+                        keyguardContext = onKeyguard,
                     )
             }
         }

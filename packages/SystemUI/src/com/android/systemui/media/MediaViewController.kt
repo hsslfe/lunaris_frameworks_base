@@ -82,6 +82,7 @@ class MediaViewController @VisibleForTesting internal constructor(
     private var featureEnabled = false
     private var aodEnabled = false
     private var artworkDrawable: Drawable? = null
+    private var appliedArtworkSource: Drawable? = null
     private var isMediaPlaying = false
     private var bouncerShowing = false
     private var keyguardGoingAway = false
@@ -493,7 +494,8 @@ class MediaViewController @VisibleForTesting internal constructor(
                 return@launch
             }
             if (drawable == null) {
-                cleanupResources(false)
+                // A failed replacement must not flash the wallpaper through an open player.
+                if (!expandedMusicOpen || !isAlbumArtVisible) cleanupResources(false)
                 return@launch
             }
 
@@ -501,6 +503,7 @@ class MediaViewController @VisibleForTesting internal constructor(
             setupMediaFilter()
             if (!isAlbumArtVisible) mediaScrim.alpha = 0f
             mediaBackground.setImageDrawable(drawable)
+            appliedArtworkSource = source
             mediaScrim.visibility = View.VISIBLE
             scrimState = STATE_SCRIM_VISIBLE
             // Depth wallpaper and notification blur must only react to successfully applied art.
@@ -730,6 +733,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         framedAlbum.clear()
         framedAlbum.visibility = View.GONE
         mediaBackground.setImageDrawable(null)
+        appliedArtworkSource = null
         mediaBackground.setRenderEffect(null)
         mediaBackground.colorFilter = null
         mediaScrim.visibility = View.GONE
@@ -931,12 +935,19 @@ class MediaViewController @VisibleForTesting internal constructor(
             }
         } else if (!shouldShow && scrimState == STATE_SCRIM_VISIBLE) {
             hideDelayJob = coroutineScope.launch {
-                delay(MEDIA_HIDE_DELAY_MS)
+                // Match the keyguard media panel's metadata grace while it is open.
+                // Keyguard and screen-off callbacks still clear immediately.
+                delay(if (expandedMusicOpen) 280L else MEDIA_HIDE_DELAY_MS)
                 if (!shouldShowMediaArt() && scrimState == STATE_SCRIM_VISIBLE) {
                     cleanupResources(true)
                 }
             }
         } else if (shouldShow && scrimState == STATE_SCRIM_VISIBLE) {
+            // A cover received while playback was buffering may not have rendered yet.
+            if (expandedMusicOpen && appliedArtworkSource !== artworkDrawable &&
+                mediaArtJob?.isActive != true) {
+                updateMediaArt()
+            }
             updateAodAlpha()
         }
     }

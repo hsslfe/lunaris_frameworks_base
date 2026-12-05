@@ -51,9 +51,12 @@ constructor(
     batteryInteractor: BatteryInteractor,
     batteryController: BatteryController,
 ) {
-    private enum class Target { EVENT, CHARGING }
+    private enum class Target { EVENT, MEDIA, CHARGING }
 
     private val target = MutableStateFlow<Target?>(null)
+
+    internal val hasRequestedPanel: Boolean get() = target.value != null
+    internal val hasRequestedLegacyMedia: Boolean get() = target.value == Target.MEDIA
 
     val batteryInfo: StateFlow<IslandEvent.Charging> =
         combine(
@@ -88,10 +91,14 @@ constructor(
     // The lock-screen battery chip has no entry in uiState. Keep its card selected after a tap.
     val panelEvent: StateFlow<IslandEvent?> =
         combine(interactor.uiState, chargingChip, target) { state, battery, requested ->
-            val event = state.topEvent.takeIf { state.shouldShow }
+            val eligible = state.shouldShow && state.keyguardContext
+            val event = state.topEvent.takeIf { eligible }
             when (requested) {
                 Target.CHARGING -> battery
                 Target.EVENT -> event
+                // A skip or newly arriving activity must not replace the open player.
+                Target.MEDIA -> state.events.firstOrNull { it is IslandEvent.Media }
+                    .takeIf { eligible }
                 null -> event ?: battery
             }
         }.stateIn(applicationScope, SharingStarted.Eagerly, null)
@@ -120,9 +127,11 @@ constructor(
                 interactor.legacyShadeExpansion.map { it >= 0.95f }.distinctUntilChanged(),
                 interactor.isDreaming,
                 panelEvent.map { it != null }.distinctUntilChanged().transformLatest { present ->
-                    // Only keep the independent Now Bar panel through transient metadata gaps.
-                    if (!present && target.value == Target.EVENT &&
-                        interactor.settings.nowBarAppearance.value.enabled) delay(280L)
+                    // Retain an open player through the same bounded metadata grace period.
+                    // Authentication, shade, doze and keyguard exit are still immediate gates.
+                    if (!present && (target.value == Target.MEDIA ||
+                        (target.value == Target.EVENT &&
+                            interactor.settings.nowBarAppearance.value.enabled))) delay(280L)
                     emit(present)
                 }.distinctUntilChanged(),
             ) { bouncer, shadeFull, dreaming, chip ->
@@ -164,9 +173,15 @@ constructor(
             .launchIn(applicationScope)
     }
 
-    fun expand() {
+    fun expand() = expand(null)
+
+    private fun expand(selected: IslandEvent?) {
         val state = interactor.uiState.value
-        if (canShow.value && state.shouldShow && state.topEvent != null) target.value = Target.EVENT
+        if (!canShow.value || !state.shouldShow || !state.keyguardContext) return
+        val event = selected?.let { tapped -> state.events.firstOrNull { it.id == tapped.id } }
+            ?: state.topEvent ?: return
+        target.value = if (!interactor.settings.nowBarAppearance.value.enabled &&
+            event is IslandEvent.Media) Target.MEDIA else Target.EVENT
     }
 
     fun expandCharging() {
@@ -177,7 +192,9 @@ constructor(
         target.value = null
     }
 
-    fun toggle() {
-        if (target.value != null) collapse() else expand()
+    fun toggle() = toggle(null)
+
+    fun toggle(selected: IslandEvent?) {
+        if (target.value != null) collapse() else expand(selected)
     }
 }
