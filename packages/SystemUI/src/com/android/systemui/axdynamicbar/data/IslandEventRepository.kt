@@ -1,5 +1,6 @@
 package com.android.systemui.axdynamicbar.data
 
+import android.app.Notification
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.Log
@@ -177,8 +178,17 @@ constructor(
         val promotedGroup = combine(
             notification.promotedOngoingEvents,
             sportsGroup,
-        ) { promoted, sports ->
-            promoted + sports
+            settings.hideDuplicateMedia,
+        ) { promoted, sports, hideDuplicateMedia ->
+            val ongoing = if (hideDuplicateMedia) {
+                // Media apps may set progressIndeterminate even for paused playback.
+                // Keep these notifications out of generic ongoing activities, without
+                // changing the independent media session or its lifetime.
+                promoted.filterNot { isMediaNotification(it.sbn.notification) }
+            } else {
+                promoted
+            }
+            ongoing + sports
         }
         val highGroup = combine(
             notification.callEvents,
@@ -248,6 +258,15 @@ constructor(
                 )
             }
         }
+    }
+
+    private fun isMediaNotification(notification: Notification): Boolean {
+        val extras = notification.extras
+        val template = extras?.getString(Notification.EXTRA_TEMPLATE)
+        return notification.category == Notification.CATEGORY_TRANSPORT ||
+            extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
+            template == Notification.MediaStyle::class.java.name ||
+            template == Notification.DecoratedMediaCustomViewStyle::class.java.name
     }
 
     private fun sameAlbumArt(previous: Drawable?, current: Drawable?): Boolean =
