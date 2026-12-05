@@ -19,7 +19,6 @@ package com.android.systemui.statusbar.featurepods.media.ui.view
 import android.animation.ValueAnimator
 import android.content.res.Resources
 import android.graphics.Bitmap
-import android.graphics.BlendMode
 import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
@@ -32,7 +31,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import kotlin.math.hypot
+import com.android.systemui.media.controls.ui.drawable.MediaInteractionEffects
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -199,34 +198,10 @@ internal class MediaArtworkEffects(private val resources: Resources) {
     }
 
     private fun drawWave(canvas: Canvas, width: Float, height: Float, now: Long, tone: Int) {
-        val t = (now - waveStart) / 1150f
-        if (t !in 0f..<1f) return
-        val center = 46f * density
-        val e = 1f - (1f - t).pow(3)
-        val ring =
-            28f * density + hypot(maxOf(center, width - center), maxOf(center, height - center)) * e
-        val band = (28 + 56 * e) * density
-        val outer = ring + band
-        val inner = ((ring - band) / outer).coerceIn(0f, 1f)
-        val color = blend(tone, Color.WHITE, .35f)
-        paint.shader =
-            RadialGradient(
-                center,
-                center,
-                outer,
-                intArrayOf(
-                    alpha(color, 0f),
-                    alpha(color, 0f),
-                    alpha(color, .55f * (1 - t).pow(2)),
-                    alpha(color, 0f),
-                ),
-                floatArrayOf(0f, inner, ring / outer, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        paint.blendMode = BlendMode.PLUS
-        canvas.drawRect(0f, 0f, width, height, paint)
-        paint.shader = null
-        paint.blendMode = null
+        val progress = (now - waveStart) / MediaInteractionEffects.TRACK_DURATION_MS.toFloat()
+        MediaInteractionEffects.drawTrack(
+            canvas, paint, width, height, 46f * density, 46f * density, density, progress, tone,
+        )
     }
 
     fun drawArtwork(canvas: Canvas, rowAlpha: Float, now: Long) {
@@ -368,15 +343,8 @@ internal class MediaArtworkEffects(private val resources: Resources) {
         fun ease(t: Float): Float = if (t < .5f) 4 * t * t * t else 1 - (2 - 2 * t).pow(3) / 2
 
         fun alpha(color: Int, fraction: Float): Int =
-            (color and 0x00ffffff) or
-                ((Color.alpha(color) * fraction.coerceIn(0f, 1f)).roundToInt() shl 24)
+            MediaInteractionEffects.alpha(color, fraction)
 
-        private fun blend(a: Int, b: Int, t: Float) =
-            Color.argb(
-                (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * t).roundToInt(),
-                (Color.red(a) + (Color.red(b) - Color.red(a)) * t).roundToInt(),
-                (Color.green(a) + (Color.green(b) - Color.green(a)) * t).roundToInt(),
-                (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).roundToInt(),
-            )
+        private fun blend(a: Int, b: Int, t: Float) = MediaInteractionEffects.blend(a, b, t)
     }
 }

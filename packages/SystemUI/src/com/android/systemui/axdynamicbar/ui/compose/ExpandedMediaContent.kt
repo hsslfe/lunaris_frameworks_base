@@ -1,5 +1,7 @@
 package com.android.systemui.axdynamicbar.ui.compose
 
+import android.animation.ValueAnimator
+import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -9,6 +11,8 @@ import android.util.TypedValue
 import android.widget.SeekBar
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,10 +61,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -77,6 +85,7 @@ import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
 import com.android.systemui.common.shared.model.asIcon
 import com.android.systemui.qs.panels.ui.media.MediaPlayerAppearanceBackground
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
+import com.android.systemui.media.controls.ui.drawable.MediaInteractionEffects
 import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
@@ -158,6 +167,9 @@ internal fun MediaCard(event: IslandEvent.Media, interactor: IslandActions) {
                 shape = ShapeCard,
                 modifier = Modifier.matchParentSize(),
             )
+            if (statusBarMedia) {
+                MediaTrackWave(event, accent, style, 14.dp, Modifier.matchParentSize())
+            }
             MediaExpandedContent(
                 event = visualEvent,
                 interactor = interactor,
@@ -195,6 +207,9 @@ internal fun MediaExpanded(
             shape = ShapeCard,
             modifier = Modifier.matchParentSize(),
         )
+        if (statusBarMedia) {
+            MediaTrackWave(event, accent, style, 10.dp, Modifier.matchParentSize())
+        }
         MediaExpandedContent(visualEvent, interactor, style, Modifier.padding(10.dp))
     }
 }
@@ -380,6 +395,7 @@ private fun MediaControls(
             color = accent,
             modifier = Modifier
                 .size(PlayPauseSize)
+                .mediaTapRipple(playPauseToggleCount)
                 .squishAnimation(playPauseToggleCount),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -701,11 +717,15 @@ private fun MediaCustomActionButton(
 ) {
     if (event.customActions.isNotEmpty()) {
         val ca = event.customActions.first()
+        var tapCount by remember { mutableIntStateOf(0) }
         Surface(
-            onClick = { interactor.sendCustomAction(ca.action) },
+            onClick = {
+                tapCount++
+                interactor.sendCustomAction(ca.action)
+            },
             shape = CircleShape,
             color = tonalBg,
-            modifier = Modifier.size(ControlButtonSize),
+            modifier = Modifier.size(ControlButtonSize).mediaTapRipple(tapCount),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 CustomActionIcon(ca, tint = accent, modifier = Modifier.size(ControlIconSize))
@@ -739,11 +759,15 @@ private fun MediaEndActionButton(
 ) {
     if (event.customActions.size > 1) {
         val ca = event.customActions[1]
+        var tapCount by remember { mutableIntStateOf(0) }
         Surface(
-            onClick = { interactor.sendCustomAction(ca.action) },
+            onClick = {
+                tapCount++
+                interactor.sendCustomAction(ca.action)
+            },
             shape = CircleShape,
             color = tonalBg,
-            modifier = Modifier.size(ControlButtonSize),
+            modifier = Modifier.size(ControlButtonSize).mediaTapRipple(tapCount),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 CustomActionIcon(ca, tint = accent, modifier = Modifier.size(ControlIconSize))
@@ -827,6 +851,81 @@ internal fun RowScope.CompactMediaRow(
             )
         }
     }
+}
+
+/** Draw-only feedback, with no frame callbacks when the animation is idle. */
+@Composable
+private fun Modifier.mediaTapRipple(tapCount: Int): Modifier {
+    if (!LocalStatusBarMediaAppearance.current) return this
+    val progress = remember { Animatable(1f) }
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    LaunchedEffect(tapCount) {
+        if (tapCount == 0 || !ValueAnimator.areAnimatorsEnabled()) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                1f,
+                tween(MediaInteractionEffects.TAP_DURATION_MS, easing = LinearEasing),
+            )
+        }
+    }
+    return drawWithContent {
+        drawContent()
+        val t = progress.value
+        if (t < 1f && ValueAnimator.areAnimatorsEnabled()) {
+            drawIntoCanvas {
+                MediaInteractionEffects.drawTap(
+                    it.nativeCanvas, paint, center.x, center.y, size.minDimension, density, t,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaTrackWave(
+    event: IslandEvent.Media,
+    accent: Color,
+    style: LockscreenMediaStyle,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier,
+) {
+    val track = Triple(event.packageName, event.track, event.artist)
+    var previousTrack by remember { mutableStateOf(track) }
+    val progress = remember { Animatable(1f) }
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    LaunchedEffect(track) {
+        if (track == previousTrack) return@LaunchedEffect
+        previousTrack = track
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                1f,
+                tween(MediaInteractionEffects.TRACK_DURATION_MS, easing = LinearEasing),
+            )
+        }
+    }
+    val artworkHalf = when (style) {
+        LockscreenMediaStyle.ALBUM_ART -> 38.dp
+        LockscreenMediaStyle.COS -> 28.dp
+        LockscreenMediaStyle.ONE_UI -> 16.dp
+        else -> AlbumArtSize / 2
+    }
+    Box(modifier.drawBehind {
+        val t = progress.value
+        if (t < 1f && ValueAnimator.areAnimatorsEnabled()) {
+            drawIntoCanvas {
+                MediaInteractionEffects.drawTrack(
+                    it.nativeCanvas, paint, size.width, size.height,
+                    (horizontalPadding + artworkHalf).toPx(), (10.dp + artworkHalf).toPx(),
+                    density, t, accent.toArgb(),
+                )
+            }
+        }
+    })
 }
 
 @Composable
