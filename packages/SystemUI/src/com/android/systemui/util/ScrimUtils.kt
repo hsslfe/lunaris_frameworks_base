@@ -77,6 +77,7 @@ class ScrimUtils private constructor(context: Context?) {
 
     private var mWallpaperDepthUtils: WallpaperDepthUtils? = null
     private var mDepthWallpaperQsVisible = false
+    private var mDepthWallpaperNotificationDrag = false
     private var mAmbientWallpaperEnabled = false
     private var mAmbientWallpaperBlurRadius = 0f
 
@@ -246,8 +247,12 @@ class ScrimUtils private constructor(context: Context?) {
             mBarState = state
             if (enteringKeyguardFromShade) {
                 // A fresh keyguard must not inherit the unlocked shade's foreground Z.
+                mDepthWallpaperNotificationDrag = false
                 setDepthWallpaperQsVisible(false)
+            } else if (!mStateIsKeyguard) {
+                mDepthWallpaperNotificationDrag = false
             }
+            applyDepthWallpaperLayer()
             listeners.notifyOnMain { it.onBarStateChanged(state) }
         }
         // hack 4 bug:
@@ -385,11 +390,29 @@ class ScrimUtils private constructor(context: Context?) {
         applyDepthWallpaperLayer()
     }
 
+    fun setDepthWallpaperNotificationDrag(visible: Boolean) {
+        val dragging = visible && mStateIsKeyguard
+        if (mDepthWallpaperNotificationDrag == dragging) return
+        mDepthWallpaperNotificationDrag = dragging
+        applyDepthWallpaperLayer()
+    }
+
+    fun isDepthWallpaperPanelVisible(): Boolean = mStateIsKeyguard &&
+            (mDepthWallpaperQsVisible || mDepthWallpaperNotificationDrag || mBarState == SHADE_LOCKED)
+
     private fun applyDepthWallpaperLayer() {
-        val subject = mWallpaperDepthUtils?.getDepthWallpaperView() ?: return
-        val translationZ = if (mDepthWallpaperQsVisible) -100f else 0f
-        if (subject.translationZ != translationZ) {
-            subject.translationZ = translationZ
+        val wallpaper = mWallpaperDepthUtils ?: return
+        val subject = wallpaper.getDepthWallpaperView()
+        val background = wallpaper.getBackgroundView()
+        val panelVisible = isDepthWallpaperPanelVisible()
+        val subjectZ = if (panelVisible) -100f else 0f
+        // Both layers are siblings. Lower the background first so the opaque
+        // photo cannot cover its own foreground when the subject moves below QS.
+        val backgroundZ = if (panelVisible) -101f else 0f
+        if (background.translationZ != backgroundZ) background.translationZ = backgroundZ
+        if (subject.translationZ != subjectZ) {
+            subject.translationZ = subjectZ
+            if (panelVisible) wallpaper.restorePanelSubjectAlpha()
         }
     }
 

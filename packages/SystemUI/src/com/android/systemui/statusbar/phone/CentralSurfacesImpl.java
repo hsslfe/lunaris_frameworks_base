@@ -3104,6 +3104,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
     @Override
     public void setTransitionToFullShadeProgress(float transitionToFullShadeProgress) {
         mTransitionToFullShadeProgress = transitionToFullShadeProgress;
+        ScrimUtils.get(mContext).setDepthWallpaperNotificationDrag(
+                transitionToFullShadeProgress > 0f);
     }
 
     /**
