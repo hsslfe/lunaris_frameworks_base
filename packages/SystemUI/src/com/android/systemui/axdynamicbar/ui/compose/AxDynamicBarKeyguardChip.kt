@@ -16,6 +16,7 @@ import com.android.compose.animation.rememberExpandableController
 import com.android.systemui.animation.Expandable as SystemUiExpandable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -98,6 +99,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.RoundRect
@@ -225,6 +227,8 @@ private fun LegacyAxDynamicBarKeyguardChip(
     // Never render a selection filtered for the unlocked status bar on keyguard.
     val state = sourceState?.takeIf { it.keyguardContext }
     val isKeyguardChipVisible by viewModel.isKeyguardChipVisible.collectAsStateWithLifecycle()
+    val isDozing by viewModel.interactor.isDozing.collectAsStateWithLifecycle()
+    val isBouncerShowing by viewModel.isBouncerShowing.collectAsStateWithLifecycle()
     val isKeyguardEnabled by viewModel.isKeyguardEnabled.collectAsStateWithLifecycle()
     val isKeyguardMusicPillEnabled by viewModel.isKeyguardMusicPillEnabled.collectAsStateWithLifecycle()
     val keyguardBatteryChipMode by viewModel.keyguardBatteryChipMode.collectAsStateWithLifecycle()
@@ -252,6 +256,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
 
         var lastPanelEvent by remember { mutableStateOf<IslandEvent?>(null) }
         var collapsedHostReady by remember { mutableStateOf(!isKeyguardExpanded) }
+        var activityCollapseGeneration by remember { mutableIntStateOf(0) }
         LaunchedEffect(isKeyguardExpanded) {
             if (isKeyguardExpanded) collapsedHostReady = false
         }
@@ -269,7 +274,12 @@ private fun LegacyAxDynamicBarKeyguardChip(
                 lastPanelEvent = null
                 viewModel.keyguardExpansion.notifyCollapseSettled()
                 withFrameNanos { }
-                if (!viewModel.keyguardExpansion.isExpanded.value) collapsedHostReady = true
+                if (!viewModel.keyguardExpansion.isExpanded.value) {
+                    if (!collapsedHostReady && viewModel.keyguardExpansion.canShow.value) {
+                        activityCollapseGeneration++
+                    }
+                    collapsedHostReady = true
+                }
             }
         }
         AnimatedVisibility(
@@ -299,12 +309,43 @@ private fun LegacyAxDynamicBarKeyguardChip(
         val impactScaleY = remember { Animatable(1f) }
         val impactOffsetYDp = remember { Animatable(0f) }
         var wasColorOsRevealed by remember { mutableStateOf(false) }
+        var handledActivityCollapse by remember { mutableStateOf(0) }
 
-        LaunchedEffect(isKeyguardColorOsRevealed, isKeyguardColorOsActive, isKeyguardChipVisible) {
-            val justCollapsed = wasColorOsRevealed && !isKeyguardColorOsRevealed
+        LaunchedEffect(
+            isKeyguardColorOsRevealed,
+            isKeyguardColorOsActive,
+            isKeyguardChipVisible,
+            isKeyguardExpanded,
+            collapsedHostReady,
+            activityCollapseGeneration,
+            isBouncerShowing,
+            isDozing,
+        ) {
+            val colorOsCollapsed = wasColorOsRevealed && !isKeyguardColorOsRevealed
             wasColorOsRevealed = isKeyguardColorOsRevealed
-            if (justCollapsed && isKeyguardColorOsActive && isKeyguardChipVisible) {
-                delay(155L)
+            val activityCollapsed = handledActivityCollapse != activityCollapseGeneration
+            handledActivityCollapse = activityCollapseGeneration
+
+            // A rapid reopen or another keyguard transition cancels the old
+            // landing animation and restores neutral transforms.
+            impactScaleX.snapTo(1f)
+            impactScaleY.snapTo(1f)
+            impactOffsetYDp.snapTo(0f)
+
+            if (isKeyguardExpanded || !collapsedHostReady || !isKeyguardChipVisible ||
+                isKeyguardColorOsRevealed || isBouncerShowing || isDozing
+            ) return@LaunchedEffect
+
+            if (activityCollapsed || (colorOsCollapsed && isKeyguardColorOsActive)) {
+                // Start once the returning pill is visible, using the same
+                // impact and spring as the ColorOS notification collapse.
+                delay(if (isKeyguardColorOsActive) 155L else 110L)
+                if (viewModel.keyguardExpansion.isExpanded.value ||
+                    !viewModel.isKeyguardChipVisible.value ||
+                    viewModel.isBouncerShowing.value ||
+                    viewModel.interactor.isDozing.value ||
+                    viewModel.isKeyguardColorOsRevealed.value
+                ) return@LaunchedEffect
                 coroutineScope {
                     launch {
                         impactScaleX.animateTo(
@@ -337,32 +378,58 @@ private fun LegacyAxDynamicBarKeyguardChip(
                         )
                     }
                 }
-            } else if (isKeyguardColorOsRevealed || !isKeyguardColorOsActive || !isKeyguardChipVisible) {
-                impactScaleX.snapTo(1f)
-                impactScaleY.snapTo(1f)
-                impactOffsetYDp.snapTo(0f)
             }
         }
 
         if (!isKeyguardExpanded && collapsedHostReady && expandedVisibleState.isIdle &&
             !expandedVisibleState.currentState) {
-        val chipEnterDelay = if (isKeyguardColorOsActive) 130 else 300
+        val swipe = remember(viewModel) { PillSwipeMotion(viewModel) }
+        var swipeLandingPage by remember { mutableStateOf<Any?>(null) }
+        val swipeLandingScaleX = remember { Animatable(1f) }
+        val swipeLandingScaleY = remember { Animatable(1f) }
+        LaunchedEffect(swipeLandingPage, isKeyguardChipVisible, isKeyguardColorOsRevealed, isDozing, isBouncerShowing) {
+            swipeLandingScaleX.snapTo(1f)
+            swipeLandingScaleY.snapTo(1f)
+            if (!isKeyguardChipVisible || isKeyguardColorOsRevealed || isDozing || isBouncerShowing) {
+                swipe.clearLanding()
+                swipeLandingPage = null
+                return@LaunchedEffect
+            }
+            if (swipeLandingPage == null) return@LaunchedEffect
+
+            // Compress around the pill center without changing its position,
+            // horizontal travel, drag spring, or fade timing.
+            coroutineScope {
+                launch {
+                    swipeLandingScaleX.animateTo(
+                        0.94f, tween(75, easing = FastOutSlowInEasing),
+                    )
+                    swipeLandingScaleX.animateTo(
+                        1f, spring(dampingRatio = 0.44f, stiffness = 420f),
+                    )
+                }
+                launch {
+                    swipeLandingScaleY.animateTo(
+                        0.91f, tween(75, easing = FastOutSlowInEasing),
+                    )
+                    swipeLandingScaleY.animateTo(
+                        1f, spring(dampingRatio = 0.44f, stiffness = 420f),
+                    )
+                }
+            }
+        }
+        val pillVisibility = remember { MutableTransitionState(false) }
+        pillVisibility.targetState = isKeyguardChipVisible && !isKeyguardColorOsRevealed &&
+            (presentation.event != null || presentation.battery)
         AnimatedVisibility(
-            visible = isKeyguardChipVisible && !isKeyguardColorOsRevealed,
-            enter = fadeIn(
-                tween(
-                    durationMillis = if (isKeyguardColorOsActive) 140 else 200,
-                    delayMillis = chipEnterDelay,
-                ),
-            ) +
-                scaleIn(
-                    initialScale = if (isKeyguardColorOsActive) 0.92f else 0.9f,
-                    animationSpec = if (isKeyguardColorOsActive) {
-                        tween(durationMillis = 130, delayMillis = chipEnterDelay)
-                    } else {
-                        tween(durationMillis = 200, delayMillis = chipEnterDelay)
-                    },
-                ),
+            visibleState = pillVisibility,
+            enter = when {
+                presentation.battery -> EnterTransition.None
+                isKeyguardColorOsActive -> fadeIn(tween(140, delayMillis = 130)) +
+                    scaleIn(initialScale = 0.92f, animationSpec = tween(130, delayMillis = 130))
+                else -> fadeIn(tween(110)) + scaleIn(initialScale = 0.86f,
+                    animationSpec = spring(dampingRatio = 0.69f, stiffness = 700f))
+            },
             exit = if (isKeyguardColorOsActive) {
                 fadeOut(tween(durationMillis = 90)) +
                     scaleOut(targetScale = 0.94f, animationSpec = tween(durationMillis = 110))
@@ -391,38 +458,53 @@ private fun LegacyAxDynamicBarKeyguardChip(
                     scaleY = impactScaleY.value
                     translationY = impactOffsetYDp.value.dp.toPx()
                 }
-                .pointerInput(viewModel, state?.event?.id) {
+                .pointerInput(viewModel, touchSlop, state?.event?.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        swipe.clearLanding()
+                        swipeLandingPage = null
                         val start = down.position
                         var dragging = false
-                        var totalDx = 0f
-                        var canceled = false
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val dx = change.position.x - start.x
-                            val dy = change.position.y - start.y
-                            if (!change.pressed) {
-                                if (dragging && !canceled && !change.isConsumed) {
-                                    change.consume()
-                                    if (totalDx > 0f) viewModel.cyclePrev()
-                                    else viewModel.cycleNext()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val dx = change.position.x - start.x
+                                val dy = change.position.y - start.y
+                                if (event.changes.any { it.id != down.id && it.pressed }) {
+                                    if (dragging) change.consume()
+                                    break
                                 }
-                                break
+                                if (!change.pressed) {
+                                    if (dragging && !change.isConsumed) {
+                                        change.consume()
+                                        if (abs(dx) >= touchSlop) {
+                                            swipe.cycle(previous = dx > 0f)
+                                        }
+                                    }
+                                    break
+                                }
+                                if (change.isConsumed && !dragging) break
+                                if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                                    if (abs(dy) >= abs(dx)) break
+                                    dragging = true
+                                }
+                                if (dragging) {
+                                    swipe.drag(dx, touchSlop)
+                                    change.consume()
+                                }
                             }
-                            if (change.isConsumed && !dragging) { canceled = true; break }
-                            if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
-                                if (abs(dy) >= abs(dx)) break
-                                dragging = true
-                            }
-                            if (dragging) {
-                                totalDx = dx
-                                change.consume()
-                            }
+                        } finally {
+                            swipe.release()
                         }
                     }
-                },
+                }
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin.Center
+                    scaleX = swipeLandingScaleX.value
+                    scaleY = swipeLandingScaleY.value
+                }
+                .pillSwipeMotion(swipe),
         ) {
             AnimatedContent(
                 targetState = presentation,
@@ -443,67 +525,98 @@ private fun LegacyAxDynamicBarKeyguardChip(
                 },
                 contentAlignment = Alignment.BottomCenter,
                 contentKey = { pill ->
-                    if (pill.battery) "battery" else pill.event?.let { it::class.simpleName } ?: "empty"
+                    // Activity changes are animated by the single-layer page transition below.
+                    // Keep battery/empty transitions separate and retain the blur host.
+                    if (pill.battery) "battery" else if (pill.event != null) "activity" else "empty"
                 },
                 label = "keyguard_chip_event",
             ) { pill ->
-                val event = pill.event
+                val targetEvent = pill.event
                 val chipState = pill.chipState
                 if (pill.battery) {
                     KeyguardBatteryChip(
                         batteryInfo, keyguardBatteryChipMode, batteryString,
                         viewModel.keyguardExpansion::expandCharging, modifier,
                     )
-                } else if (event != null && chipState != null) {
-                    val rawAccent = chipAccentColorFor(event)
-                    val accent by animateColorAsState(
-                        rawAccent,
-                        MaterialTheme.motionScheme.fastEffectsSpec(),
-                        label = "kg_accent",
-                    )
-                    val isDark = isSystemInDarkTheme()
-                    val contentColor by animateColorAsState(
-                        if (isDark) Color.White else Color.Black,
-                        MaterialTheme.motionScheme.fastEffectsSpec(),
-                        label = "kg_content",
-                    )
-                    val rawProgress = chipProgressFor(event)
-                    val progressTarget = rawProgress ?: 0f
-                    val progressAnim = remember { Animatable(progressTarget) }
-                    LaunchedEffect(progressTarget) {
-                        if (abs(progressTarget - progressAnim.value) > 0.05f) {
-                            progressAnim.animateTo(progressTarget, tween(300, easing = FastOutSlowInEasing))
-                        } else {
-                            progressAnim.snapTo(progressTarget)
+                } else if (targetEvent != null && chipState != null) {
+                    SwipePageTransition(
+                        target = targetEvent,
+                        pageKey = targetEvent.id,
+                        travel = { 14.dp },
+                        direction = { from, to -> swipe.direction(from, to, chipState.allEvents) },
+                        durationMillis = 245,
+                        retargetFromCurrent = true,
+                        onSettled = { settledKey ->
+                            if (swipe.consumeLanding(settledKey) &&
+                                viewModel.isKeyguardChipVisible.value &&
+                                !viewModel.keyguardExpansion.isExpanded.value &&
+                                !viewModel.isKeyguardColorOsRevealed.value &&
+                                !viewModel.isBouncerShowing.value &&
+                                !viewModel.interactor.isDozing.value
+                            ) {
+                                swipeLandingPage = settledKey
+                            }
+                        },
+                    ) { pageEvent, pageMotion ->
+                        // Resolve notification pages against the current keyguard data,
+                        // including live redaction, rather than showing a stale snapshot.
+                        val event = if (pageEvent is IslandEvent.Notification) {
+                            state?.notificationAlert?.takeIf { it.id == pageEvent.id }
+                                ?: (state?.allEvents?.firstOrNull { it.id == pageEvent.id }
+                                    as? IslandEvent.Notification)
+                                ?: return@SwipePageTransition
+                        } else pageEvent
+                        val rawAccent = chipAccentColorFor(event)
+                        val accent by animateColorAsState(
+                            rawAccent,
+                            MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "kg_accent",
+                        )
+                        val isDark = isSystemInDarkTheme()
+                        val contentColor by animateColorAsState(
+                            if (isDark) Color.White else Color.Black,
+                            MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "kg_content",
+                        )
+                        val rawProgress = chipProgressFor(event)
+                        val progressTarget = rawProgress ?: 0f
+                        val progressAnim = remember(event.id) { Animatable(progressTarget) }
+                        LaunchedEffect(progressTarget) {
+                            if (abs(progressTarget - progressAnim.value) > 0.05f) {
+                                progressAnim.animateTo(progressTarget, tween(300, easing = FastOutSlowInEasing))
+                            } else {
+                                progressAnim.snapTo(progressTarget)
+                            }
                         }
-                    }
-                    val progress = if (rawProgress != null) progressAnim.value else null
+                        val progress = if (rawProgress != null) progressAnim.value else null
 
-                    Expandable(
-                        controller = expandableController,
-                        onClick = null,
-                        defaultMinSize = false,
-                    ) { expandable ->
-                        val keyguardEventCount = remember(chipState.allEvents, isKeyguardMusicPillEnabled) {
-                            chipState.allEvents.count { isKeyguardMusicPillEnabled || it !is IslandEvent.Media }
-                        }
-                        val totalNotificationCount = remember(activeNotificationCount, chipState.allEvents) {
-                            maxOf(
-                                activeNotificationCount,
-                                chipState.allEvents.count { it is IslandEvent.Notification },
+                        Expandable(
+                            controller = expandableController,
+                            onClick = null,
+                            defaultMinSize = false,
+                        ) { expandable ->
+                            val keyguardEventCount = remember(chipState.allEvents, isKeyguardMusicPillEnabled) {
+                                chipState.allEvents.count { isKeyguardMusicPillEnabled || it !is IslandEvent.Media }
+                            }
+                            val totalNotificationCount = remember(activeNotificationCount, chipState.allEvents) {
+                                maxOf(
+                                    activeNotificationCount,
+                                    chipState.allEvents.count { it is IslandEvent.Notification },
+                                )
+                            }
+                            KeyguardChipBody(
+                                event = event,
+                                accent = accent,
+                                contentColor = contentColor,
+                                progress = progress,
+                                eventCount = keyguardEventCount,
+                                totalNotificationCount = totalNotificationCount,
+                                viewModel = viewModel,
+                                batteryString = batteryString,
+                                aospChipExpandable = expandable,
+                                pageMotion = pageMotion,
                             )
                         }
-                        KeyguardChipBody(
-                            event = event,
-                            accent = accent,
-                            contentColor = contentColor,
-                            progress = progress,
-                            eventCount = keyguardEventCount,
-                            totalNotificationCount = totalNotificationCount,
-                            viewModel = viewModel,
-                            batteryString = batteryString,
-                            aospChipExpandable = expandable,
-                        )
                     }
                 } else {
                     Box(Modifier)
@@ -525,6 +638,7 @@ private fun KeyguardChipBody(
     viewModel: AxDynamicBarChipViewModel,
     batteryString: String = "",
     aospChipExpandable: SystemUiExpandable,
+    pageMotion: Modifier,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -606,7 +720,8 @@ private fun KeyguardChipBody(
                 .padding(
                     start = if (isLargePill) SpaceMd else SpaceSm,
                     end = if (isNotification) SpaceLg else SpaceMd,
-                ),
+                )
+                .then(pageMotion),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (event is IslandEvent.Media) {
