@@ -4578,11 +4578,14 @@ public class KeyguardViewMediator implements CoreStartable,
     /**
      * LockStyles owns its lockscreen-to-card animation. Do not run the keyguard
      * launch animator on top of it or reset its surface at the end of that animation.
-     * Only an opaque gallery task opening by itself is eligible.
+     * Only an opaque fullscreen gallery task opening by itself is eligible.
      */
     boolean finishLockStylesOcclusion(TransitionInfo info, Transaction t,
             IRemoteTransitionFinishedCallback finishCallback) throws RemoteException {
+        if (info.isKeyguardGoingAway()) return false;
+
         ActivityManager.RunningTaskInfo galleryTask = null;
+        TransitionInfo.Change galleryChange = null;
         for (TransitionInfo.Change change : info.getChanges()) {
             if (change.getMode() != WindowManager.TRANSIT_OPEN
                     && change.getMode() != WindowManager.TRANSIT_TO_FRONT) {
@@ -4595,24 +4598,36 @@ public class KeyguardViewMediator implements CoreStartable,
                     || !"org.lunaris.lockstyles".equals(activity.getPackageName())
                     || !"org.lunaris.lockstyles.ui.LockScreenGalleryActivity".equals(
                             activity.getClassName())
-                    || (change.getFlags() & TransitionInfo.FLAG_TRANSLUCENT) != 0) {
+                    || task.configuration.windowConfiguration.getWindowingMode()
+                            != WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+                    || (change.getFlags() & TransitionInfo.FLAG_TRANSLUCENT) != 0
+                    || galleryTask != null) {
                 return false;
             }
             galleryTask = task;
+            galleryChange = change;
         }
         if (galleryTask == null) return false;
 
-        // Reveal the opaque gallery surface for the keyguard handoff.
-        final ActivityManager.RunningTaskInfo taskToOcclude = galleryTask;
-        for (TransitionInfo.Change change : info.getChanges()) {
-            if (change.getMode() == WindowManager.TRANSIT_OPEN
-                    || change.getMode() == WindowManager.TRANSIT_TO_FRONT) {
-                if (change.getTaskInfo() != null
-                        && change.getTaskInfo().taskId == galleryTask.taskId) {
-                    t.show(change.getLeash());
-                    t.setAlpha(change.getLeash(), 1f);
-                }
+        // Shell can initialize an opening TaskDisplayArea at alpha zero. Showing only
+        // its gallery child leaves the entire preview invisible until transition cleanup.
+        // Validate the complete path before changing any surface, then reveal it atomically.
+        final ArrayList<TransitionInfo.Change> galleryPath = new ArrayList<>();
+        for (TransitionInfo.Change change = galleryChange; change != null;) {
+            if ((change.getMode() != WindowManager.TRANSIT_OPEN
+                    && change.getMode() != WindowManager.TRANSIT_TO_FRONT
+                    && change.getMode() != WindowManager.TRANSIT_CHANGE)
+                    || galleryPath.contains(change)) {
+                return false;
             }
+            galleryPath.add(change);
+            if (change.getParent() == null) break;
+            change = info.getChange(change.getParent());
+            if (change == null) return false;
+        }
+        for (TransitionInfo.Change change : galleryPath) {
+            t.show(change.getLeash());
+            t.setAlpha(change.getLeash(), 1f);
         }
         // Suppress duplicate keyguard content only once the gallery transaction has
         // committed. Keep WM completion synchronous; a delayed callback must never
@@ -4626,7 +4641,7 @@ public class KeyguardViewMediator implements CoreStartable,
         t.apply();
         if (KeyguardWmStateRefactor.isEnabled()) {
             mWmOcclusionManager.getKeyguardOcclusionInteractor()
-                    .setWmNotifiedShowWhenLockedActivityOnTop(true, taskToOcclude);
+                    .setWmNotifiedShowWhenLockedActivityOnTop(true, galleryTask);
         } else {
             setOccluded(true, false);
         }

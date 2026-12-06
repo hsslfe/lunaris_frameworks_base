@@ -51,14 +51,18 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.IActivityManager;
 import android.app.IActivityTaskManager;
 import android.app.PendingIntent;
+import android.app.WindowConfiguration;
 import android.app.admin.DevicePolicyManager;
 import android.app.trust.TrustManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.os.PowerManager;
 import android.os.PowerManager.WakeLock;
@@ -69,9 +73,13 @@ import android.testing.AndroidTestingRunner;
 import android.testing.TestableLooper;
 import android.view.IRemoteAnimationFinishedCallback;
 import android.view.RemoteAnimationTarget;
+import android.view.SurfaceControl;
 import android.view.View;
 import android.view.ViewRootImpl;
 import android.view.WindowManager;
+import android.window.IRemoteTransitionFinishedCallback;
+import android.window.TransitionInfo;
+import android.window.WindowContainerToken;
 
 import androidx.test.filters.SmallTest;
 
@@ -1595,6 +1603,192 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
 
         assertTrue(mViewMediator.isShowingAndNotOccluded());
         verify(mStatusBarKeyguardViewManager, never()).hide(anyLong(), anyLong());
+    }
+
+    @Test
+    public void testLockStylesOcclusionRevealsOpeningDisplayAreaBeforeFinishing()
+            throws RemoteException {
+        TransitionInfo info = lockStylesOcclusionInfo();
+        TransitionInfo.Change gallery = lockStylesTaskChange(WindowManager.TRANSIT_TO_FRONT, 42);
+        TransitionInfo.Change displayArea = transitionChange(WindowManager.TRANSIT_TO_FRONT);
+        displayArea.setFlags(TransitionInfo.FLAG_IS_TASK_DISPLAY_AREA);
+        gallery.setParent(displayArea.getContainer());
+        info.addChange(gallery);
+        info.addChange(displayArea);
+        TransitionInfo.Change wallpaper = transitionChange(WindowManager.TRANSIT_TO_FRONT);
+        wallpaper.setFlags(TransitionInfo.FLAG_IS_WALLPAPER);
+        info.addChange(wallpaper);
+        SurfaceControl.Transaction transaction = mock(SurfaceControl.Transaction.class);
+        IRemoteTransitionFinishedCallback finished = mock(IRemoteTransitionFinishedCallback.class);
+
+        // Shell's setupStartState makes the independent opening display area transparent.
+        transaction.setAlpha(displayArea.getLeash(), 0f);
+        clearInvocations(transaction);
+
+        assertTrue(mViewMediator.finishLockStylesOcclusion(info, transaction, finished));
+
+        InOrder order = inOrder(transaction, finished);
+        order.verify(transaction).show(gallery.getLeash());
+        order.verify(transaction).setAlpha(gallery.getLeash(), 1f);
+        order.verify(transaction).show(displayArea.getLeash());
+        order.verify(transaction).setAlpha(displayArea.getLeash(), 1f);
+        order.verify(transaction).addTransactionCommittedListener(any(), any());
+        order.verify(transaction).apply();
+        order.verify(finished).onTransitionFinished(null, null);
+        // In particular, no wallpaper or other sibling is shown by this handoff.
+        verifyNoMoreInteractions(transaction, finished);
+    }
+
+    @Test
+    public void testLockStylesOcclusionRevealsAncestorsThroughChangingContainer()
+            throws RemoteException {
+        TransitionInfo info = lockStylesOcclusionInfo();
+        TransitionInfo.Change gallery = lockStylesTaskChange(WindowManager.TRANSIT_OPEN, 42);
+        TransitionInfo.Change intermediate = transitionChange(WindowManager.TRANSIT_CHANGE);
+        TransitionInfo.Change displayArea = transitionChange(WindowManager.TRANSIT_TO_FRONT);
+        displayArea.setFlags(TransitionInfo.FLAG_IS_TASK_DISPLAY_AREA);
+        gallery.setParent(intermediate.getContainer());
+        intermediate.setParent(displayArea.getContainer());
+        info.addChange(gallery);
+        info.addChange(intermediate);
+        info.addChange(displayArea);
+        SurfaceControl.Transaction transaction = mock(SurfaceControl.Transaction.class);
+        IRemoteTransitionFinishedCallback finished = mock(IRemoteTransitionFinishedCallback.class);
+
+        assertTrue(mViewMediator.finishLockStylesOcclusion(info, transaction, finished));
+
+        verify(transaction).show(gallery.getLeash());
+        verify(transaction).setAlpha(gallery.getLeash(), 1f);
+        verify(transaction).show(intermediate.getLeash());
+        verify(transaction).setAlpha(intermediate.getLeash(), 1f);
+        verify(transaction).show(displayArea.getLeash());
+        verify(transaction).setAlpha(displayArea.getLeash(), 1f);
+        verify(transaction).addTransactionCommittedListener(any(), any());
+        verify(transaction).apply();
+        verify(finished).onTransitionFinished(null, null);
+        verifyNoMoreInteractions(transaction, finished);
+    }
+
+    @Test
+    public void testLockStylesOcclusionPreservesUnparentedFullscreenHandoff()
+            throws RemoteException {
+        TransitionInfo info = lockStylesOcclusionInfo();
+        TransitionInfo.Change gallery = lockStylesTaskChange(WindowManager.TRANSIT_OPEN, 42);
+        info.addChange(gallery);
+        SurfaceControl.Transaction transaction = mock(SurfaceControl.Transaction.class);
+        IRemoteTransitionFinishedCallback finished = mock(IRemoteTransitionFinishedCallback.class);
+
+        assertTrue(mViewMediator.finishLockStylesOcclusion(info, transaction, finished));
+
+        verify(transaction).show(gallery.getLeash());
+        verify(transaction).setAlpha(gallery.getLeash(), 1f);
+        verify(transaction).addTransactionCommittedListener(any(), any());
+        verify(transaction).apply();
+        verify(finished).onTransitionFinished(null, null);
+        verifyNoMoreInteractions(transaction, finished);
+    }
+
+    @Test
+    public void testLockStylesOcclusionRejectsGoingAwayBeforeChangingSurfaces()
+            throws RemoteException {
+        TransitionInfo info = new TransitionInfo(WindowManager.TRANSIT_OPEN,
+                WindowManager.TRANSIT_FLAG_KEYGUARD_GOING_AWAY);
+        info.addChange(lockStylesTaskChange(WindowManager.TRANSIT_OPEN, 42));
+
+        assertLockStylesOcclusionRejected(info);
+    }
+
+    @Test
+    public void testLockStylesOcclusionRejectsClosingAncestryBeforeChangingSurfaces()
+            throws RemoteException {
+        for (int mode : new int[] {WindowManager.TRANSIT_CLOSE, WindowManager.TRANSIT_TO_BACK}) {
+            TransitionInfo info = lockStylesOcclusionInfo();
+            TransitionInfo.Change gallery = lockStylesTaskChange(WindowManager.TRANSIT_OPEN, 42);
+            TransitionInfo.Change parent = transitionChange(mode);
+            gallery.setParent(parent.getContainer());
+            info.addChange(gallery);
+            info.addChange(parent);
+
+            assertLockStylesOcclusionRejected(info);
+        }
+    }
+
+    @Test
+    public void testLockStylesOcclusionRejectsIncompleteOrCyclicAncestry()
+            throws RemoteException {
+        TransitionInfo info = lockStylesOcclusionInfo();
+        TransitionInfo.Change gallery = lockStylesTaskChange(WindowManager.TRANSIT_OPEN, 42);
+        TransitionInfo.Change parent = transitionChange(WindowManager.TRANSIT_CHANGE);
+        gallery.setParent(parent.getContainer());
+        info.addChange(gallery);
+        assertLockStylesOcclusionRejected(info);
+
+        info.addChange(parent);
+        parent.setParent(gallery.getContainer());
+        assertLockStylesOcclusionRejected(info);
+    }
+
+    @Test
+    public void testLockStylesOcclusionRejectsMixedOpeningTasksBeforeChangingSurfaces()
+            throws RemoteException {
+        TransitionInfo info = lockStylesOcclusionInfo();
+        info.addChange(lockStylesTaskChange(WindowManager.TRANSIT_OPEN, 42));
+        TransitionInfo.Change other = lockStylesTaskChange(WindowManager.TRANSIT_TO_FRONT, 43);
+        other.getTaskInfo().topActivity = new ComponentName("other.package", "other.package.Activity");
+        info.addChange(other);
+        assertLockStylesOcclusionRejected(info);
+
+        // Two gallery tasks are also ambiguous; use the normal transition handling.
+        other.getTaskInfo().topActivity = new ComponentName("org.lunaris.lockstyles",
+                "org.lunaris.lockstyles.ui.LockScreenGalleryActivity");
+        assertLockStylesOcclusionRejected(info);
+    }
+
+    @Test
+    public void testLockStylesOcclusionRejectsTranslucentOrNonFullscreenGallery()
+            throws RemoteException {
+        TransitionInfo info = lockStylesOcclusionInfo();
+        TransitionInfo.Change gallery = lockStylesTaskChange(WindowManager.TRANSIT_OPEN, 42);
+        info.addChange(gallery);
+        gallery.setFlags(TransitionInfo.FLAG_TRANSLUCENT);
+        assertLockStylesOcclusionRejected(info);
+
+        gallery.setFlags(0);
+        gallery.getTaskInfo().configuration.windowConfiguration.setWindowingMode(
+                WindowConfiguration.WINDOWING_MODE_FREEFORM);
+        assertLockStylesOcclusionRejected(info);
+    }
+
+    private void assertLockStylesOcclusionRejected(TransitionInfo info) throws RemoteException {
+        SurfaceControl.Transaction transaction = mock(SurfaceControl.Transaction.class);
+        IRemoteTransitionFinishedCallback finished = mock(IRemoteTransitionFinishedCallback.class);
+        assertFalse(mViewMediator.finishLockStylesOcclusion(info, transaction, finished));
+        verifyNoMoreInteractions(transaction, finished);
+    }
+
+    private static TransitionInfo lockStylesOcclusionInfo() {
+        return new TransitionInfo(WindowManager.TRANSIT_OPEN,
+                WindowManager.TRANSIT_FLAG_KEYGUARD_LOCKED
+                        | WindowManager.TRANSIT_FLAG_KEYGUARD_OCCLUDING);
+    }
+
+    private static TransitionInfo.Change lockStylesTaskChange(int mode, int taskId) {
+        TransitionInfo.Change change = transitionChange(mode);
+        ActivityManager.RunningTaskInfo task = new ActivityManager.RunningTaskInfo();
+        task.taskId = taskId;
+        task.topActivity = new ComponentName("org.lunaris.lockstyles",
+                "org.lunaris.lockstyles.ui.LockScreenGalleryActivity");
+        task.configuration.windowConfiguration.setWindowingMode(
+                WindowConfiguration.WINDOWING_MODE_FULLSCREEN);
+        change.setTaskInfo(task);
+        return change;
+    }
+
+    private static TransitionInfo.Change transitionChange(int mode) {
+        TransitionInfo.Change change = new TransitionInfo.Change(mock(WindowContainerToken.class),
+                mock(SurfaceControl.class));
+        change.setMode(mode);
+        return change;
     }
 
     private void createAndStartViewMediator() {
