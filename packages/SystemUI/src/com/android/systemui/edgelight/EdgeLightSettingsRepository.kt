@@ -62,6 +62,7 @@ data class EdgeLightSettings(
     val callPulseCount: Int = pulseCount,
     val notificationPulseCount: Int = pulseCount,
     val callPulseWhileRinging: Boolean = false,
+    val side: String = "both",
 ) {
     val showOnLockscreen: Boolean
         get() = isEnabled &&
@@ -127,6 +128,7 @@ class EdgeLightSettingsRepository @Inject constructor(
                 string(Settings.System.EDGE_LIGHT_STYLE, "default")),
             animationEffect = EdgeLightRenderer.normalizeEffect(
                 string(Settings.System.EDGE_LIGHT_ANIMATION_EFFECT, "none")),
+            side = EdgeLightRenderer.normalizeSide(string("edge_light_side", "both")),
             spread = (int(Settings.System.EDGE_LIGHT_SPREAD, 0) / 100f).coerceIn(0f, 0.6f),
             intensity = (int(Settings.System.EDGE_LIGHT_INTENSITY, 0) / 100f).coerceIn(0f, 1f),
             displayMode = displayMode,
@@ -156,6 +158,7 @@ class EdgeLightSettingsRepository @Inject constructor(
             Settings.System.EDGE_LIGHT_PULSE_COUNT,
             Settings.System.EDGE_LIGHT_STROKE_WIDTH,
             Settings.System.EDGE_LIGHT_STYLE,
+            "edge_light_side",
             Settings.System.EDGE_LIGHT_ANIMATION_EFFECT,
             Settings.System.EDGE_LIGHT_SPREAD,
             Settings.System.EDGE_LIGHT_INTENSITY,

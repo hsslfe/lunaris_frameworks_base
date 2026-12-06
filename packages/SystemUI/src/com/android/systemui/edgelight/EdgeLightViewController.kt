@@ -274,6 +274,7 @@ class EdgeLightViewController @Inject constructor(
         edgeLightView.apply {
             userStrokeWidth = settings.strokeWidth
             edgeStyle = settings.edgeStyle
+            edgeSide = settings.side
             animationEffect = settings.animationEffect
             userSpread = settings.spread
             userIntensity = settings.intensity
