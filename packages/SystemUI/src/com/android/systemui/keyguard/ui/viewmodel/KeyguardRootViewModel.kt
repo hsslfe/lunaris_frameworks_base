@@ -322,12 +322,18 @@ constructor(
                 val screenOff = screen == ScreenPowerState.SCREEN_OFF
                 val screenTurningOff = screen == ScreenPowerState.SCREEN_TURNING_OFF
                 val sawScreenOff = (sameCycle && previous.sawScreenOff) || screenOff
-                val held = (sameCycle && previous.held) || reveal.interrupted ||
-                    (!sameCycle && previous.phase == WakeRevealPhase.HELD) ||
-                    (!sameCycle && !awake && previous.phase == WakeRevealPhase.REVEAL) ||
-                    screenOff || screenTurningOff || screen == ScreenPowerState.SCREEN_TURNING_ON ||
-                    (awake && sawAsleep) || step.transitionState == CANCELED ||
-                    step.transitionState == FINISHED || step.to == LOCKSCREEN
+                // The built-in keyguard transition already owns the fade while the
+                // panel is still lit. Only the physical SCREEN_OFF event may arm
+                // this extra wake-reveal hold; TURNING_OFF alone is reversible.
+                val held = sawScreenOff && (
+                    (sameCycle && previous.held) || reveal.interrupted ||
+                        (!sameCycle && previous.phase == WakeRevealPhase.HELD) ||
+                        (!sameCycle && !awake && previous.phase == WakeRevealPhase.REVEAL) ||
+                        screenOff || screenTurningOff ||
+                        screen == ScreenPowerState.SCREEN_TURNING_ON ||
+                        (awake && sawAsleep) || step.transitionState == CANCELED ||
+                        step.transitionState == FINISHED || step.to == LOCKSCREEN
+                    )
 
                 // Only a new pulse from settled doze can lift the sleep hold.
                 // A pulse left over from the preceding power cycle cannot
@@ -337,6 +343,9 @@ constructor(
                     ((sameCycle && previous.pulseActive) ||
                         (sameCycle && !previous.wasPulsing))
                 val phase = when {
+                    // Rapid OFF->ON before the display actually turns off must
+                    // never blank the clock/widgets or restart their reveal fade.
+                    !sawScreenOff -> WakeRevealPhase.INACTIVE
                     step.to == DOZING && pulseActive && !screenOff && !screenTurningOff ->
                         WakeRevealPhase.INACTIVE
                     step.to == DOZING ->

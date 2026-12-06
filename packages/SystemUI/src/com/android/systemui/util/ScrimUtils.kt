@@ -101,7 +101,13 @@ class ScrimUtils private constructor(context: Context?) {
     }
 
     private var mUnlockAnimationController: KeyguardUnlockAnimationController? = null
-    private val hideDepthOnUnlock = Runnable { mWallpaperDepthUtils?.onUnlockStarted() }
+    private val hideDepthOnUnlock = Runnable {
+        // The remote animation's delayed callback can outlive a rapid power
+        // reversal. Never hide a newly visible lockscreen for an old unlock.
+        if (mKeyguardGoingAway == true || mKeyguardFadingAway == true) {
+            mWallpaperDepthUtils?.onUnlockStarted()
+        }
+    }
 
     private val mUnlockAnimationListener =
         object : KeyguardUnlockAnimationController.KeyguardUnlockAnimationListener {
@@ -304,6 +310,11 @@ class ScrimUtils private constructor(context: Context?) {
 
     fun onStartedWakingUp() {
         mAwake = true
+        // A new wake invalidates an old delayed unlock hide, unless this
+        // wake is itself legitimately unlocking via biometrics.
+        if (mKeyguardGoingAway != true && mKeyguardFadingAway != true) {
+            mainHandler.removeCallbacks(hideDepthOnUnlock)
+        }
         listeners.notify { it.onStartedWakingUp() }
         if (mStateIsKeyguard) {
             mainHandler.postDelayed({
@@ -315,6 +326,7 @@ class ScrimUtils private constructor(context: Context?) {
 
     fun onScreenTurnedOff() {
         mAwake = false
+        mainHandler.removeCallbacks(hideDepthOnUnlock)
         listeners.notify { it.onScreenTurnedOff() }
     }
 

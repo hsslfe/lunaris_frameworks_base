@@ -451,7 +451,7 @@ class KeyguardRootViewModelTest(flags: FlagsParameterization) : SysuiTestCase() 
 
     @Test
     @DisableSceneContainer
-    fun wakeReveal_interruptedWakeReturnsToHeldUntilDisplayIsReadyAgain() = testScope.runTest {
+    fun wakeReveal_interruptedBeforeScreenOffDoesNotBlankOrRestartFade() = testScope.runTest {
         val power = kosmos.fakePowerRepository
         keyguardRepository.setAodAvailable(false)
         power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
@@ -462,21 +462,21 @@ class KeyguardRootViewModelTest(flags: FlagsParameterization) : SysuiTestCase() 
         )
         power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_OFF)
         runCurrent()
-        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
         power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
         keyguardTransitionRepository.sendTransitionStepsThroughRunning(
             KeyguardState.DOZING, KeyguardState.LOCKSCREEN, testScope, throughValue = 0.5f,
         )
-        assertThat(phase).isEqualTo(WakeRevealPhase.REVEAL)
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
         keyguardTransitionRepository.sendTransitionSteps(
             TransitionStep(KeyguardState.DOZING, KeyguardState.LOCKSCREEN, 0.5f,
                 TransitionState.CANCELED), testScope, fillInSteps = false,
         )
-        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
         keyguardTransitionRepository.sendTransitionStepsThroughRunning(
             KeyguardState.LOCKSCREEN, KeyguardState.DOZING, testScope, throughValue = 0.5f,
         )
-        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
         power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_ON)
         keyguardTransitionRepository.sendTransitionSteps(
             listOf(
@@ -488,10 +488,115 @@ class KeyguardRootViewModelTest(flags: FlagsParameterization) : SysuiTestCase() 
                     TransitionState.RUNNING),
             ), testScope,
         )
-        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
         power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
         runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
+    }
+
+    @Test
+    @DisableSceneContainer
+    fun wakeReveal_cancelSleepBeforePanelOffKeepsNormalContentAlpha() = testScope.runTest {
+        val power = kosmos.fakePowerRepository
+        keyguardRepository.setAodAvailable(false)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+        val phase by collectLastValue(underTest.lockscreenWakeRevealPhase)
+        val alphaLimit by collectLastValue(underTest.lockscreenWakeAlphaLimit)
+        runCurrent()
+        assertThat(alphaLimit).isEqualTo(1f)
+
+        // Power was pressed, but the display never reached SCREEN_OFF.
+        // The original transition controls the clock; the extra wake guard must not.
+        keyguardTransitionRepository.sendTransitionStepsThroughRunning(
+            KeyguardState.LOCKSCREEN, KeyguardState.DOZING, testScope, throughValue = 0.4f,
+        )
+        power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_OFF)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
+        assertThat(alphaLimit).isEqualTo(1f)
+
+        power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_ON)
+        keyguardTransitionRepository.sendTransitionStepsThroughRunning(
+            KeyguardState.DOZING, KeyguardState.LOCKSCREEN, testScope, throughValue = 0.4f,
+        )
+        power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
+        assertThat(alphaLimit).isEqualTo(1f)
+    }
+
+    @Test
+    @DisableSceneContainer
+    fun wakeReveal_realScreenOffStillSuppressesPrematureContent() = testScope.runTest {
+        val power = kosmos.fakePowerRepository
+        keyguardRepository.setAodAvailable(false)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+        val phase by collectLastValue(underTest.lockscreenWakeRevealPhase)
+        val alphaLimit by collectLastValue(underTest.lockscreenWakeAlphaLimit)
+        runCurrent()
+
+        keyguardTransitionRepository.sendTransitionStepsThroughRunning(
+            KeyguardState.LOCKSCREEN, KeyguardState.DOZING, testScope, throughValue = 0.5f,
+        )
+        power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_OFF)
+        runCurrent()
+        assertThat(alphaLimit).isEqualTo(1f)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_OFF)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(alphaLimit).isEqualTo(0f)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_ON)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(alphaLimit).isEqualTo(0f)
+    }
+
+    @Test
+    @DisableSceneContainer
+    fun wakeReveal_secondQuickSleepCannotReusePreviousScreenOffHold() = testScope.runTest {
+        val power = kosmos.fakePowerRepository
+        keyguardRepository.setAodAvailable(false)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+        val phase by collectLastValue(underTest.lockscreenWakeRevealPhase)
+        val alphaLimit by collectLastValue(underTest.lockscreenWakeAlphaLimit)
+        runCurrent()
+
+        power.updateWakefulness(
+            WakefulnessState.ASLEEP, WakeSleepReason.POWER_BUTTON,
+            WakeSleepReason.POWER_BUTTON, false,
+        )
+        keyguardTransitionRepository.sendTransitionSteps(
+            KeyguardState.LOCKSCREEN, KeyguardState.DOZING, testScope,
+        )
+        power.setScreenPowerState(ScreenPowerState.SCREEN_OFF)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+
+        power.updateWakefulness(
+            WakefulnessState.STARTING_TO_WAKE, WakeSleepReason.POWER_BUTTON,
+            WakeSleepReason.POWER_BUTTON, false,
+        )
+        power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+        keyguardTransitionRepository.sendTransitionStepsThroughRunning(
+            KeyguardState.DOZING, KeyguardState.LOCKSCREEN, testScope, throughValue = 0.5f,
+        )
+        runCurrent()
         assertThat(phase).isEqualTo(WakeRevealPhase.REVEAL)
+
+        // Immediately press power again. The previous screen-off belongs to
+        // an older cycle and must not re-arm the hold on a still-lit display.
+        keyguardTransitionRepository.sendTransitionStepsThroughRunning(
+            KeyguardState.LOCKSCREEN, KeyguardState.DOZING, testScope, throughValue = 0.3f,
+        )
+        power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_OFF)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
+        assertThat(alphaLimit).isEqualTo(1f)
+
+        power.setScreenPowerState(ScreenPowerState.SCREEN_OFF)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(alphaLimit).isEqualTo(0f)
     }
 
     @Test

@@ -134,6 +134,10 @@ public class WallpaperDepthUtils {
     private int mOffsetX;
     private int mOffsetY;
     private boolean mUnlocking;
+    // Hide animations belong to one visibility generation. An interrupted wake
+    // invalidates the old completion callback before restoring the cutout.
+    private long mDepthHideGeneration;
+    private boolean mDepthHideInProgress;
 
     private int mBottomFadeDp = DEFAULT_BOTTOM_FADE_DP;
     private int mFadeCurvePercent = DEFAULT_FADE_CURVE_PERCENT;
@@ -334,6 +338,7 @@ public class WallpaperDepthUtils {
             return;
         }
         mUnlocking = false;
+        cancelPendingDepthHide();
         mLockScreenSubject.animate().cancel();
         mLockScreenSubject.setAlpha(1f);
         mLockScreenBackground.animate().cancel();
@@ -751,6 +756,10 @@ public class WallpaperDepthUtils {
             }
             boolean showDepth = canShowDepthWallpaper();
             boolean showAmbient = canShowAmbientWallpaper();
+            if (showDepth || showAmbient) {
+                // A new wake/lockscreen frame wins over an old unlock fade.
+                cancelPendingDepthHide();
+            }
             // Scrim state changes (including brightness and authentication) can
             // occur independently of the shade's expansion callbacks.
             ScrimUtils.get().applyDepthWallpaperLayer();
@@ -777,10 +786,14 @@ public class WallpaperDepthUtils {
             } else if (ambientChanged) {
                 applySubjectRenderEffect();
             }
-            mLockScreenSubject.setVisibility(
-                    (showDepth || showAmbient) ? View.VISIBLE : View.GONE);
-            mLockScreenBackground.setVisibility(
-                    showDepth || showAmbient ? View.VISIBLE : View.GONE);
+            // Do not cut short the normal unlock fade. If it is no longer
+            // eligible to show, its generation-guarded end action hides it.
+            if (showDepth || showAmbient || !mDepthHideInProgress) {
+                mLockScreenSubject.setVisibility(
+                        (showDepth || showAmbient) ? View.VISIBLE : View.GONE);
+                mLockScreenBackground.setVisibility(
+                        (showDepth || showAmbient) ? View.VISIBLE : View.GONE);
+            }
         });
 
         updateSpatialEffectActive();
@@ -794,8 +807,13 @@ public class WallpaperDepthUtils {
         }
 
         mLockScreenSubject.post(() -> {
+            // A hub/screen transition can be reversed before this post runs.
+            if (canShowDepthWallpaper() || canShowAmbientWallpaper()) {
+                updateDepthWallpaperVisibility();
+                return;
+            }
+            cancelPendingDepthHide();
             mLockScreenSubject.setVisibility(View.GONE);
-
             if (mLockScreenBackground != null) {
                 mLockScreenBackground.setVisibility(View.GONE);
             }
@@ -804,38 +822,61 @@ public class WallpaperDepthUtils {
         updateSpatialEffectActive();
     }
 
+    /** Cancel an outgoing wallpaper fade when the lockscreen becomes visible again. */
+    private void cancelPendingDepthHide() {
+        if (!mDepthHideInProgress) return;
+        // Invalidate first: cancel() can synchronously dispatch animator callbacks.
+        ++mDepthHideGeneration;
+        mDepthHideInProgress = false;
+        mLockScreenSubject.animate().cancel();
+        mLockScreenBackground.animate().cancel();
+        mLockScreenSubject.setAlpha(1f);
+        mLockScreenBackground.setAlpha(1f);
+    }
+
     public void hideDepthWallpaperImmediate() {
         if (mLockScreenSubject == null) {
             return;
         }
 
         Runnable fade = () -> {
-            mLockScreenSubject.animate().cancel();
-
-            if (mLockScreenBackground != null) {
-                mLockScreenBackground.animate().cancel();
+            // An old hide posted during unlock must not run after the next wake.
+            if (canShowDepthWallpaper() || canShowAmbientWallpaper()) {
+                updateDepthWallpaperVisibility();
+                return;
             }
+            if (mDepthHideInProgress ||
+                    (mLockScreenSubject.getVisibility() == View.GONE
+                            && mLockScreenBackground.getVisibility() == View.GONE)) {
+                return;
+            }
+
+            mDepthHideInProgress = true;
+            final long generation = ++mDepthHideGeneration;
+            mLockScreenSubject.animate().cancel();
+            mLockScreenBackground.animate().cancel();
 
             mLockScreenSubject.animate()
                     .alpha(0f)
                     .setDuration(120)
                     .withEndAction(() -> {
+                        if (generation != mDepthHideGeneration) return;
+                        mDepthHideInProgress = false;
+                        if (canShowDepthWallpaper() || canShowAmbientWallpaper()) {
+                            updateDepthWallpaperVisibility();
+                            return;
+                        }
                         mLockScreenSubject.setVisibility(View.GONE);
                         mLockScreenSubject.setAlpha(1f);
-
-                        if (mLockScreenBackground != null) {
-                            mLockScreenBackground.setVisibility(View.GONE);
-                            mLockScreenBackground.setAlpha(1f);
-                        }
+                        mLockScreenBackground.setVisibility(View.GONE);
+                        mLockScreenBackground.setAlpha(1f);
                     })
                     .start();
 
-            if (mLockScreenBackground != null) {
-                mLockScreenBackground.animate()
-                        .alpha(0f)
-                        .setDuration(120)
-                        .start();
-            }
+            mLockScreenBackground.animate()
+                    .alpha(0f)
+                    .setDuration(120)
+                    .start();
         };
         if (Looper.myLooper() == Looper.getMainLooper()) {
             fade.run();
@@ -919,6 +960,9 @@ public class WallpaperDepthUtils {
     }
 
     private void clearDepthWallpaper() {
+        // Wallpaper changes must invalidate an in-flight old fade as well.
+        ++mDepthHideGeneration;
+        mDepthHideInProgress = false;
         if (mLoadWallpaperTask != null) {
             mLoadWallpaperTask.cancel(false);
             mLoadWallpaperTask = null;
