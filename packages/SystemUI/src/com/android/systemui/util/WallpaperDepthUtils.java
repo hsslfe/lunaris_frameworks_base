@@ -124,6 +124,9 @@ public class WallpaperDepthUtils {
     private boolean mBouncerShowing;
     private boolean mGlanceableHubShowing;
     private boolean mDynamicBarExpanded;
+    // Retain depth while expanded Now Bar artwork is drawn and through its exit fade.
+    private boolean mNowBarMusicArtworkExpanded;
+    private boolean mRetainDepthForNowBarArtwork;
     private boolean mWallpaperLoaded = false;
     private Rect mLoadedBounds;
     private String mLoadedSubjectPath;
@@ -290,6 +293,15 @@ public class WallpaperDepthUtils {
         mKeyguardStateController = controller;
     }
 
+    /**
+     * The keyguard view can remain on screen after WM reports going-away or fading-away.
+     * Keep the depth foreground until that view is actually no longer shown.
+     */
+    public boolean isKeyguardSurfaceVisible() {
+        KeyguardStateController controller = mKeyguardStateController;
+        return controller != null && controller.isShowing() && !controller.isOccluded();
+    }
+
     /** The lockscreen is still the visible host, even during temporary overlay states. */
     public boolean isKeyguardWallpaperVisible() {
         KeyguardStateController controller = mKeyguardStateController;
@@ -309,8 +321,12 @@ public class WallpaperDepthUtils {
         }
         mUnlocking = true;
         ScrimUtils.get().applyDepthWallpaperLayer();
-        hideDepthWallpaperImmediate();
-        updateSpatialEffectActive();
+        // Do not uncover a flat wallpaper under a keyguard whose exit is still drawing.
+        if (isKeyguardSurfaceVisible()) {
+            updateDepthWallpaperVisibility();
+        } else {
+            hideDepthWallpaperImmediate();
+        }
     }
 
     public void onUnlockCancelled() {
@@ -328,7 +344,12 @@ public class WallpaperDepthUtils {
 
     public void onUnlockCompleted() {
         mUnlocking = false;
-        updateSpatialEffectActive();
+        mNowBarMusicArtworkExpanded = false;
+        if (isKeyguardSurfaceVisible()) {
+            updateDepthWallpaperVisibility();
+        } else {
+            hideDepthWallpaperImmediate();
+        }
     }
 
     public void onDozingChanged(boolean dozing) {
@@ -361,6 +382,18 @@ public class WallpaperDepthUtils {
         updateDepthWallpaperVisibility();
     }
 
+    /**
+     * Music artwork is a separate fullscreen backdrop. It may outlive the panel's
+     * collapse by a few animation frames; do not use it to invalidate depth layers.
+     * Standalone lockscreen album-art behavior is unchanged.
+     */
+    public void setNowBarMusicArtworkExpanded(boolean expanded) {
+        if (mNowBarMusicArtworkExpanded == expanded) return;
+        mNowBarMusicArtworkExpanded = expanded;
+        if (expanded) mRetainDepthForNowBarArtwork = true;
+        updateDepthWallpaperVisibility();
+    }
+
     public void setDynamicBarExpanded(boolean expanded) {
         if (mDynamicBarExpanded == expanded) {
             return;
@@ -371,11 +404,34 @@ public class WallpaperDepthUtils {
         // and its dismiss scrim until the section reports that collapse has settled.
         ScrimUtils.get().applyDepthWallpaperLayer();
         updateDepthWallpaperVisibility();
-        if (expanded) restorePanelSubjectAlpha();
+        if (expanded) {
+            restorePanelSubjectAlpha();
+        } else {
+            // The card has settled. Restore the foreground without waiting for
+            // the independent album-art backdrop to finish its exit fade.
+            mLockScreenSubject.post(() -> {
+                if (!mDynamicBarExpanded && canShowDepthWallpaper()
+                        && isKeyguardWallpaperVisible()) {
+                    mLockScreenSubject.animate().cancel();
+                    mLockScreenSubject.setAlpha(1f);
+                }
+            });
+        }
     }
 
     public boolean isDynamicBarExpanded() {
         return mDynamicBarExpanded;
+    }
+
+    /**
+     * The expanded music artwork is painted below the keyguard. Keep its blur
+     * unchanged, but composite the cutout between that backdrop and the actual
+     * expanded card. Never raise the wallpaper over authentication or an unlock.
+     */
+    public boolean shouldShowSubjectOverNowBarArtwork() {
+        return mDynamicBarExpanded && mNowBarMusicArtworkExpanded && !mUnlocking
+                && !mBouncerShowing && !mDozing
+                && isKeyguardWallpaperVisible() && canShowDepthWallpaper();
     }
 
     public void onGlanceableHubShowingChanged(boolean showing) {
@@ -626,15 +682,21 @@ public class WallpaperDepthUtils {
         MediaViewController mediaViewController = MediaViewController.getOrNull();
         boolean albumArtVisible = mediaViewController != null
                 && mediaViewController.albumArtVisible();
+        if (!albumArtVisible && !mNowBarMusicArtworkExpanded) {
+            mRetainDepthForNowBarArtwork = false;
+        }
         return mLockScreenSubject != null
                 && isDWallpaperEnabled()
                 && mWallpaperLoaded
-                && mHasWallpaperZoom
+                // Until WM sends its first wallpaper zoom callback, the default zoom
+                // is usable; a missing callback must not flatten the lockscreen.
                 && !mGlanceableHubShowing
-                && !mUnlocking
+                && (!mUnlocking || isKeyguardSurfaceVisible())
                 && mContext.getResources().getConfiguration().orientation
                         != Configuration.ORIENTATION_LANDSCAPE
-                && !albumArtVisible;
+                // Only Now Bar's backdrop handoff may coexist with depth; preserve
+                // standalone lockscreen media-art mode and the artwork itself.
+                && (!albumArtVisible || mRetainDepthForNowBarArtwork);
     }
 
     private boolean canShowDepthWallpaper() {
@@ -656,6 +718,7 @@ public class WallpaperDepthUtils {
         }
         return state == ScrimState.KEYGUARD || state == ScrimState.SHADE_LOCKED
                 || isKeyguardWallpaperVisible()
+                || (mUnlocking && isKeyguardSurfaceVisible())
                 || (state == ScrimState.BRIGHTNESS_MIRROR
                         && ScrimUtils.get().isKeyguardShowing());
     }

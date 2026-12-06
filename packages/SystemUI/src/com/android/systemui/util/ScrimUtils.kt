@@ -81,6 +81,8 @@ class ScrimUtils private constructor(context: Context?) {
     private var mDepthWallpaperNotificationDrag = false
     private var mDepthWallpaperBackScrim: View? = null
     private var mDepthWallpaperBackScrimOriginalZ = 0f
+    private var mDepthWallpaperKeyguardRoot: View? = null
+    private var mDepthWallpaperKeyguardRootOriginalZ = 0f
     private var mAmbientWallpaperEnabled = false
     private var mAmbientWallpaperBlurRadius = 0f
 
@@ -178,8 +180,9 @@ class ScrimUtils private constructor(context: Context?) {
                 }
             } else {
                 val wallpaper = mWallpaperDepthUtils
-                if (wallpaper?.isKeyguardWallpaperVisible() == true) {
-                    // A transient SHADE state must not be treated as an unlock.
+                if (wallpaper?.isKeyguardSurfaceVisible() == true) {
+                    // Going-away can start before the keyguard surface has finished
+                    // rendering; do not flatten its depth foreground in that gap.
                     wallpaper.updateDepthWallpaperVisibility()
                 } else {
                     wallpaper?.hideDepthWallpaperImmediate()
@@ -425,14 +428,34 @@ class ScrimUtils private constructor(context: Context?) {
         val subject = wallpaper.getDepthWallpaperView()
         val background = wallpaper.getBackgroundView()
         val panelVisible = isDepthWallpaperPanelVisible()
-        val subjectZ = if (panelVisible) -100f else 0f
-        // Both layers are siblings. Lower the background first so the opaque
-        // photo cannot cover its own foreground when the subject moves below QS.
+        val musicArtwork = wallpaper.shouldShowSubjectOverNowBarArtwork()
+        // While an expanded music card owns the UI, the depth cutout goes above
+        // its full-screen artwork backdrop, but stays below the keyguard card.
+        // Other panels still push both depth layers down as before.
+        val subjectZ = if (musicArtwork) 1f else if (panelVisible) -100f else 0f
         val backgroundZ = if (panelVisible) -101f else 0f
         if (background.translationZ != backgroundZ) background.translationZ = backgroundZ
         if (subject.translationZ != subjectZ) {
             subject.translationZ = subjectZ
             if (panelVisible) wallpaper.restorePanelSubjectAlpha()
+        }
+        // The card lives inside keyguard_root_view, not in the root containing
+        // the wallpaper layers. Temporarily lift that parent so the cutout cannot
+        // draw over the music controls. Restore its exact Z on exit/interrupt.
+        val keyguardRoot = if (musicArtwork) {
+            subject.rootView.findViewById<View>(R.id.keyguard_root_view)
+        } else null
+        if (mDepthWallpaperKeyguardRoot !== keyguardRoot) {
+            mDepthWallpaperKeyguardRoot?.translationZ = mDepthWallpaperKeyguardRootOriginalZ
+            mDepthWallpaperKeyguardRoot = keyguardRoot
+            mDepthWallpaperKeyguardRootOriginalZ = keyguardRoot?.translationZ ?: 0f
+        }
+        if (keyguardRoot != null) {
+            val liftedZ = maxOf(
+                mDepthWallpaperKeyguardRootOriginalZ,
+                subject.z + 1f - keyguardRoot.elevation,
+            )
+            if (keyguardRoot.translationZ != liftedZ) keyguardRoot.translationZ = liftedZ
         }
 
         // With clipped QS scrims, the backing scrim can become fully opaque;

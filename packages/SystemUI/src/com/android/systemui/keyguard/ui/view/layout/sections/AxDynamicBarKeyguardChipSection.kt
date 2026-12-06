@@ -189,6 +189,7 @@ constructor(
                                 expandedExitPending = false
                                 rebindPreDrawAction(constraintLayout, false)
                                 MediaViewController.getOrNull()?.setExpandedMusicOpen(false)
+                                WallpaperDepthUtils.get()?.setNowBarMusicArtworkExpanded(false)
                                 WallpaperDepthUtils.get()?.setDynamicBarExpanded(false)
                                 applyCollapsedLp(composeView, viewModel.isLowUdfps.value)
                                 setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
@@ -216,6 +217,7 @@ constructor(
                             .collect { expandedMusicOpen ->
                                 if (expandedMusicOpen || !expandedExitPending) {
                                     MediaViewController.getOrNull()?.setExpandedMusicOpen(expandedMusicOpen)
+                                    WallpaperDepthUtils.get()?.setNowBarMusicArtworkExpanded(expandedMusicOpen)
                                 }
                             }
                     }
@@ -536,6 +538,7 @@ constructor(
         constraintLayout.findViewById<View>(dismissViewId)?.animate()?.cancel()
         WallpaperDepthUtils.get()?.setDynamicBarExpanded(false)
         MediaViewController.getOrNull()?.setExpandedMusicOpen(false)
+        WallpaperDepthUtils.get()?.setNowBarMusicArtworkExpanded(false)
         expansionHandle?.dispose()
         expansionHandle = null
         bindHandle?.dispose()
