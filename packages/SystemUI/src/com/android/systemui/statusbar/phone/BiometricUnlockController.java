@@ -194,6 +194,9 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
     private long mLastFpFailureUptimeMillis;
     private int mNumConsecutiveFpFailures;
 
+    // Remember if fingerprint acquisition began before the screen finished waking.
+    private boolean mFingerprintAcquiredDuringWake;
+
     private static final class PendingAuthenticated {
         public final int userId;
         public final BiometricSourceType biometricSourceType;
@@ -435,6 +438,11 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
             return;
         }
         Trace.beginSection("BiometricUnlockController#onBiometricAcquired");
+        if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
+            mFingerprintAcquiredDuringWake = !mUpdateMonitor.isDeviceInteractive()
+                    || mWakefulnessLifecycle.getWakefulness()
+                            == WakefulnessLifecycle.WAKEFULNESS_WAKING;
+        }
         releaseBiometricWakeLock();
         if (mStatusBarStateController.isDozing()) {
             if (mLatencyTracker.isEnabled()) {
@@ -460,6 +468,9 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
     public void onBiometricDetected(int userId, BiometricSourceType biometricSourceType,
             boolean isStrongBiometric) {
         Trace.beginSection("BiometricUnlockController#onBiometricDetected");
+        if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
+            mFingerprintAcquiredDuringWake = false;
+        }
         if (!mUpdateMonitor.isGoingToSleep()) {
             startWakeAndUnlock(
                     MODE_SHOW_BOUNCER,
@@ -515,6 +526,9 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
                 mLogger.d("onBiometricUnlocked aborted by bypass controller");
             }
         } finally {
+            if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
+                mFingerprintAcquiredDuringWake = false;
+            }
             Trace.endSection();
         }
     }
@@ -672,7 +686,15 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
 
         logCalculateModeForFingerprint(unlockingAllowed, deviceInteractive,
                 keyguardShowing, deviceDreaming, isStrongBiometric);
-        if (!deviceInteractive) {
+        // The power key can mark the device interactive after acquisition but before
+        // authentication. Preserve direct wake-and-unlock for that one short handoff.
+        // Never alter an already-awake lockscreen, a bouncer or a dreaming device.
+        final boolean continuingFingerprintWake = unlockingAllowed && deviceInteractive
+                && keyguardShowing && !deviceDreaming && mFingerprintAcquiredDuringWake
+                && mWakefulnessLifecycle.getWakefulness()
+                        == WakefulnessLifecycle.WAKEFULNESS_WAKING
+                && !mKeyguardViewController.primaryBouncerIsOrWillBeShowing();
+        if (!deviceInteractive || continuingFingerprintWake) {
             if (!keyguardShowing && !mScreenOffAnimationController.isKeyguardShowDelayed()) {
                 if (mKeyguardStateController.isUnlocked()) {
                     return MODE_WAKE_AND_UNLOCK;
@@ -799,6 +821,9 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
 
     @Override
     public void onBiometricAuthFailed(BiometricSourceType biometricSourceType) {
+        if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
+            mFingerprintAcquiredDuringWake = false;
+        }
         mMetricsLogger.write(new LogMaker(MetricsEvent.BIOMETRIC_AUTH)
                 .setType(MetricsEvent.TYPE_FAILURE).setSubtype(toSubtype(biometricSourceType)));
         Optional.ofNullable(BiometricUiEvent.FAILURE_EVENT_BY_SOURCE_TYPE.get(biometricSourceType))
@@ -846,6 +871,9 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
     @Override
     public void onBiometricError(int msgId, String errString,
             BiometricSourceType biometricSourceType) {
+        if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
+            mFingerprintAcquiredDuringWake = false;
+        }
         mMetricsLogger.write(new LogMaker(MetricsEvent.BIOMETRIC_AUTH)
                 .setType(MetricsEvent.TYPE_ERROR).setSubtype(toSubtype(biometricSourceType))
                 .addTaggedData(MetricsEvent.FIELD_BIOMETRIC_AUTH_ERROR, msgId));
@@ -890,6 +918,7 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
     }
 
     private void resetMode() {
+        mFingerprintAcquiredDuringWake = false;
         mMode = MODE_NONE;
         mBiometricType = null;
         mNotificationShadeWindowController.setForceDozeBrightness(false);

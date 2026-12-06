@@ -270,6 +270,93 @@ public class BiometricsUnlockControllerTest extends SysuiTestCase {
                 .isEqualTo(BiometricUnlockController.MODE_UNLOCK_COLLAPSING);
     }
 
+
+    @Test
+    public void onBiometricAuthenticated_fingerprintAcquiredBeforeWake_directUnlock() {
+        when(mUpdateMonitor.isUnlockingWithBiometricAllowed(anyBoolean())).thenReturn(true);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(false);
+        mBiometricUnlockController.onBiometricAcquired(BiometricSourceType.FINGERPRINT,
+                android.hardware.biometrics.BiometricFingerprintConstants.FINGERPRINT_ACQUIRED_GOOD);
+
+        // Waking via the power button can set interactive before FP auth completes.
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(true);
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_WAKING);
+        mBiometricUnlockController.onBiometricAuthenticated(UserHandle.USER_CURRENT,
+                BiometricSourceType.FINGERPRINT, true);
+
+        verify(mKeyguardViewMediator).onWakeAndUnlocking(false);
+        verify(mStatusBarKeyguardViewManager, never()).notifyKeyguardAuthenticated(false);
+        assertThat(mBiometricUnlockController.getMode()).isEqualTo(MODE_WAKE_AND_UNLOCK);
+    }
+
+    @Test
+    public void onBiometricAuthenticated_fingerprintAcquiredThenFullyAwake_usesNormalCollapse() {
+        when(mUpdateMonitor.isUnlockingWithBiometricAllowed(anyBoolean())).thenReturn(true);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(false);
+        mBiometricUnlockController.onBiometricAcquired(BiometricSourceType.FINGERPRINT,
+                android.hardware.biometrics.BiometricFingerprintConstants.FINGERPRINT_ACQUIRED_GOOD);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(true);
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_AWAKE);
+
+        mBiometricUnlockController.onBiometricAuthenticated(UserHandle.USER_CURRENT,
+                BiometricSourceType.FINGERPRINT, true);
+
+        verify(mStatusBarKeyguardViewManager).notifyKeyguardAuthenticated(false);
+        assertThat(mBiometricUnlockController.getMode())
+                .isEqualTo(BiometricUnlockController.MODE_UNLOCK_COLLAPSING);
+    }
+
+    @Test
+    public void onBiometricAuthenticated_noPendingFingerprintWake_usesNormalCollapse() {
+        when(mUpdateMonitor.isUnlockingWithBiometricAllowed(anyBoolean())).thenReturn(true);
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_WAKING);
+        mBiometricUnlockController.onBiometricAuthenticated(UserHandle.USER_CURRENT,
+                BiometricSourceType.FINGERPRINT, true);
+
+        verify(mStatusBarKeyguardViewManager).notifyKeyguardAuthenticated(false);
+        assertThat(mBiometricUnlockController.getMode())
+                .isEqualTo(BiometricUnlockController.MODE_UNLOCK_COLLAPSING);
+    }
+
+    @Test
+    public void onBiometricAuthenticated_pendingWakeOnBouncer_stillDismissesBouncer() {
+        when(mUpdateMonitor.isUnlockingWithBiometricAllowed(anyBoolean())).thenReturn(true);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(false);
+        mBiometricUnlockController.onBiometricAcquired(BiometricSourceType.FINGERPRINT,
+                android.hardware.biometrics.BiometricFingerprintConstants.FINGERPRINT_ACQUIRED_GOOD);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(true);
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_WAKING);
+        when(mStatusBarKeyguardViewManager.primaryBouncerIsOrWillBeShowing()).thenReturn(true);
+
+        mBiometricUnlockController.onBiometricAuthenticated(UserHandle.USER_CURRENT,
+                BiometricSourceType.FINGERPRINT, true);
+
+        assertThat(mBiometricUnlockController.getMode())
+                .isEqualTo(BiometricUnlockController.MODE_DISMISS_BOUNCER);
+    }
+
+    @Test
+    public void onBiometricAuthenticated_failedOffscreenAcquisition_doesNotForceWakeAndUnlock() {
+        when(mUpdateMonitor.isUnlockingWithBiometricAllowed(anyBoolean())).thenReturn(true);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(false);
+        mBiometricUnlockController.onBiometricAcquired(BiometricSourceType.FINGERPRINT,
+                android.hardware.biometrics.BiometricFingerprintConstants.FINGERPRINT_ACQUIRED_GOOD);
+        mBiometricUnlockController.onBiometricAuthFailed(BiometricSourceType.FINGERPRINT);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(true);
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_WAKING);
+
+        mBiometricUnlockController.onBiometricAuthenticated(UserHandle.USER_CURRENT,
+                BiometricSourceType.FINGERPRINT, true);
+
+        assertThat(mBiometricUnlockController.getMode())
+                .isEqualTo(BiometricUnlockController.MODE_UNLOCK_COLLAPSING);
+    }
+
     @Test
     public void onBiometricAuthenticated_whenFingerprintOnBouncer_dismissBouncer() {
         when(mUpdateMonitor.isUnlockingWithBiometricAllowed(anyBoolean())).thenReturn(true);
