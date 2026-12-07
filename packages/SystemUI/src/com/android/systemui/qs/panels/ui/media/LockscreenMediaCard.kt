@@ -244,10 +244,12 @@ internal fun LockscreenMediaCard(
     val interactive = isCurrentCard && animationsEnabled
     val blurVisible = isCurrentCard || isVisibleCard
     val motionArtEnabled by viewModel.mediaMotionArt.collectAsStateWithLifecycle()
+    val artworkGradient by viewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
     val isShadeInteracting by viewModel.isShadeInteracting.collectAsStateWithLifecycle()
     val keyguardState by viewModel.currentKeyguardState.collectAsStateWithLifecycle()
     val motionArtActive =
-        (style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.ONE_UI) &&
+        (style == LockscreenMediaStyle.ALBUM_ART ||
+            (style == LockscreenMediaStyle.ONE_UI && !artworkGradient)) &&
             interactive &&
             session.state == MediaSessionState.Playing &&
             keyguardState != KeyguardState.OFF &&
@@ -285,8 +287,7 @@ internal fun LockscreenMediaCard(
     val colors = AxMediaColors(primary, Color.Black, background, foreground)
     val isDarkMode = isSystemInDarkTheme()
     val glass = style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.COS
-    val artworkGradient by viewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
-    val useGlassGradient = glass && (isDarkMode || artworkGradient)
+    val useGlassGradient = artworkGradient || (glass && isDarkMode)
     val cornerRadius = lockscreenMediaCornerRadius(style)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val hasMultipleSessions = viewModel.sessionCount > 1
@@ -329,7 +330,7 @@ internal fun LockscreenMediaCard(
             ) { expandable ->
                 Box(
                     Modifier.fillMaxSize()
-                        .then(if (glass) Modifier else Modifier.background(background))
+                        .then(if (glass || useGlassGradient) Modifier else Modifier.background(background))
                 ) {
                     if (useGlassGradient) {
                         MediaGlassBackground(
@@ -352,7 +353,7 @@ internal fun LockscreenMediaCard(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (style == LockscreenMediaStyle.ONE_UI) {
+                    if (style == LockscreenMediaStyle.ONE_UI && !useGlassGradient) {
                         MediaArtwork(
                             artwork =
                                 rememberAxMediaArtwork(
