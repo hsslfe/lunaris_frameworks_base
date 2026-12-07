@@ -807,11 +807,13 @@ internal fun Modifier.islandCompactMorph(
     drawBackground: Boolean = true,
     outerGlow: BarEffects? = null,
     glowRotation: State<Float>? = null,
+    glowModifier: Modifier = Modifier,
 ): Modifier =
     graphicsLayer {
             scaleX = state.pulseScale
             scaleY = state.pulseScale
         }
+        .then(glowModifier)
         .drawWithContent {
             val rest =
                 (state.restDiameterPx ?: (size.height * 0.45f)).coerceAtMost(
