@@ -87,6 +87,7 @@ constructor(
     val keyguardArrivals: SharedFlow<Set<String>> = _keyguardArrivals.asSharedFlow()
     private var eventsBuiltForKeyguard = false
     override val chargerReadings = repository.system.chargerReadings
+    internal val legacyKeyguardArtwork = repository.media.legacyKeyguardArtwork
 
     private val _lockscreenPrivacyTick = MutableStateFlow(0)
     private val foregroundApp = MutableStateFlow<ForegroundApp?>(null)
@@ -392,6 +393,17 @@ constructor(
         }
 
         applicationScope.launch {
+            combine(
+                isOnKeyguard, isDozing, settings.isKeyguardMusicPillEnabled,
+                settings.nowBarAppearance.map { it.enabled }.distinctUntilChanged(),
+            ) { locked, dozing, music, nowBar ->
+                locked && !dozing && music && !nowBar
+            }.distinctUntilChanged().collect { active ->
+                repository.media.setLegacyKeyguardArtworkActive(active)
+            }
+        }
+
+        applicationScope.launch {
             settings.isHeadsUpEnabled.collect { enabled ->
                 if (!enabled) dismissNotificationAlert()
             }
@@ -413,7 +425,7 @@ constructor(
                     _lockscreenPrivacyTick,
                     settings.nowBarAppearance.distinctUntilChangedBy { it.sourceTypes to it.liveApps },
                 ) { pill, tick, nowBar -> Triple(pill, tick, nowBar) },
-                combine(_isOnKeyguard, foregroundApp, dismissedEventIds) { kg, app, dismissed ->
+                combine(_isOnKeyguard, foregroundApp, dismissedEventIds, _isDozing) { kg, app, dismissed, _ ->
                     Triple(kg, app, dismissed)
                 },
             ) { raw, _, (enabled, kgEnabled), (pillEnabled, _, nowBar), (kg, app, dismissed) ->
@@ -429,6 +441,7 @@ constructor(
                 }
                 Triple(enabledEvents, kg, app)
             }.collect { (rawEvents, onKeyguard, app) ->
+                if (onKeyguard != _isOnKeyguard.value) return@collect
                 _closeTargetOwners.value =
                     if (onKeyguard) emptyMap()
                     else buildMap {
@@ -511,8 +524,9 @@ constructor(
                 val prevPinnedId =
                     current.events.getOrNull(current.pinnedEventIndex)?.id
 
-                val musicOnEntryIndex = if (onKeyguard && settings.nowBarAppearance.value.enabled &&
-                    prioritizeMusicOnKeyguardEntry) {
+                val musicOnEntryIndex = if (onKeyguard && prioritizeMusicOnKeyguardEntry &&
+                    (settings.nowBarAppearance.value.enabled ||
+                        settings.isKeyguardMusicPillEnabled.value)) {
                     val playing = events.indexOfFirst { it is IslandEvent.Media && it.isPlaying }
                     if (playing >= 0) playing else events.indexOfFirst { it is IslandEvent.Media }
                 } else -1
@@ -557,7 +571,8 @@ constructor(
                         pinnedEventIndex = pinnedIndex,
                         manuallyHidden = if (shouldReset) false else current.manuallyHidden,
                         forceVisible = false,
-                        notificationAlert = current.notificationAlert,
+                        notificationAlert = current.notificationAlert.takeUnless { onKeyguard },
+                        keyguardContext = onKeyguard,
                     )
             }
         }
