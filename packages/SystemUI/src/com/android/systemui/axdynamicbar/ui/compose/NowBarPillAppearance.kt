@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.android.systemui.axdynamicbar.domain.AxLockscreenNowBarSettings
 import com.android.systemui.axdynamicbar.shared.rememberMediaProgress
 import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.media.controls.ui.view.GradientWaveGeometry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -182,6 +184,22 @@ internal fun nowBarMediaDecoration(
             label = "now_bar_edge_phase",
         )
     } else null
+    val gradientWave = settings.mediaProgress == 4 && fraction != null
+    val gradientAmplitude = if (gradientWave) {
+        animateFloatAsState(
+            targetValue = if (event.isPlaying) 1f else 0f,
+            animationSpec = tween(if (settings.progressAnimate && motion) 350 else 0),
+            label = "now_bar_gradient_wave_amplitude",
+        )
+    } else null
+    val gradientPhase = if (gradientWave && event.isPlaying && settings.progressAnimate && motion &&
+        settings.progressOpacity > 0) {
+        rememberInfiniteTransition(label = "now_bar_gradient_wave").animateFloat(
+            0f, (20 * PI).toFloat(),
+            infiniteRepeatable(tween(46542, easing = LinearEasing)),
+            label = "now_bar_gradient_wave_phase",
+        )
+    } else null
     return Modifier.drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val contour = Path().apply {
@@ -209,6 +227,20 @@ internal fun nowBarMediaDecoration(
         val right = size.width - left
         val length = (right - left).coerceAtLeast(0f)
         val wavePath = Path()
+        // Scale the original 20dp notification waves to the pill's lower edge.
+        // Keep the tallest crest below the activity controls, even on short pills.
+        val compactWaveHeight = minOf(5.5.dp.toPx(), size.height * 0.10f)
+        val compactWaveScale = minOf(0.48.dp.toPx(), length / 128f)
+        val gradientWaveBrushes = if (gradientWave && length > 0f) {
+            val a = progressFirst
+            val b = progressSecond
+            val colors = listOf(a, lerp(a, b, 0.35f), b, lerp(b, Color.White, 0.25f))
+            List(GradientWaveGeometry.LAYER_COUNT) { layer ->
+                Brush.horizontalGradient(
+                    List(colors.size) { colors[(it + layer) % colors.size] }, left, right,
+                )
+            }
+        } else emptyList()
         fun originalBottom(x: Float): Float {
             val delta = when {
                 x < radius -> radius - x
@@ -222,6 +254,7 @@ internal fun nowBarMediaDecoration(
         // Keep enough room for the tallest spectrum bars, wave and optional glow.
         val progressHeadroom = (when (settings.mediaProgress) {
             2 -> 2.3.dp.toPx()
+            4 -> compactWaveHeight
             5 -> 4.5.dp.toPx()
             else -> 0f
         }) + progressStroke / 2f + (if (settings.progressGlow) 1.5.dp.toPx() else 0f)
@@ -249,9 +282,11 @@ internal fun nowBarMediaDecoration(
             }
             if (fraction != null && length > 0f && progressAlpha > 0f) {
                 val track = SolidColor(foreground.copy(alpha = progressAlpha * 0.25f))
-                val active = if (settings.mediaProgress == 4 || settings.mediaProgress == 5)
-                    Brush.horizontalGradient(listOf(progressFirst, progressSecond), left, right)
-                    else SolidColor(progressFirst)
+                val active = when (settings.mediaProgress) {
+                    4 -> gradientWaveBrushes.firstOrNull() ?: SolidColor(progressFirst)
+                    5 -> Brush.horizontalGradient(listOf(progressFirst, progressSecond), left, right)
+                    else -> SolidColor(progressFirst)
+                }
                 val t = phase?.value ?: 0f
                 fun linePath(from: Float, to: Float, wave: Boolean): Path {
                     wavePath.reset()
@@ -284,6 +319,38 @@ internal fun nowBarMediaDecoration(
                             stroke(track, from, to, false, false)
                             stroke(active, from, minOf(to, fraction), false, settings.progressGlow)
                         }
+                    }
+                    4 -> {
+                        stroke(track, 0f, 1f, false, false)
+                        val playedLength = length * fraction
+                        val amplitude = gradientAmplitude?.value ?: 0f
+                        if (playedLength > 0f && amplitude > 0f && compactWaveScale > 0f) {
+                            val samples = kotlin.math.ceil(playedLength / 1.dp.toPx())
+                                .toInt().coerceIn(1, 420)
+                            val wavePhase = gradientPhase?.value ?: 0f
+                            for (layer in gradientWaveBrushes.indices) {
+                                wavePath.reset()
+                                for (i in 0..samples) {
+                                    val distance = playedLength * i / samples
+                                    val x = left + distance
+                                    val baseline = bottom(x) - progressStroke / 2f
+                                    val y = baseline - GradientWaveGeometry.lift(
+                                        distance, playedLength, layer, compactWaveScale,
+                                        compactWaveHeight, wavePhase, amplitude,
+                                    )
+                                    if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                                }
+                                // Follow the curved pill baseline on the return path.
+                                for (i in samples downTo 0) {
+                                    val x = left + playedLength * i / samples
+                                    wavePath.lineTo(x, bottom(x) - progressStroke / 2f)
+                                }
+                                wavePath.close()
+                                drawPath(wavePath, gradientWaveBrushes[layer],
+                                    alpha = progressAlpha * (205 + layer * 20) / 255f)
+                            }
+                        }
+                        stroke(active, 0f, fraction, false, settings.progressGlow)
                     }
                     5 -> {
                         val count = (length / 4.dp.toPx()).toInt().coerceIn(12, 64)
