@@ -23,6 +23,10 @@ import com.google.android.material.appbar.CollapsingToolbarLayout;
 final class OneUiCollapsingToolbarController implements View.OnAttachStateChangeListener,
         View.OnLayoutChangeListener, AppBarLayout.OnOffsetChangedListener {
     private static final String SETTING = "oneui_collapsing_toolbar";
+    private static final String HEIGHT_SETTING = "oneui_collapsing_toolbar_height_percent";
+    private static final int DEFAULT_HEIGHT_PERCENT = 100;
+    private static final int MIN_HEIGHT_PERCENT = 60;
+    private static final int MAX_HEIGHT_PERCENT = 125;
     private static final long SCRIM_ANIMATION_DURATION_MS = 150;
 
     private final CollapsingToolbarLayout mToolbar;
@@ -50,6 +54,7 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
 
     private boolean mEnabled;
     private boolean mObserving;
+    private int mHeightPercent = DEFAULT_HEIGHT_PERCENT;
 
     static void attach(CollapsingToolbarLayout toolbar, AppBarLayout appBar) {
         if (toolbar.getTag(R.id.settingslib_oneui_toolbar_controller) != null) {
@@ -104,6 +109,8 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
             return;
         }
         mResolver.registerContentObserver(Settings.System.getUriFor(SETTING), false, mObserver);
+        mResolver.registerContentObserver(Settings.System.getUriFor(HEIGHT_SETTING), false,
+                mObserver);
         mObserving = true;
         updateStyle();
         if (mEnabled) {
@@ -126,26 +133,47 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
         if (!mEnabled) {
             return;
         }
-        final int height = mToolbar.getResources().getDimensionPixelSize(
+        applyHeaderHeight();
+    }
+
+    private int getHeaderHeight() {
+        final Resources resources = mToolbar.getResources();
+        final int baseHeight = resources.getDimensionPixelSize(
                 R.dimen.settingslib_oneui_toolbar_height);
+        // Keep room for the pinned toolbar and at least one expanded title line.
+        // The percentage scales the landscape resource as well as portrait.
+        final float density = resources.getDisplayMetrics().density;
+        final int minHeight = mToolbar.getMinimumHeight()
+                + Math.round(Math.max(24f * density, resources.getDimension(
+                        R.dimen.settingslib_oneui_expanded_title_size)));
+        return Math.max(minHeight, Math.round(baseHeight * mHeightPercent / 100f));
+    }
+
+    private void applyHeaderHeight() {
+        final int height = getHeaderHeight();
         final ViewGroup.LayoutParams params = mToolbar.getLayoutParams();
+        if (mToolbar.getScrimVisibleHeightTrigger() != height) {
+            mToolbar.setScrimVisibleHeightTrigger(height);
+        }
         if (params.height != height) {
             params.height = height;
             mToolbar.setLayoutParams(params);
-            mAppBar.setExpanded(false, false);
         }
     }
 
     private void updateStyle() {
         final boolean enabled = Settings.System.getInt(mResolver, SETTING, 0) == 1;
+        mHeightPercent = Math.max(MIN_HEIGHT_PERCENT, Math.min(MAX_HEIGHT_PERCENT,
+                Settings.System.getInt(mResolver, HEIGHT_SETTING, DEFAULT_HEIGHT_PERCENT)));
         if (mEnabled == enabled) {
+            if (enabled) applyHeaderHeight();
             return;
         }
         mEnabled = enabled;
         final Resources resources = mToolbar.getResources();
         final ViewGroup.LayoutParams params = mToolbar.getLayoutParams();
         if (enabled) {
-            params.height = resources.getDimensionPixelSize(R.dimen.settingslib_oneui_toolbar_height);
+            params.height = getHeaderHeight();
             final int margin = resources.getDimensionPixelSize(R.dimen.settingslib_oneui_title_margin);
             mToolbar.setExpandedTitleMargin(margin, margin, margin, margin);
             mToolbar.setExpandedTitleGravity(Gravity.CENTER);
@@ -156,8 +184,7 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
                     resources.getDimension(R.dimen.settingslib_oneui_collapsed_title_size));
             mToolbar.setMaxLines(3);
             mToolbar.setTitleCollapseMode(CollapsingToolbarLayout.TITLE_COLLAPSE_MODE_FADE);
-            mToolbar.setScrimVisibleHeightTrigger(
-                    resources.getDimensionPixelSize(R.dimen.settingslib_oneui_scrim_trigger));
+            mToolbar.setScrimVisibleHeightTrigger(params.height);
             mToolbar.setScrimAnimationDuration(SCRIM_ANIMATION_DURATION_MS);
             mAppBar.setStateListAnimator(null);
             mAppBar.setElevation(0f);
