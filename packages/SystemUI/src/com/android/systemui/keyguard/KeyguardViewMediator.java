@@ -614,6 +614,7 @@ public class KeyguardViewMediator implements CoreStartable,
      * can be paused or reversed.
      */
     private boolean mSurfaceBehindRemoteAnimationRunning;
+    private long mSurfaceBehindExitGeneration;
 
     /**
      * Whether we've asked to make the app/launcher surface behind the keyguard visible, via a call
@@ -3740,8 +3741,11 @@ public class KeyguardViewMediator implements CoreStartable,
                 ? mKeyguardStateController.isShowing() : mShowing;
         InteractionJankMonitor.getInstance().end(CUJ_LOCKSCREEN_UNLOCK_ANIMATION);
 
-        // Post layout changes to the next frame, so we don't hang at the end of the animation.
+        final long exitGeneration = mSurfaceBehindExitGeneration;
+        // Multiple animators can finish in the same frame. A traversal only owns the exit
+        // that queued it, even if another exit has already started by the time it runs.
         postAfterTraversal(() -> {
+            if (exitGeneration != mSurfaceBehindExitGeneration) return;
             if (!mPM.isInteractive() && !mPendingLock) {
                 Log.e(TAG, "exitKeyguardAndFinishSurfaceBehindRemoteAnimation#postAfterTraversal:"
                         + " mPM.isInteractive()=" + mPM.isInteractive()
@@ -3860,11 +3864,14 @@ public class KeyguardViewMediator implements CoreStartable,
      * animation on the surface behind the keyguard. This can be called by
      */
     void finishSurfaceBehindRemoteAnimation(boolean showKeyguard) {
+        // Cancelling the child animators invokes their end listeners synchronously.
+        // Retire this exit before they can request another unlock completion.
+        mSurfaceBehindExitGeneration++;
+        mSurfaceBehindRemoteAnimationRequested = false;
+        mSurfaceBehindRemoteAnimationRunning = false;
         mKeyguardUnlockAnimationControllerLazy.get()
                 .notifyFinishedKeyguardExitAnimation(showKeyguard);
 
-        mSurfaceBehindRemoteAnimationRequested = false;
-        mSurfaceBehindRemoteAnimationRunning = false;
         mKeyguardStateController.notifyKeyguardGoingAway(false);
 
         if (mSurfaceBehindRemoteAnimationFinishedCallback != null) {
