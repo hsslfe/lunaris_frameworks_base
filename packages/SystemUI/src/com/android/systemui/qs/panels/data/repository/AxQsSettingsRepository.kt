@@ -551,6 +551,7 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, LunarisQsMediaStyle.ARTWORK)
 
     val mediaMotionArt: StateFlow<Boolean> = boolSetting(MEDIA_MOTION_ART, false)
+    val mediaArtworkGradient: StateFlow<Boolean> = boolSetting(MEDIA_ARTWORK_GRADIENT, false)
 
     val gridColumns: StateFlow<Map<AxQsGridLayout, Int>> =
         gridSettings(AxQsGridLayout.entries, ::gridColumnsKey)
@@ -926,6 +927,9 @@ constructor(
     fun setMediaWideStyle(style: LunarisQsMediaStyle) = putInt(MEDIA_WIDE_STYLE, style.settingValue)
 
     fun setMediaMotionArt(enabled: Boolean) = putInt(MEDIA_MOTION_ART, enabled.toSetting())
+
+    fun setMediaArtworkGradient(enabled: Boolean) =
+        putInt(MEDIA_ARTWORK_GRADIENT, enabled.toSetting())
 
     fun setTileGap(gap: Int) = putInt(TILE_GAP, gap.coerceIn(LunarisQsSpacing.TILE_GAP_RANGE))
 
@@ -1433,6 +1437,7 @@ constructor(
         private const val MEDIA_STYLE = "ax_qs_media_style"
         private const val MEDIA_WIDE_STYLE = "ax_qs_media_wide_style"
         private const val MEDIA_MOTION_ART = "ax_qs_media_motion_art"
+        private const val MEDIA_ARTWORK_GRADIENT = "ax_qs_media_artwork_gradient"
         const val TILE_GAP = "ax_qs_tile_gap"
         const val SIDE_PADDING = "ax_qs_side_padding"
         const val TOP_PADDING = "ax_qs_top_padding"

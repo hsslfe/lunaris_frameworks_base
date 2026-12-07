@@ -102,10 +102,11 @@ internal fun LunarisBoxMediaPlayer(
     motionArt: File? = null,
     motionArtPlaying: Boolean = false,
     tileForeground: Color = MaterialTheme.colorScheme.onSurface,
+    showArtworkBackground: Boolean = true,
     tileSecondaryForeground: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val artwork = session?.background
-    val hasArtwork = artwork != null || motionArt != null
+    val hasArtwork = !showArtworkBackground || artwork != null || motionArt != null
     val foreground = if (hasArtwork) Color.White else tileForeground
     val secondary =
         if (hasArtwork) Color.White.copy(alpha = 0.7f)
@@ -119,21 +120,23 @@ internal fun LunarisBoxMediaPlayer(
     val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        BoxMediaArtwork(artwork, session?.colorScheme?.background ?: Color.Black)
-        FadingLunarisMotionArtVideo(
-            file = motionArt,
-            crop = true,
-            isPlaying = motionArtPlaying,
-            modifier =
-                Modifier.fillMaxSize().drawWithCache {
-                    val tint = session?.colorScheme?.background ?: Color.Black
-                    onDrawWithContent {
-                        drawContent()
-                        drawRect(Color.Black.copy(alpha = 0.35f))
-                        drawRect(tint.copy(alpha = 0.1f))
-                    }
-                },
-        )
+        if (showArtworkBackground) {
+            BoxMediaArtwork(artwork, session?.colorScheme?.background ?: Color.Black)
+            FadingLunarisMotionArtVideo(
+                file = motionArt,
+                crop = true,
+                isPlaying = motionArtPlaying,
+                modifier =
+                    Modifier.fillMaxSize().drawWithCache {
+                        val tint = session?.colorScheme?.background ?: Color.Black
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(Color.Black.copy(alpha = 0.35f))
+                            drawRect(tint.copy(alpha = 0.1f))
+                        }
+                    },
+            )
+        }
         val horizontalPadding = (maxWidth * 0.085f).coerceIn(10.dp, 16.dp)
         val verticalPadding = (maxHeight * 0.08f).coerceIn(8.dp, 14.dp)
         val bottomPadding = if (hasMultipleSessions) 18.dp else verticalPadding
