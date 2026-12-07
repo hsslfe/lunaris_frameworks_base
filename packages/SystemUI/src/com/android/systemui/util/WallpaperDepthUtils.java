@@ -368,6 +368,20 @@ public class WallpaperDepthUtils {
         updateSpatialEffectActive();
     }
 
+    /** Hold the existing scene until the remote wallpaper surfaces are ready. */
+    public void holdForBiometricUnlock() {
+        if (mLockScreenBackground.getVisibility() != View.VISIBLE
+                || mLockScreenBackground.getBackground() == null) {
+            return;
+        }
+        onUnlockStarted();
+        if (mDepthFade != null) mDepthFade.pause();
+    }
+
+    public void releaseBiometricHold() {
+        if (mDepthFade != null && mDepthFade.isPaused()) mDepthFade.resume();
+    }
+
     public void onUnlockCancelled() {
         if (!mUnlocking && mDepthFade == null) {
             return;
@@ -413,12 +427,9 @@ public class WallpaperDepthUtils {
             return;
         }
         mBouncerShowing = showing;
-        if (mBouncerShowing) {
-            hideDepthWallpaper();
-        } else {
-            updateDepthWallpaperVisibility();
-        }
-        updateSpatialEffectActive();
+        // Evaluate the latest state when the posted visibility update runs. A short
+        // swipe can leave the bouncer before its first frame is drawn.
+        updateDepthWallpaperVisibility();
     }
 
     public void setDynamicBarExpanded(boolean expanded) {
