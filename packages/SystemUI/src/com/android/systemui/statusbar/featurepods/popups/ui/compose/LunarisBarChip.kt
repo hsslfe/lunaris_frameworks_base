@@ -462,9 +462,12 @@ private fun LunarisBarChipContent(
             heightScale *
             scale
     val iconSize = (if (companion) 18.dp else 20.dp) * heightScale * scale
-    val indicatorHeight = settings.integer("equalizer_height", MUSIC_INDICATOR_DEFAULT_HEIGHT, 8, 24)
-        .dp.coerceAtMost((dimensions - 6.dp * scale).coerceAtLeast(8.dp))
-    val indicatorWidth = MUSIC_INDICATOR_SLOT_WIDTH.dp * widthScale
+    // Keep the legacy compact width and fit inside the existing icon/body height.
+    // Appearance settings only change drawing geometry, not the measured chip.
+    val indicatorWidth = MUSIC_INDICATOR_SLOT_WIDTH
+    val indicatorSlotHeight = iconSize.coerceAtMost((dimensions - 6.dp * scale).coerceAtLeast(0.dp))
+    val indicatorHeight = settings.integer("equalizer_height", MUSIC_INDICATOR_DEFAULT_HEIGHT, 8, 24).dp
+    val indicatorScale = settings.integer("equalizer_scale", 100, 50, 150) / 100f
     val indicatorOffset = settings.integer("equalizer_offset_x", 0, -6, 6).dp
     @Composable
     fun ChipSurface(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
@@ -785,8 +788,13 @@ private fun LunarisBarChipContent(
                                 horizontalOffset = indicatorOffset,
                                 maxBarHeight = indicatorHeight,
                                 slotWidth = indicatorWidth,
+                                slotHeight = indicatorSlotHeight,
+                                drawingWidth = indicatorWidth * 0.70f,
+                                drawingScale = indicatorScale,
                             )
-                        } else if (original) Spacer(Modifier.size(width = indicatorWidth, height = indicatorHeight))
+                        } else if (original) {
+                            Spacer(Modifier.size(width = indicatorWidth, height = indicatorSlotHeight))
+                        }
                     } else if (appIcon != null) {
                         Icon(
                             appIcon,

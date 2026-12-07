@@ -92,7 +92,8 @@ private val SettleSpring = spring<Float>(
     stiffness = 140f,
 )
 
-internal const val MUSIC_INDICATOR_SLOT_WIDTH = 34
+// Original four-bar footprint: 4 × 2.5 dp + 3 × 1.6 dp.
+internal val MUSIC_INDICATOR_SLOT_WIDTH = 14.8.dp
 internal const val MUSIC_INDICATOR_DEFAULT_HEIGHT = 18
 
 // Preserve the IDs of Rounded, Spectrum and Dots.
@@ -120,6 +121,9 @@ fun AudioReactiveBars(
     customColor: Color = Color.White,
     horizontalOffset: Dp = 0.dp,
     slotWidth: Dp = barWidth * BAR_COUNT + spacing * (BAR_COUNT - 1) + 4.dp,
+    slotHeight: Dp = maxBarHeight,
+    drawingWidth: Dp = 20.dp,
+    drawingScale: Float = 1f,
 ) {
     val count = barCount.coerceIn(2, 8)
     val style = indicatorStyle(barStyle)
@@ -276,12 +280,14 @@ fun AudioReactiveBars(
     }
 
     val ribbonPath = remember { Path() }
-    Canvas(modifier.padding(start = startPadding).size(width = slotWidth, height = maxBarHeight)) {
+    Canvas(modifier.padding(start = startPadding).size(width = slotWidth, height = slotHeight)) {
         // Keep the entire indicator, including its halo, within the measured slot.
         val halo = if (glow) 1.5.dp.toPx() else 0f
         val margin = halo + 0.5.dp.toPx()
-        val w = minOf(20.dp.toPx(), size.width - margin * 2)
-        val h = size.height - margin * 2
+        // Scale artwork, never the measured footprint. Reserve halo space before shifting.
+        val visualScale = drawingScale.coerceIn(0.5f, 1.5f)
+        val w = minOf(drawingWidth.toPx() * visualScale, size.width - margin * 2)
+        val h = minOf(maxBarHeight.toPx() * visualScale, size.height - margin * 2)
         if (w <= 0f || h <= 0f) return@Canvas
         val maxShift = ((size.width - w) / 2 - margin).coerceAtLeast(0f)
         val cx = size.width / 2 + horizontalOffset.toPx().coerceIn(-maxShift, maxShift)
