@@ -130,9 +130,8 @@ constructor(
     override fun bindData(constraintLayout: ConstraintLayout) {
         val composeView: AxComposeView = constraintLayout.requireViewById(chipViewId)
 
-        val nowBarEnabled = viewModel.nowBarAppearance.value.enabled
         val pillVisible = viewModel.isLockscreenPillActivityVisible.value
-        indicationController.setSuppressIndication(pillVisible || (!nowBarEnabled && viewModel.shouldSuppressKeyguardIndication.value))
+        indicationController.setSuppressIndication(pillVisible || viewModel.shouldSuppressKeyguardIndication.value)
         indicationController.setSuppressNowBarIndications(pillVisible)
 
         composeView.setContent { PlatformTheme { AxDynamicBarKeyguardChip(viewModel = viewModel) } }
@@ -141,9 +140,9 @@ constructor(
             composeView.repeatWhenAttached {
                 repeatOnLifecycle(Lifecycle.State.CREATED) {
                     launch {
-                        combine(viewModel.shouldSuppressKeyguardIndication, viewModel.nowBarAppearance,
-                            viewModel.isLockscreenPillActivityVisible) { legacy, style, visible ->
-                            visible || (!style.enabled && legacy)
+                        combine(viewModel.shouldSuppressKeyguardIndication,
+                            viewModel.isLockscreenPillActivityVisible) { reserved, visible ->
+                            reserved || visible
                         }.distinctUntilChanged().collect { indicationController.setSuppressIndication(it) }
                     }
                     viewModel.isLockscreenPillActivityVisible.collect {
@@ -156,6 +155,12 @@ constructor(
             composeView.repeatWhenAttached {
                 repeatOnLifecycle(Lifecycle.State.CREATED) {
                     val scope = this
+                    scope.launch {
+                        val dismissView = constraintLayout.requireViewById<View>(dismissViewId)
+                        viewModel.keyguardExpansion.isNowBarMediaPanel.collect { media ->
+                            dismissView.setBackgroundColor(if (media) 0 else 0x66000000)
+                        }
+                    }
                     scope.launch {
                         val interactor = viewModel.interactor
                         combine(
