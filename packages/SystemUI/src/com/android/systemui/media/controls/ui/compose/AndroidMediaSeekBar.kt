@@ -251,7 +251,7 @@ internal fun AndroidMediaSeekBar(
                 (seekBar as? CometTrailSeekBar)?.setPlaybackState(false, animate = false)
                 (seekBar as? CosSeekBar)?.setPlaybackState(false, animate = false)
                 (seekBar as? ArtworkStyleSeekBar)?.apply {
-                    isScrubbing = false
+                    this.isScrubbing = false
                     setPlaybackState(false, animate = false)
                 }
                 if (isTrackingTouch) {
