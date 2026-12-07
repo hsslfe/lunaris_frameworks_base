@@ -394,7 +394,7 @@ internal fun LunarisBarContentTheme(
                                 )
                             )
                         else if (palette >= 0) selected.second else inherited.accent,
-                    outline = expanded.second.copy(alpha = if (inherited.dark) 0.22f else 0.14f),
+                    outline = if (baseSettings.outlineColor != 0) inherited.outline else expanded.second.copy(alpha = if (inherited.dark) 0.22f else 0.14f),
                 )
             val scheme =
                 baseColorScheme.copy(
