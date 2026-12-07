@@ -6316,6 +6316,9 @@ public class NotificationStackScrollLayout
     }
 
     public void setPanelSwipeProgress(float progress, int width) {
+        if (mPanelSwipeProgress == progress && mPanelSwipeWidth == width) {
+            return;
+        }
         if (mPanelSwipeProgress < 0f) {
             mPanelSwipeFromQs = progress >= 0.5f;
         }
@@ -7930,6 +7933,7 @@ public class NotificationStackScrollLayout
         float depth = (getTop() + child.getY()) / mCachedRootHeight;
         float translation = LunarisQsMotion.panelRowOffset(
                 mPanelSwipeProgress, mPanelSwipeFromQs, depth, mPanelSwipeWidth);
+        if (translation == 0f) return -1;
         int saveCount = canvas.save();
         canvas.translate(translation, 0f);
         return saveCount;
