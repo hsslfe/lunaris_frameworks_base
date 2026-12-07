@@ -803,6 +803,12 @@ constructor(
             initialValue = repository.mediaWideStyle.value,
             source = repository.mediaWideStyle,
         )
+    val mediaArtworkGradient by
+        hydrator.hydratedStateOf(
+            traceName = "mediaArtworkGradient",
+            initialValue = repository.mediaArtworkGradient.value,
+            source = repository.mediaArtworkGradient,
+        )
     val mediaMotionArt by
         hydrator.hydratedStateOf(
             traceName = "mediaMotionArt",
@@ -1193,6 +1199,8 @@ constructor(
     fun setMediaWideStyle(style: LunarisQsMediaStyle) = repository.setMediaWideStyle(style)
 
     fun setMediaMotionArt(enabled: Boolean) = repository.setMediaMotionArt(enabled)
+
+    fun setMediaArtworkGradient(enabled: Boolean) = repository.setMediaArtworkGradient(enabled)
 
     fun sliderStyle(
         layout: AxQsLayout,

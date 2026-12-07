@@ -117,6 +117,7 @@ constructor(
     val mediaWideStyle = qsSettingsRepository.mediaWideStyle
     val notificationMediaStyle = qsSettingsRepository.notificationMediaStyle
     val mediaMotionArt = qsSettingsRepository.mediaMotionArt
+    val qsArtworkGradient = qsSettingsRepository.mediaArtworkGradient
     val notificationMediaStatusGlow = qsSettingsRepository.notificationMediaStatusGlow
     val mediaTileStatusGlow = qsSettingsRepository.mediaTileStatusGlow
     val seekBarStyle = mediaSettingsRepository.seekBarStyle
