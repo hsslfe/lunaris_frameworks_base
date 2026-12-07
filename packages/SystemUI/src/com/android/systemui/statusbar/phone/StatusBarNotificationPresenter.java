@@ -312,6 +312,9 @@ class StatusBarNotificationPresenter implements NotificationPresenter, CommandQu
         mHeadsUpManager.setExpanded(clickedEntry, nowExpanded);
         mPowerInteractor.wakeUpIfDozing("NOTIFICATION_CLICK", PowerManager.WAKE_REASON_GESTURE);
         if (nowExpanded) {
+            if (mShadeTransitionController.requestNotificationShadeAfterUnlock(clickedEntry.getRow())) {
+                return;
+            }
             if (mNTForbiddenSwipeDownQSController.getForbiddenSwipeDownQS()) {
                 mStatusBarStateController.setLeaveOpenOnKeyguardHide(true);
                 // launch the bouncer if the device is locked
@@ -335,6 +338,9 @@ class StatusBarNotificationPresenter implements NotificationPresenter, CommandQu
         mHeadsUpManager.setExpanded(clickedEntry.getKey(), row, nowExpanded);
         mPowerInteractor.wakeUpIfDozing("NOTIFICATION_CLICK", PowerManager.WAKE_REASON_GESTURE);
         if (nowExpanded) {
+            if (mShadeTransitionController.requestNotificationShadeAfterUnlock(row)) {
+                return;
+            }
             if (mNTForbiddenSwipeDownQSController.getForbiddenSwipeDownQS()) {
                 mStatusBarStateController.setLeaveOpenOnKeyguardHide(true);
                 // launch the bouncer if the device is locked
