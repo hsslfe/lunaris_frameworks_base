@@ -40,6 +40,8 @@ import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.Rect;
 import android.graphics.drawable.Animatable;
 import android.graphics.drawable.ColorDrawable;
@@ -205,6 +207,7 @@ public class MediaControlPanel {
                 @Override
                 public void onUserChanged(int userId) {
                     refreshSeekBarStyle();
+                    refreshStockQsAppearance();
                 }
             };
     protected final Executor mBackgroundExecutor;
@@ -229,6 +232,17 @@ public class MediaControlPanel {
     private MetadataAnimationHandler mMetadataAnimationHandler;
     private ColorSchemeTransition mColorSchemeTransition;
     private Drawable mPrevArtwork = null;
+    private static final String STOCK_QS_APPEARANCE = "qs_media_player_appearance";
+    private boolean mInStockQs;
+    private int mRequestedQsAppearance = -1;
+    private int mAppliedQsAppearance = -1;
+    private final ContentObserver mQsAppearanceObserver =
+            new ContentObserver(new Handler(Looper.getMainLooper())) {
+                @Override
+                public void onChange(boolean selfChange) {
+                    refreshStockQsAppearance();
+                }
+            };
     private boolean mIsArtworkBound = false;
     private int mArtworkBoundId = 0;
     private int mArtworkNextBindRequestId = 0;
@@ -357,6 +371,7 @@ public class MediaControlPanel {
      * Clean up seekbar and controller when panel is destroyed
      */
     public void onDestroy() {
+        mContext.getContentResolver().unregisterContentObserver(mQsAppearanceObserver);
         mContext.getContentResolver().unregisterContentObserver(mSeekBarStyleObserver);
         mLockscreenUserManager.removeUserChangedListener(mSeekBarUserListener);
         mMediaViewHolder = null;
@@ -495,6 +510,10 @@ public class MediaControlPanel {
         mContext.getContentResolver().registerContentObserver(
                 Settings.System.getUriFor(Settings.System.MEDIA_WAVEFORM_SEEKBAR),
                 false, mSeekBarStyleObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().unregisterContentObserver(mQsAppearanceObserver);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(STOCK_QS_APPEARANCE),
+                false, mQsAppearanceObserver, UserHandle.USER_ALL);
         vh.refreshSeekBarStyle();
         TransitionLayout player = vh.getPlayer();
 
@@ -954,12 +973,37 @@ public class MediaControlPanel {
         mMediaViewHolder.getPlayer().setContentDescription(contentDescription);
     }
 
+    /** Legacy media cards move between hosts. Only stock QS/QQS own this appearance. */
+    public void setStockQsAppearanceLocation(int location) {
+        boolean inQs = !com.android.systemui.qs.flags.MistQsMode.isEnabled()
+                && (location == MediaHierarchyManager.LOCATION_QS
+                || location == MediaHierarchyManager.LOCATION_QQS);
+        if (mInStockQs == inQs) return;
+        mInStockQs = inQs;
+        refreshStockQsAppearance();
+    }
+
+    private int readStockQsAppearance() {
+        if (!mInStockQs) return -1;
+        int value = Settings.System.getIntForUser(mContext.getContentResolver(),
+                STOCK_QS_APPEARANCE, 0, UserHandle.USER_CURRENT);
+        return value >= 0 && value <= 4 ? value : 0;
+    }
+
+    private void refreshStockQsAppearance() {
+        if (mMediaViewHolder == null || mMediaData == null
+                || mRequestedQsAppearance == readStockQsAppearance()) return;
+        bindArtworkAndColors(mMediaData, mKey, true);
+    }
+
     private void bindArtworkAndColors(MediaData data, String key, boolean updateBackground) {
         final int traceCookie = data.hashCode();
         final String traceName = "MediaControlPanel#bindArtworkAndColors<" + key + ">";
         Trace.beginAsyncSection(traceName, traceCookie);
 
         final int reqId = mArtworkNextBindRequestId++;
+        final int qsAppearance = readStockQsAppearance();
+        mRequestedQsAppearance = qsAppearance;
         if (updateBackground) {
             mIsArtworkBound = false;
         }
@@ -1005,9 +1049,12 @@ public class MediaControlPanel {
             }
 
             final ColorScheme colorScheme = mutableColorScheme;
+            final Drawable playerArtwork = qsAppearance < 0 ? artwork
+                    : createStockQsArtwork(artworkIcon, colorScheme, finalWidth, finalHeight, qsAppearance);
             mMainExecutor.execute(() -> {
                 // Cancel the request if a later one arrived first
-                if (mMediaViewHolder == null || reqId < mArtworkBoundId) {
+                if (mMediaViewHolder == null || reqId < mArtworkBoundId
+                        || qsAppearance != mRequestedQsAppearance) {
                     Trace.endAsyncSection(traceName, traceCookie);
                     return;
                 }
@@ -1023,16 +1070,27 @@ public class MediaControlPanel {
                 // Bind the album view to the artwork or a transition drawable
                 ImageView albumView = mMediaViewHolder.getAlbumView();
                 albumView.setPadding(0, 0, 0, 0);
-                if (updateBackground || colorSchemeChanged
+                // Blur only the artwork ImageView, never text or transport controls.
+                final boolean appearanceChanged = mAppliedQsAppearance != qsAppearance;
+                final boolean hostChanged = appearanceChanged
+                        && (mAppliedQsAppearance < 0 || qsAppearance < 0);
+                if (appearanceChanged) {
+                    float blur = 20f * mContext.getResources().getDisplayMetrics().density;
+                    albumView.setRenderEffect(qsAppearance == 1
+                            ? RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP) : null);
+                    mAppliedQsAppearance = qsAppearance;
+                }
+                if (updateBackground || colorSchemeChanged || appearanceChanged
                         || (!mIsArtworkBound && isArtworkBound)) {
-                    if (mPrevArtwork == null) {
-                        albumView.setImageDrawable(artwork);
+                    // Do not blend the QS-only appearance into a different host.
+                    if (mPrevArtwork == null || hostChanged) {
+                        albumView.setImageDrawable(playerArtwork);
                     } else {
                         // Since we throw away the last transition, this'll pop if you backgrounds
                         // are cycled too fast (or the correct background arrives very soon after
                         // the metadata changes).
                         TransitionDrawable transitionDrawable = new TransitionDrawable(
-                                new Drawable[]{mPrevArtwork, artwork});
+                                new Drawable[]{mPrevArtwork, playerArtwork});
 
                         scaleTransitionDrawableLayer(transitionDrawable, 0, finalWidth,
                                 finalHeight);
@@ -1044,7 +1102,7 @@ public class MediaControlPanel {
                         albumView.setImageDrawable(transitionDrawable);
                         transitionDrawable.startTransition(isArtworkBound ? 333 : 80);
                     }
-                    mPrevArtwork = artwork;
+                    mPrevArtwork = playerArtwork;
                     mIsArtworkBound = isArtworkBound;
                 }
 
@@ -1069,6 +1127,30 @@ public class MediaControlPanel {
                 Trace.endAsyncSection(traceName, traceCookie);
             });
         });
+    }
+
+    // The legacy View pipeline reuses the existing extracted media palette; the Compose
+    // pipeline uses MediaPlayerAppearanceBackground for the same five appearance modes.
+    private Drawable createStockQsArtwork(Icon icon, ColorScheme scheme,
+            int width, int height, int appearance) {
+        int source = scheme == null ? 0xff303030 : MediaColorSchemesKt.backgroundFromScheme(scheme);
+        int base = com.android.internal.graphics.ColorUtils.blendARGB(source, Color.BLACK, 0.72f);
+        if (appearance == 3) return new ColorDrawable(base);
+        if (appearance == 4) return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff303030, 0xff111111, 0xff303030});
+        if (appearance == 2) {
+            int accent = scheme == null ? 0xff777777 : scheme.getAccent1().getS100();
+            int edge = com.android.internal.graphics.ColorUtils.blendARGB(accent, Color.BLACK, 0.70f);
+            return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{edge, 0xff09090b, base});
+        }
+        Drawable art = getScaledBackground(icon, width, height);
+        if (art == null) return new ColorDrawable(base);
+        return new LayerDrawable(new Drawable[]{art, new ColorDrawable(0x80000000),
+                new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x94000000, 0x00000000, 0xb8000000}),
+                new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{0x7a000000, 0x00000000, 0x7a000000})});
     }
 
     // This method should be called from a background thread. WallpaperColors.fromBitmap takes a

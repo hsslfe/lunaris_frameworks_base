@@ -1,18 +1,22 @@
 package com.android.systemui.axdynamicbar.ui.compose
 
-import android.os.SystemClock
-import android.text.format.DateUtils
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.graphics.res.animatedVectorResource
-import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
-import androidx.compose.animation.graphics.vector.AnimatedImageVector
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.graphics.drawable.LayerDrawable
+import android.util.TypedValue
+import android.widget.SeekBar
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,182 +26,309 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
-import com.android.systemui.axdynamicbar.shared.*
+import androidx.compose.ui.viewinterop.AndroidView
 import com.android.systemui.axdynamicbar.shared.IslandActions
-import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.axdynamicbar.shared.*
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
-import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
+import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
 import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
-import com.android.systemui.qs.composefragment.cosMediaRipple
-import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
-import com.android.systemui.qs.panels.ui.media.AxMediaArtworkScrim
-import com.android.systemui.qs.panels.ui.media.LocalMediaButtonSquish
-import com.android.systemui.qs.panels.ui.media.MediaArtwork
-import com.android.systemui.qs.panels.ui.media.OneUiMediaLayout
-import com.android.systemui.qs.panels.ui.media.lockscreenMediaCornerRadius
-import com.android.systemui.qs.panels.ui.media.mediaActionPressFeedback
-import com.android.systemui.qs.panels.ui.media.mediaSeekBarHeight
-import com.android.systemui.qs.panels.ui.media.notificationMediaHeight
-import com.android.systemui.qs.panels.ui.media.rememberAxMediaArtwork
-import com.android.systemui.qs.panels.ui.media.rememberLunarisMotionArtFile
+import com.android.systemui.common.shared.model.asIcon
+import com.android.systemui.qs.panels.ui.media.MediaPlayerAppearanceBackground
+import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
+import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
 import com.android.systemui.res.R
-import kotlin.math.abs
 import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
+import com.android.systemui.media.controls.ui.view.WaveformSeekBar
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
-private val ControlButtonSize = 48.dp
-private val ControlIconSize = 24.dp
+private val AlbumArtSize = 64.dp
+private val PlayPauseSize = 48.dp
+private val ControlButtonSize = 40.dp
+private val ControlIconSize = 22.dp
+private val SeekBarHeight = 28.dp
+
+internal val LocalMediaCardCollapse = staticCompositionLocalOf<(() -> Unit)?> { null }
+internal val LocalStatusBarMediaAppearance = staticCompositionLocalOf { false }
 
 private val AlbumNameColor = Color.White
 private val ArtistNameColor = Color.White.copy(alpha = 0.8f)
 
+/**
+ * Status-bar media metadata may arrive in several callbacks. Keep valid visual data while
+ * the session publishes the new cover/color; do not cache playback state or seek position.
+ */
 @Composable
-internal fun MediaCard(
+private fun rememberStableDynamicBarVisuals(event: IslandEvent.Media): IslandEvent.Media {
+    if (!LocalStatusBarMediaAppearance.current) return event
+    // A different package is a different media source. Never retain its predecessor's art.
+    val retainedArt = remember(event.packageName) { mutableStateOf<Drawable?>(null) }
+    val retainedColor = remember(event.packageName) { mutableIntStateOf(0) }
+    val incoming = event.albumArt?.takeUnless {
+        it is BitmapDrawable && (it.bitmap == null || it.bitmap.isRecycled)
+    }
+    // BitmapDrawable wrappers may be recreated on position/playback updates.
+    // Underlying pixels, not wrapper identity or playback progress, determine the key.
+    val bitmap = (incoming as? BitmapDrawable)?.bitmap
+    val stableIncoming = remember(bitmap ?: incoming, bitmap?.generationId) { incoming }
+    val art = stableIncoming ?: retainedArt.value?.takeUnless {
+        it is BitmapDrawable && (it.bitmap == null || it.bitmap.isRecycled)
+    }
+    val color = if (event.mediaColor != 0) event.mediaColor else retainedColor.intValue
+    SideEffect {
+        if (stableIncoming != null && retainedArt.value !== stableIncoming) {
+            retainedArt.value = stableIncoming
+        }
+        if (event.mediaColor != 0) retainedColor.intValue = event.mediaColor
+    }
+    return event.copy(albumArt = art, mediaColor = color)
+}
+
+@Composable
+internal fun StyledMediaCard(event: IslandEvent.Media, interactor: IslandActions) {
+    val statusBarMedia = LocalStatusBarMediaAppearance.current
+    val visualEvent = rememberStableDynamicBarVisuals(event)
+    val dynamicBar = interactor as? AxDynamicBarInteractor
+    val selectedStyle = dynamicBar?.mediaPlayerStyle?.collectAsStateWithLifecycle()?.value
+        ?: LockscreenMediaStyle.DEFAULT
+    val style = if (statusBarMedia && selectedStyle == LockscreenMediaStyle.DEFAULT)
+        LockscreenMediaStyle.ALBUM_ART else selectedStyle
+    val appearance = dynamicBar?.mediaPlayerAppearance?.collectAsStateWithLifecycle()?.value
+        ?: MediaPlayerAppearance.BLURRED_ALBUM_IMAGE
+    val accent = rememberMediaColors(visualEvent).accent
+    val artwork = remember(visualEvent.albumArt) { visualEvent.albumArt?.asIcon() }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().border(1.dp, CardBorderBrush, ShapeCard),
+        shape = ShapeCard,
+        color = CardBg,
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            MediaPlayerAppearanceBackground(
+                appearance = appearance,
+                artwork = artwork,
+                fallback = accent,
+                track = if (statusBarMedia) event.packageName else Triple(event.id, event.track, event.artist),
+                retainArtworkPalette = statusBarMedia,
+                shape = ShapeCard,
+                modifier = Modifier.matchParentSize(),
+            )
+            MediaExpandedContent(
+                event = visualEvent,
+                interactor = interactor,
+                style = style,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MediaExpanded(
     event: IslandEvent.Media,
     interactor: IslandActions,
     modifier: Modifier = Modifier,
-    onCollapse: () -> Unit = interactor::collapseIsland,
 ) {
-    val bar = interactor as? AxDynamicBarInteractor
-    val seekBarStyle = bar?.mediaSeekBarStyle?.collectAsStateWithLifecycle()?.value ?: MediaSeekBarStyle.DEFAULT
-    val colors = rememberMediaColors(event)
-    val motionArtEnabled = bar?.mediaMotionArt?.collectAsStateWithLifecycle()?.value == true
-    val isDozing = bar?.isDozing?.collectAsStateWithLifecycle()?.value == true
-    val shadeInteracting = bar?.isShadeInteracting?.collectAsStateWithLifecycle()?.value == true
-    val playMotionArt = motionArtEnabled && event.isPlaying && !isDozing
-    val motionArt = rememberLunarisMotionArtFile(event.artist, event.track, playMotionArt)
-    val background by animateColorAsState(
-        lerp(colors.surfaceTint, Color.Black, 0.8f),
-        tween(250),
-        label = "DynamicBarMediaBackground",
-    )
-    val radius = lockscreenMediaCornerRadius(LockscreenMediaStyle.ONE_UI)
-    val shape = RoundedCornerShape(radius)
-    val artwork = remember(event.albumArt) { event.albumArt?.let { IconModel.Loaded(it, null) } }
-    val title = event.track.ifBlank { stringResource(R.string.ax_dynamic_bar_now_playing) }
-    Box(
-        modifier.fillMaxWidth()
-            .height(notificationMediaHeight(LunarisQsNotificationMediaStyle.ONE_UI))
-            .clip(shape)
-            .cosMediaRipple(Triple(event.packageName, event.track, event.artist), radius, !isDozing)
-            .background(background)
-            .clickable {
-                interactor.openMediaApp()
-                onCollapse()
-            }
-    ) {
-        MediaArtwork(
-            artwork = rememberAxMediaArtwork(artwork, "${event.packageName}:${event.track}:${event.artist}"),
-            overlayColor = background,
-            motionArt = motionArt,
-            motionArtPlaying = playMotionArt && !shadeInteracting,
-            scrim = AxMediaArtworkScrim.TopLit,
+    val statusBarMedia = LocalStatusBarMediaAppearance.current
+    val visualEvent = rememberStableDynamicBarVisuals(event)
+    val dynamicBar = interactor as? AxDynamicBarInteractor
+    val selectedStyle = dynamicBar?.mediaPlayerStyle?.collectAsStateWithLifecycle()?.value
+        ?: LockscreenMediaStyle.DEFAULT
+    val style = if (statusBarMedia && selectedStyle == LockscreenMediaStyle.DEFAULT)
+        LockscreenMediaStyle.ALBUM_ART else selectedStyle
+    val appearance = dynamicBar?.mediaPlayerAppearance?.collectAsStateWithLifecycle()?.value
+        ?: MediaPlayerAppearance.BLURRED_ALBUM_IMAGE
+    val accent = rememberMediaColors(visualEvent).accent
+    val artwork = remember(visualEvent.albumArt) { visualEvent.albumArt?.asIcon() }
+    Box(modifier.fillMaxWidth().clip(ShapeCard)) {
+        MediaPlayerAppearanceBackground(
+            appearance = appearance,
+            artwork = artwork,
+            fallback = accent,
+            track = if (statusBarMedia) event.packageName else Triple(event.id, event.track, event.artist),
+            retainArtworkPalette = statusBarMedia,
+            shape = ShapeCard,
+            modifier = Modifier.matchParentSize(),
         )
-        CompositionLocalProvider(LocalMediaButtonSquish provides true) {
-            OneUiMediaLayout(
-                metadata = if (event.artist.isBlank()) title else "$title · ${event.artist}",
-                foreground = Color.White,
-                output = { minHeight ->
-                    val interaction = remember { MutableInteractionSource() }
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = minHeight).clip(CircleShape)
-                            .mediaActionPressFeedback(interaction, enabled = true)
-                            .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) {
-                                interactor.openMediaOutputSwitcher()
-                                onCollapse()
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            event.outputDeviceName.ifBlank {
-                                stringResource(com.android.settingslib.R.string.media_transfer_this_device_name)
-                            },
-                            modifier = Modifier.weight(1f),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Icon(
-                            painterResource(R.drawable.ic_qs_notification_media_output),
-                            stringResource(R.string.media_output_dialog_accessibility_title),
-                            Modifier.size(24.dp),
-                            tint = Color.White,
-                        )
+        MediaExpandedContent(visualEvent, interactor, style, Modifier.padding(10.dp))
+    }
+}
+
+@Composable
+private fun MediaExpandedContent(
+    event: IslandEvent.Media,
+    interactor: IslandActions,
+    style: LockscreenMediaStyle,
+    modifier: Modifier = Modifier,
+) {
+    val collapse = LocalMediaCardCollapse.current ?: interactor::collapseIsland
+    val seekBarStyle = (interactor as? AxDynamicBarInteractor)
+        ?.mediaSeekBarStyle?.collectAsStateWithLifecycle()?.value ?: MediaSeekBarStyle.DEFAULT
+    val accent = rememberMediaColors(event).accent
+    if (style == LockscreenMediaStyle.ONE_UI) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                event.appIcon?.let { icon ->
+                    Image(
+                        bitmap = icon.toScaledBitmap(SizeIconSm),
+                        contentDescription = null,
+                        modifier = Modifier.size(SizeIconSm).clip(ShapeXs),
+                        colorFilter = ColorFilter.tint(Color.White),
+                    )
+                }
+                Text(
+                    stringResource(R.string.ax_dynamic_bar_now_playing),
+                    color = ArtistNameColor,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    onClick = {
+                        interactor.openMediaOutputSwitcher()
+                        collapse()
+                    },
+                    shape = CircleShape,
+                    color = accent.copy(alpha = AlphaSubtle),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.VolumeUp, null, tint = accent, modifier = Modifier.size(18.dp))
                     }
+                }
+            }
+            Text(
+                listOf(event.track.ifEmpty { stringResource(R.string.ax_dynamic_bar_now_playing) },
+                    event.artist).filter { it.isNotBlank() }.joinToString(" · "),
+                modifier = Modifier.fillMaxWidth().clickable {
+                    interactor.openMediaApp()
+                    collapse()
                 },
-                appIcon = {
-                    val icon = event.appIcon
-                    if (icon != null) {
-                        Image(
-                            bitmap = icon.toScaledBitmap(14.dp),
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp).clip(CircleShape),
-                            colorFilter = ColorFilter.tint(Color.White),
-                        )
-                    } else {
-                        Icon(painterResource(R.drawable.ic_music_note), null, Modifier.size(14.dp), tint = Color.White)
-                    }
-                },
-                seekBar = {
-                    key(event.packageName, event.track, event.artist, event.duration, seekBarStyle) {
-                        MediaSeekBar(
-                            event, interactor, colors.accent, seekBarStyle,
-                            animationsAllowed = !isDozing && !shadeInteracting,
-                        )
-                    }
-                },
-                actions = { showSecondarySlots ->
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        MediaControls(event, interactor, showSecondarySlots)
-                    }
-                },
+                color = AlbumNameColor,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            MediaSeekBar(event, interactor, accent, seekBarStyle)
+            MediaControls(event, interactor, accent, style)
         }
+        return
+    }
+    val artworkSize = when (style) {
+        LockscreenMediaStyle.ALBUM_ART -> 76.dp
+        LockscreenMediaStyle.ONE_UI -> 68.dp
+        LockscreenMediaStyle.COS -> 56.dp
+        else -> AlbumArtSize
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable {
+                interactor.openMediaApp()
+                collapse()
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            event.albumArt?.let { art ->
+                Image(
+                    bitmap = art.toSquareScaledBitmap(artworkSize),
+                    contentDescription = null,
+                    modifier = Modifier.size(artworkSize).clip(ShapeLg),
+                    contentScale = ContentScale.Crop,
+                )
+            } ?: Box(
+                modifier = Modifier.size(artworkSize).clip(ShapeLg)
+                    .background(accent.copy(alpha = AlphaFaint)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.MusicNote, null, tint = accent, modifier = Modifier.size(30.dp))
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    event.track.ifEmpty { stringResource(R.string.ax_dynamic_bar_now_playing) },
+                    color = AlbumNameColor,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    event.artist,
+                    color = ArtistNameColor,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            event.appIcon?.let { icon ->
+                Image(
+                    bitmap = icon.toScaledBitmap(SizeIconSm),
+                    contentDescription = null,
+                    modifier = Modifier.size(SizeIconSm).clip(ShapeXs),
+                    colorFilter = ColorFilter.tint(Color.White),
+                )
+            }
+        }
+        // Reserve the seek row even when the new session has not published duration.
+        MediaSeekBar(event, interactor, accent, seekBarStyle)
+        MediaControls(event, interactor, accent, style)
     }
 }
 
@@ -205,53 +336,88 @@ internal fun MediaCard(
 private fun MediaControls(
     event: IslandEvent.Media,
     interactor: IslandActions,
-    showSecondarySlots: Boolean,
+    accent: Color,
+    style: LockscreenMediaStyle = LockscreenMediaStyle.DEFAULT,
 ) {
-    val background = Color.White.copy(alpha = 0.12f)
+    val onAccent = chipContentColorOn(accent)
+    val tonalBg = if (style == LockscreenMediaStyle.COS) Color.Transparent
+        else accent.copy(alpha = AlphaSubtle)
+    var prevToggleCount by remember { mutableIntStateOf(0) }
+    var playPauseToggleCount by remember { mutableIntStateOf(0) }
+    var nextToggleCount by remember { mutableIntStateOf(0) }
+
     Row(
-        Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showSecondarySlots) MediaSecondaryAction(event, interactor, 0)
-        MediaButton(background, interactor::skipPrev) {
-            Icon(Icons.Filled.SkipPrevious, stringResource(R.string.ax_dynamic_bar_previous),
-                Modifier.size(ControlIconSize), tint = Color.White)
-        }
-        MediaButton(background, interactor::togglePlayPause) {
-            Icon(
-                painter = rememberAnimatedVectorPainter(
-                    AnimatedImageVector.animatedVectorResource(R.drawable.ic_media_play_button),
-                    atEnd = event.isPlaying,
-                ),
-                contentDescription = stringResource(
-                    if (event.isPlaying) R.string.ax_dynamic_bar_pause else R.string.ax_dynamic_bar_play
-                ),
-                modifier = Modifier.size(26.dp),
-                tint = Color.White,
-            )
-        }
-        MediaButton(background, interactor::skipNext) {
-            Icon(Icons.Filled.SkipNext, stringResource(R.string.ax_dynamic_bar_next),
-                Modifier.size(ControlIconSize), tint = Color.White)
-        }
-        if (showSecondarySlots) MediaSecondaryAction(event, interactor, 1)
-    }
-}
+        MediaCustomActionButton(event, interactor, accent, tonalBg)
 
-@Composable
-private fun MediaButton(background: Color, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier.size(ControlButtonSize).clip(CircleShape)
-            .clickable(interaction, ripple(), role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.fillMaxSize().mediaActionPressFeedback(interaction, enabled = true)
-                .background(background, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { icon() }
+        Surface(
+            onClick = {
+                interactor.skipPrev()
+                prevToggleCount++
+            },
+            shape = CircleShape,
+            color = tonalBg,
+            modifier = Modifier
+                .size(ControlButtonSize)
+                .squishAnimation(prevToggleCount),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    Icons.Filled.SkipPrevious, null,
+                    tint = accent,
+                    modifier = Modifier.size(ControlIconSize),
+                )
+            }
+        }
+
+        Surface(
+            onClick = {
+                interactor.togglePlayPause()
+                playPauseToggleCount++
+            },
+            shape = if (style == LockscreenMediaStyle.ALBUM_ART) ShapeLg else CircleShape,
+            color = accent,
+            modifier = Modifier
+                .size(PlayPauseSize)
+                .squishAnimation(playPauseToggleCount),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    if (event.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (event.isPlaying)
+                        stringResource(R.string.ax_dynamic_bar_pause)
+                    else
+                        stringResource(R.string.ax_dynamic_bar_play),
+                    tint = onAccent,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+
+        Surface(
+            onClick = {
+                interactor.skipNext()
+                nextToggleCount++
+            },
+            shape = CircleShape,
+            color = tonalBg,
+            modifier = Modifier
+                .size(ControlButtonSize)
+                .squishAnimation(nextToggleCount),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    Icons.Filled.SkipNext, null,
+                    tint = accent,
+                    modifier = Modifier.size(ControlIconSize),
+                )
+            }
+        }
+
+        MediaEndActionButton(event, interactor, accent, tonalBg)
     }
 }
 
@@ -260,139 +426,392 @@ private fun MediaSeekBar(
     event: IslandEvent.Media,
     interactor: IslandActions,
     accent: Color,
-    seekBarStyle: MediaSeekBarStyle,
-    animationsAllowed: Boolean,
+    seekBarStyle: MediaSeekBarStyle = MediaSeekBarStyle.DEFAULT,
 ) {
-    val duration = event.duration.coerceAtLeast(0L)
-    var scrubProgress by remember { mutableStateOf<Float?>(null) }
-    var position by remember(event.position, event.positionUpdateTime) { mutableStateOf(event.position) }
-    LaunchedEffect(event.position, event.positionUpdateTime, event.isPlaying, event.playbackSpeed, duration) {
-        if (event.isPlaying && duration > 0 && event.positionUpdateTime > 0) {
-            do {
-                val elapsed = (SystemClock.elapsedRealtime() - event.positionUpdateTime).coerceAtLeast(0L)
-                position = (event.position + (elapsed * event.playbackSpeed).toLong()).coerceIn(0L, duration)
-                delay(100L)
-            } while (position < duration)
+    val mediaProgress = rememberMediaProgress(event)
+    val seekBarHeight =
+        if (
+            seekBarStyle == MediaSeekBarStyle.GLOWING ||
+                seekBarStyle == MediaSeekBarStyle.COMET_TRAIL ||
+                seekBarStyle == MediaSeekBarStyle.GRADIENT_WAVE ||
+                seekBarStyle == MediaSeekBarStyle.COS ||
+                seekBarStyle == MediaSeekBarStyle.DUAL_TONE_GLASS ||
+                seekBarStyle == MediaSeekBarStyle.SOFT_GRADIENT ||
+                seekBarStyle == MediaSeekBarStyle.SEGMENTED_BARS
+        ) 34.dp else SeekBarHeight
+    val isPlaying = event.isPlaying
+    val durationMs = event.duration.coerceAtLeast(0L)
+    val positionMs = mediaProgress.positionMs.coerceIn(0L, durationMs)
+    val serverFraction = if (durationMs > 0L) {
+        mediaProgress.progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    } else 0f
+
+    // A new track must not inherit the previous track's scrub or displayed position.
+    var isScrubbing by remember(event.id, event.track, event.artist, durationMs) {
+        mutableStateOf(false)
+    }
+    var displayFraction by remember(event.id, event.track, event.artist, durationMs) {
+        mutableStateOf(serverFraction)
+    }
+
+    val interactorRef = rememberUpdatedState(interactor)
+    val swipeLock = LocalDismissSwipeLock.current
+
+    LaunchedEffect(event.id, event.track, event.artist, positionMs, durationMs, isPlaying, isScrubbing) {
+        if (isScrubbing) return@LaunchedEffect
+        displayFraction = serverFraction
+        if (!isPlaying || durationMs <= 0L) return@LaunchedEffect
+        val startWallMs = android.os.SystemClock.elapsedRealtime()
+        val startProgressMs = positionMs
+        while (true) {
+            delay(16L)
+            if (isScrubbing) break
+            val elapsed = android.os.SystemClock.elapsedRealtime() - startWallMs
+            val interpolated = ((startProgressMs + elapsed).toFloat() / durationMs).coerceIn(0f, 1f)
+            displayFraction = interpolated
+            if (interpolated >= 1f) break
         }
     }
-    val progress = scrubProgress ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val elapsed = DateUtils.formatElapsedTime((progress * duration).toLong() / 1000L)
-    val total = DateUtils.formatElapsedTime(duration / 1000L)
-    val swipeLock = LocalDismissSwipeLock.current
-    val timestampStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp)
-    val timestampColor = Color.White.copy(alpha = 0.65f)
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(elapsed, color = timestampColor, style = timestampStyle)
-            AndroidMediaSeekBar(
-                progress = progress,
-                durationMs = duration,
-                onScrubChange = { scrubProgress = it },
-                onScrubFinished = { delta ->
-                    if (abs(delta.x) >= abs(delta.y)) {
-                        scrubProgress?.let { interactor.seekTo((it * duration).toLong()) }
+
+    val displayMs = (displayFraction * durationMs).toLong()
+    // The seek thumb moves every frame, but the labels only change once per second.
+    val locales = androidx.compose.ui.platform.LocalConfiguration.current.locales
+    val elapsedLabel = remember(displayMs / 1000L, durationMs > 0L, locales) {
+        if (durationMs > 0L) formatElapsedTime(displayMs) else "--:--"
+    }
+    val durationLabel = remember(durationMs, locales) {
+        if (durationMs > 0L) formatElapsedTime(durationMs) else "--:--"
+    }
+    val accentArgb = accent.toArgb()
+    val trackAlphaArgb = accent.copy(alpha = AlphaSubtle).toArgb()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SpaceXs),
+    ) {
+        Text(
+            elapsedLabel,
+            color = ArtistNameColor,
+            style = MaterialTheme.typography.labelSmall,
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(seekBarHeight)
+                .pointerInput(swipeLock, durationMs, event.id, event.track, event.artist) {
+                    if (durationMs <= 0L) return@pointerInput
+                    awaitEachGesture {
+                        awaitPointerEvent()
+                        swipeLock.value = true
+                        try {
+                            do {
+                                val event = awaitPointerEvent()
+                            } while (event.changes.any { it.pressed })
+                        } finally {
+                            swipeLock.value = false
+                        }
                     }
-                    scrubProgress = null
+                }
+                .pointerInput("tap", durationMs, event.id, event.track, event.artist) {
+                    if (durationMs <= 0L) return@pointerInput
+                    detectTapGestures { offset ->
+                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        displayFraction = fraction
+                        interactorRef.value.seekTo((fraction * durationMs).toLong())
+                    }
+                }
+                .pointerInput("drag", durationMs, event.id, event.track, event.artist) {
+                    if (durationMs <= 0L) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isScrubbing = true
+                            displayFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        },
+                        onDragEnd = {
+                            interactorRef.value.seekTo((displayFraction * durationMs).toLong())
+                            isScrubbing = false
+                        },
+                        onDragCancel = { isScrubbing = false },
+                        onHorizontalDrag = { change, _ ->
+                            displayFraction =
+                                (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            change.consume()
+                        },
+                    )
                 },
-                style = seekBarStyle,
-                artwork = event.albumArt,
-                isPlaying = event.isPlaying,
-                enabled = duration > 0L,
-                animationsAllowed = animationsAllowed,
-                contentDescription = stringResource(R.string.controls_media_seekbar_description, elapsed, total),
-                color = accent,
-                backgroundColor = Color.White.copy(alpha = 0.3f),
-                modifier = Modifier.weight(1f).height(mediaSeekBarHeight(seekBarStyle, dense = false))
-                    .pointerInput(swipeLock) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            swipeLock.value = true
-                            try {
-                                do {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                } while (event.changes.any { it.pressed })
-                            } finally {
-                                swipeLock.value = false
+            contentAlignment = Alignment.Center,
+        ) {
+            if (
+                seekBarStyle == MediaSeekBarStyle.GLOWING ||
+                    seekBarStyle == MediaSeekBarStyle.COMET_TRAIL ||
+                    seekBarStyle == MediaSeekBarStyle.GRADIENT_WAVE ||
+                    seekBarStyle == MediaSeekBarStyle.COS ||
+                    seekBarStyle == MediaSeekBarStyle.DUAL_TONE_GLASS ||
+                    seekBarStyle == MediaSeekBarStyle.SOFT_GRADIENT ||
+                    seekBarStyle == MediaSeekBarStyle.SEGMENTED_BARS
+            ) {
+                StyledMediaSeekBar(
+                    style = seekBarStyle,
+                    artwork = event.albumArt,
+                    positionMs = displayMs,
+                    durationMs = durationMs,
+                    isPlaying = isPlaying && durationMs > 0L,
+                    isScrubbing = isScrubbing,
+                    modifier = Modifier.fillMaxWidth().height(seekBarHeight),
+                )
+            } else if (seekBarStyle == MediaSeekBarStyle.WAVEFORM) {
+                AndroidView(
+                    factory = { context ->
+                        WaveformSeekBar(context).apply {
+                            max = 10_000
+                            setWaveformColor(accentArgb)
+                            setThumbColor(accentArgb)
+                            isEnabled = false
+                        }
+                    },
+                    update = { bar ->
+                        val target = (displayFraction * 10_000f).toInt().coerceIn(0, 10_000)
+                        if (bar.progress != target) bar.progress = target
+                        when {
+                            isPlaying && durationMs > 0L && !bar.isPlaying -> bar.startWaveAnimation()
+                            (!isPlaying || durationMs <= 0L) && bar.isPlaying -> bar.stopWaveAnimation()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(seekBarHeight),
+                    onRelease = { bar -> bar.stopWaveAnimation() },
+                )
+            } else {
+                AndroidView(
+                    factory = { context ->
+                        SeekBar(context).apply {
+                            max = 10_000
+                            splitTrack = false
+                            setPadding(0, 0, 0, 0)
+                            isEnabled = false
+
+                            thumb = createSeekBarThumb(context, accentArgb)
+                            thumbOffset = thumb.intrinsicWidth / 2
+
+                            val layer = (progressDrawable?.mutate() as? LayerDrawable)
+                            if (layer != null) {
+                                layer.findDrawableByLayerId(android.R.id.background)
+                                    ?.mutate()?.setTint(trackAlphaArgb)
+                                layer.findDrawableByLayerId(android.R.id.secondaryProgress)
+                                    ?.mutate()?.setTint(
+                                        com.android.internal.graphics.ColorUtils
+                                            .setAlphaComponent(accentArgb, 60)
+                                    )
+                                val squiggle = SquigglyProgress().apply {
+                                    waveLength = context.resources.getDimensionPixelSize(
+                                        R.dimen.qs_media_seekbar_progress_wavelength
+                                    ).toFloat()
+                                    lineAmplitude = context.resources.getDimensionPixelSize(
+                                        R.dimen.qs_media_seekbar_progress_amplitude
+                                    ).toFloat()
+                                    phaseSpeed = context.resources.getDimensionPixelSize(
+                                        R.dimen.qs_media_seekbar_progress_phase
+                                    ).toFloat()
+                                    strokeWidth = context.resources.getDimensionPixelSize(
+                                        R.dimen.qs_media_seekbar_progress_stroke_width
+                                    ).toFloat()
+                                    setTint(accentArgb)
+                                    drawRemainingLine = false
+                                    transitionEnabled = false
+                                    animate = false
+                                }
+                                layer.setDrawableByLayerId(android.R.id.progress, squiggle)
+                                progressDrawable = layer
                             }
                         }
                     },
-            )
-            Text(total, color = timestampColor, style = timestampStyle)
+                    update = { bar ->
+                        val target = (displayFraction * 10_000f).toInt().coerceIn(0, 10_000)
+                        bar.progress = target
+
+                        (bar.thumb as? GradientDrawable)?.setColor(accentArgb)
+
+                        val alpha = if (isPlaying) 255 else (255 * 0.55f).toInt()
+                        bar.thumb?.alpha = alpha
+
+                        val layer = bar.progressDrawable as? LayerDrawable
+
+                        layer?.findDrawableByLayerId(android.R.id.background)
+                            ?.setTint(trackAlphaArgb)
+                        layer?.findDrawableByLayerId(android.R.id.secondaryProgress)
+                            ?.setTint(
+                                com.android.internal.graphics.ColorUtils
+                                    .setAlphaComponent(accentArgb, 60)
+                            )
+
+                        val squiggle = layer
+                            ?.findDrawableByLayerId(android.R.id.progress) as? SquigglyProgress
+                        squiggle?.apply {
+                            setTint(accentArgb)
+                            setAlpha(alpha)
+                            animate = isPlaying && durationMs > 0L && !isScrubbing
+                        }
+                        layer?.alpha = alpha
+                    },
+                    modifier = Modifier.fillMaxWidth().height(seekBarHeight),
+                    onRelease = { bar ->
+                        ((bar.progressDrawable as? LayerDrawable)
+                            ?.findDrawableByLayerId(android.R.id.progress) as? SquigglyProgress)
+                            ?.animate = false
+                        bar.tag = null
+                    },
+                )
+            }
         }
+
+        Text(
+            durationLabel,
+            color = ArtistNameColor,
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+/**
+ * Creates a pill-shaped thumb drawable for the seekbar.
+ */
+private fun createSeekBarThumb(context: android.content.Context, tintColor: Int): GradientDrawable {
+    val wPx = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, 4f, context.resources.displayMetrics
+    ).toInt().coerceAtLeast(1)
+    val hPx = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, 16f, context.resources.displayMetrics
+    ).toInt().coerceAtLeast(1)
+    val radiusPx = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, 16f, context.resources.displayMetrics
+    )
+    return GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        setSize(wPx, hPx)
+        cornerRadius = radiusPx
+        setColor(tintColor)
     }
 }
 
 @Composable
-private fun MediaSecondaryAction(event: IslandEvent.Media, interactor: IslandActions, index: Int) {
-    val action = event.customActions.getOrNull(index)
-    if (action == null) {
-        Spacer(Modifier.size(ControlButtonSize))
-    } else {
-        MediaButton(Color.Transparent, { interactor.sendCustomAction(action.action) }) {
-            CustomActionIcon(action, tint = Color.White, modifier = Modifier.size(22.dp))
-        }
-    }
-}
-
-@Composable
-internal fun RowScope.CompactMediaRow(
+private fun MediaCustomActionButton(
     event: IslandEvent.Media,
     interactor: IslandActions,
+    accent: Color,
+    tonalBg: Color,
 ) {
-    event.albumArt?.let {
-        Image(
-            bitmap = it.toScaledBitmap(SizeCompactIcon),
-            null,
-            modifier = Modifier.size(SizeCompactIcon).clip(ShapeCompact),
-            contentScale = ContentScale.Crop,
-        )
-    } ?: run {
-        val accent = rememberMediaColors(event).accent
-        Box(
-            modifier = Modifier.size(SizeCompactIcon)
-                .clip(ShapeCompact)
-                .background(accent.copy(alpha = AlphaIconBg)),
-            contentAlignment = Alignment.Center,
+    if (event.customActions.isNotEmpty()) {
+        val ca = event.customActions.first()
+        Surface(
+            onClick = { interactor.sendCustomAction(ca.action) },
+            shape = CircleShape,
+            color = tonalBg,
+            modifier = Modifier.size(ControlButtonSize),
         ) {
-            Icon(Icons.Filled.MusicNote, null, tint = accent, modifier = Modifier.size(20.dp))
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                CustomActionIcon(ca, tint = accent, modifier = Modifier.size(ControlIconSize))
+            }
+        }
+    } else {
+        Surface(
+            onClick = { },
+            shape = CircleShape,
+            color = tonalBg.copy(alpha = AlphaSubtle),
+            modifier = Modifier.size(ControlButtonSize),
+            enabled = false,
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    Icons.Filled.Shuffle, null,
+                    tint = accent.copy(alpha = AlphaDisabled),
+                    modifier = Modifier.size(ControlIconSize),
+                )
+            }
         }
     }
-    Spacer(Modifier.width(SpaceLg))
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SpaceXxs)) {
-        Text(
-            event.track.ifEmpty { stringResource(R.string.ax_dynamic_bar_music) },
-            color = AlbumNameColor,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (event.artist.isNotEmpty())
-            Text(
-                event.artist,
-                color = ArtistNameColor,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-    }
-    Spacer(Modifier.width(SpaceMd))
-    Surface(
-        onClick = { interactor.togglePlayPause() },
-        shape = CircleShape,
-        color = ActionBg,
-        modifier = Modifier.size(36.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                if (event.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                null,
-                tint = OnActionText,
-                modifier = Modifier.size(18.dp),
-            )
+}
+
+@Composable
+private fun MediaEndActionButton(
+    event: IslandEvent.Media,
+    interactor: IslandActions,
+    accent: Color,
+    tonalBg: Color,
+) {
+    val collapse = LocalMediaCardCollapse.current ?: interactor::collapseIsland
+    if (event.customActions.size > 1) {
+        val ca = event.customActions[1]
+        Surface(
+            onClick = { interactor.sendCustomAction(ca.action) },
+            shape = CircleShape,
+            color = tonalBg,
+            modifier = Modifier.size(ControlButtonSize),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                CustomActionIcon(ca, tint = accent, modifier = Modifier.size(ControlIconSize))
+            }
         }
+    } else {
+        Surface(
+            onClick = {
+                interactor.openMediaOutputSwitcher()
+                collapse()
+            },
+            shape = CircleShape,
+            color = tonalBg,
+            modifier = Modifier.size(ControlButtonSize),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                    Icons.Filled.VolumeUp, null,
+                    tint = accent,
+                    modifier = Modifier.size(ControlIconSize),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.squishAnimation(toggleCount: Int): Modifier {
+    val scaleX = remember { Animatable(1f, visibilityThreshold = 0.01f) }
+    val scaleY = remember { Animatable(1f, visibilityThreshold = 0.01f) }
+    val currentToggleCount by rememberUpdatedState(toggleCount)
+    LaunchedEffect(Unit) {
+        snapshotFlow { currentToggleCount }
+            .drop(1)
+            .collectLatest {
+                scaleX.snapTo(1f)
+                scaleY.snapTo(1f)
+                coroutineScope {
+                    launch {
+                        scaleX.animateTo(
+                            targetValue = 1f,
+                            animationSpec = keyframes {
+                                durationMillis = 400
+                                1.066f at 120 using FastOutSlowInEasing
+                                0.967f at 260
+                                1f at 400
+                            },
+                        )
+                    }
+                    launch {
+                        scaleY.animateTo(
+                            targetValue = 1f,
+                            animationSpec = keyframes {
+                                durationMillis = 400
+                                0.945f at 120 using FastOutSlowInEasing
+                                1.033f at 260
+                                1f at 400
+                            },
+                        )
+                    }
+                }
+            }
+    }
+    return this.graphicsLayer {
+        this.scaleX = scaleX.value
+        this.scaleY = scaleY.value
     }
 }

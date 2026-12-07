@@ -12,6 +12,8 @@ import com.android.systemui.axdynamicbar.shared.EVENT_TYPE_IDS
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
+import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.statusbar.StatusBarState
@@ -52,6 +54,9 @@ class AxDynamicBarSettings @Inject constructor(
         private const val DEFAULT_COLOROS_DIM_AMOUNT = 75
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
+        private const val KEY_MEDIA_SEEKBAR_STYLE = "ax_dynamic_bar_media_seekbar_style"
+        private const val KEY_MEDIA_PLAYER_STYLE = "ax_dynamic_bar_media_player_style"
+        private const val KEY_MEDIA_PLAYER_APPEARANCE = "ax_dynamic_bar_media_player_appearance"
         const val KEY_STATUS_BAR_BLUR = "ax_dynamic_bar_status_bar_blur"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
     }
@@ -85,6 +90,10 @@ class AxDynamicBarSettings @Inject constructor(
 
     private val _seekBarStyle = MutableStateFlow(MediaSeekBarStyle.DEFAULT)
     val seekBarStyle: StateFlow<MediaSeekBarStyle> = _seekBarStyle.asStateFlow()
+    private val _mediaPlayerStyle = MutableStateFlow(LockscreenMediaStyle.DEFAULT)
+    val mediaPlayerStyle = _mediaPlayerStyle.asStateFlow()
+    private val _mediaPlayerAppearance = MutableStateFlow(MediaPlayerAppearance.BLURRED_ALBUM_IMAGE)
+    val mediaPlayerAppearance = _mediaPlayerAppearance.asStateFlow()
     
     private val _statusBarBlur = MutableStateFlow(true)
     val statusBarBlur: StateFlow<Boolean> = _statusBarBlur.asStateFlow()
@@ -195,11 +204,16 @@ class AxDynamicBarSettings @Inject constructor(
             UserHandle.USER_ALL,
         )
         contentResolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.MEDIA_WAVEFORM_SEEKBAR),
+            Settings.System.getUriFor(KEY_MEDIA_SEEKBAR_STYLE),
             false,
             settingsObserver,
             UserHandle.USER_ALL,
         )
+        for (key in listOf(KEY_MEDIA_PLAYER_STYLE, KEY_MEDIA_PLAYER_APPEARANCE)) {
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(key), false, settingsObserver, UserHandle.USER_ALL,
+            )
+        }
         for (key in AxLockscreenNowBarSettings.KEYS) {
             contentResolver.registerContentObserver(
                 Settings.System.getUriFor(key), false, settingsObserver, UserHandle.USER_ALL,
@@ -273,7 +287,13 @@ class AxDynamicBarSettings @Inject constructor(
             secureSettings.getIntForUser(KEY_STATUS_BAR_BLUR, 1, UserHandle.USER_CURRENT) == 1
         _chipStyle.value =
             secureSettings.getIntForUser(KEY_CHIP_STYLE, 0, UserHandle.USER_CURRENT)
-        _seekBarStyle.value = MediaSeekBarStyle.read(context, userTracker.userId)
+        _seekBarStyle.value = MediaSeekBarStyle.read(context, KEY_MEDIA_SEEKBAR_STYLE, userTracker.userId)
+        _mediaPlayerStyle.value = LockscreenMediaStyle.fromSetting(Settings.System.getIntForUser(
+            contentResolver, KEY_MEDIA_PLAYER_STYLE, 0, userTracker.userId,
+        ))
+        _mediaPlayerAppearance.value = MediaPlayerAppearance.fromSetting(Settings.System.getIntForUser(
+            contentResolver, KEY_MEDIA_PLAYER_APPEARANCE, 1, userTracker.userId,
+        ))
         _compactNotifications.value =
             secureSettings.getIntForUser(KEY_COMPACT_NOTIFICATIONS, 1, UserHandle.USER_CURRENT) == 1
         _isHeadsUpEnabled.value =

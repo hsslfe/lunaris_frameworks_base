@@ -59,6 +59,7 @@ import com.android.systemui.qs.panels.shared.model.LunarisQsWidget
 import com.android.systemui.qs.panels.shared.model.LunarisQsWidgetKey
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderKey
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
+import com.android.systemui.qs.panels.shared.model.LunarisQsMediaAppearance
 import com.android.systemui.qs.panels.shared.model.LunarisQsMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsNotificationMediaStyle
 import com.android.systemui.qs.panels.shared.model.LunarisQsTileFolder
@@ -805,11 +806,11 @@ constructor(
             initialValue = repository.mediaWideStyle.value,
             source = repository.mediaWideStyle,
         )
-    val mediaArtworkGradient by
+    val mediaPlayerAppearance by
         hydrator.hydratedStateOf(
-            traceName = "mediaArtworkGradient",
-            initialValue = repository.mediaArtworkGradient.value,
-            source = repository.mediaArtworkGradient,
+            traceName = "mediaPlayerAppearance",
+            initialValue = repository.mediaPlayerAppearance.value,
+            source = repository.mediaPlayerAppearance,
         )
     val mediaMotionArt by
         hydrator.hydratedStateOf(
@@ -1202,7 +1203,8 @@ constructor(
 
     fun setMediaMotionArt(enabled: Boolean) = repository.setMediaMotionArt(enabled)
 
-    fun setMediaArtworkGradient(enabled: Boolean) = repository.setMediaArtworkGradient(enabled)
+    fun setMediaPlayerAppearance(appearance: LunarisQsMediaAppearance) =
+        repository.setMediaPlayerAppearance(appearance)
 
     fun sliderStyle(
         layout: AxQsLayout,
