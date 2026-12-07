@@ -30,6 +30,7 @@ import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
+import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.qs.panels.ui.media.LocalMediaButtonSquish
 import com.android.systemui.qs.panels.ui.media.LockscreenMediaCard
@@ -40,6 +41,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 // explicitly revealed ColorOS tap path. Other media surfaces retain falsing.
 internal val LocalLockscreenMediaTransport = staticCompositionLocalOf { false }
 internal val LocalLockscreenArtworkGradient = staticCompositionLocalOf { false }
+internal val LocalLockscreenMediaAppearance = staticCompositionLocalOf { MediaPlayerAppearance.ALBUM_IMAGE }
 // Scope the selection to the lockscreen host, including the native Default card.
 internal val LocalLockscreenSeekBarStyle = staticCompositionLocalOf<MediaSeekBarStyle?> { null }
 
@@ -63,7 +65,8 @@ fun LockscreenMedia(
     val active = transition.to == KeyguardState.LOCKSCREEN
     val style by lockscreenViewModel.lockscreenStyle.collectAsStateWithLifecycle()
     val selectedStyle = style
-    val artworkGradient by lockscreenViewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
+    val appearance by lockscreenViewModel.lockscreenMediaAppearance.collectAsStateWithLifecycle()
+    val artworkGradient = appearance == MediaPlayerAppearance.ALBUM_ART_GRADIENT
     val seekBarStyle by lockscreenViewModel.lockscreenSeekBarStyle.collectAsStateWithLifecycle()
     val visibilityState = remember { MutableTransitionState(false) }
     visibilityState.targetState = visible && allowed
@@ -87,6 +90,7 @@ fun LockscreenMedia(
             LocalMediaButtonSquish provides true,
             LocalLockscreenMediaTransport provides true,
             LocalLockscreenArtworkGradient provides artworkGradient,
+            LocalLockscreenMediaAppearance provides appearance,
             LocalLockscreenSeekBarStyle provides seekBarStyle,
             LocalMediaAnimationsEnabled provides (visible && allowed && active),
         ) {
@@ -104,8 +108,7 @@ fun LockscreenMedia(
                         { pagerState ->
                             val useSurfaceColors = selectedStyle == LockscreenMediaStyle.ALBUM_ART
                             val albumArtForeground =
-                                if (isSystemInDarkTheme() || artworkGradient) Color.White
-                                else MaterialTheme.colorScheme.onSurface
+                                Color.White
                             PagerDots(
                                 pagerState = pagerState,
                                 activeColor =

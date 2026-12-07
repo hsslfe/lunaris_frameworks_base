@@ -665,6 +665,7 @@ constructor(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         newPlayer.mediaViewHolder?.player?.setLayoutParams(lp)
+        newPlayer.setStockQsAppearanceLocation(currentEndLocation)
         newPlayer.bindPlayer(data, key)
         newPlayer.setListening(mediaCarouselScrollHandler.visibleToUser && currentlyExpanded)
         MediaPlayerData.addMediaPlayer(key, data, newPlayer, systemClock, debugLogger)
@@ -808,6 +809,7 @@ constructor(
                 }
             }
             for (mediaPlayer in MediaPlayerData.players()) {
+                mediaPlayer.setStockQsAppearanceLocation(endLocation)
                 updateViewControllerToState(mediaPlayer.mediaViewController, immediately)
             }
             maybeResetSettingsCog()
