@@ -1,6 +1,9 @@
 package com.android.systemui.axdynamicbar.data.source
 
 import android.content.Context
+import android.os.Process
+import android.service.notification.StatusBarNotification
+import com.android.internal.messages.nano.SystemMessageProto.SystemMessage
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import javax.inject.Inject
@@ -14,4 +17,8 @@ class NotificationIslandManager @Inject constructor(
 ) :
     com.android.systemui.islandevents.data.source.NotificationIslandManager(
         context, applicationScope
-    )
+    ) {
+    override fun isPersistentLockscreenNotification(sbn: StatusBarNotification): Boolean =
+        sbn.isOngoing && sbn.packageName == "android" && sbn.uid == Process.SYSTEM_UID &&
+            sbn.id == SystemMessage.NOTE_ADB_ACTIVE && sbn.tag == null
+}
