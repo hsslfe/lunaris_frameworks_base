@@ -34,10 +34,15 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.android.systemui.axdynamicbar.domain.AxLockscreenNowBarSettings
+import com.android.systemui.axdynamicbar.domain.NowBarContourSettings
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.BarEffects
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.drawContourGlow
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.outlineBrush
 import com.android.systemui.axdynamicbar.shared.rememberMediaProgress
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.media.controls.ui.view.GradientWaveGeometry
@@ -48,6 +53,65 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+/** Reuse the Lunaris contour shaders without changing Now Bar measurement or media state. */
+internal fun nowBarContourEffects(profile: NowBarContourSettings, accent: Color): BarEffects {
+    fun color(value: Int, fallback: Color) = if (value == 0) fallback else Color(value)
+    val secondary = lerp(accent, Color.White, 0.35f)
+    return BarEffects(
+        backgroundStyle = 0, backgroundStart = Color.Transparent, backgroundEnd = Color.Transparent,
+        backgroundAngle = 0, backgroundMiddle = null, backgroundGradientType = 0, gradientStrength = 0f,
+        outlineStyle = profile.outlineStyle,
+        outlineStart = if (profile.outlineAuto) accent else color(profile.outlineStart, accent),
+        outlineEnd = if (profile.outlineAuto) secondary else color(profile.outlineEnd, secondary),
+        outlineWidth = profile.outlineWidth / 10f, outlineOpacity = profile.outlineOpacity / 100f,
+        outlineAngle = profile.outlineAngle, outlineMiddle = null,
+        outlineGradientType = profile.outlineGradientType, outlineAnimated = profile.outlineAnimated,
+        outlineSpeed = profile.outlineSpeed,
+        glowFollowsOutline = profile.outerGlowFollowsOutline,
+        innerGlow = profile.innerGlow, outerGlow = profile.outerGlow,
+        glowColor = if (profile.outerGlowAuto) accent else color(profile.outerGlowColor, accent),
+        glowStrength = profile.outerGlowStrength / 100f, glowRadius = profile.outerGlowRadius,
+        progressColor = accent, trackColor = Color.Transparent, reverseProgress = false,
+        animateProgress = false, callPulse = false, reducedMotion = !ValueAnimator.areAnimatorsEnabled(),
+        innerGlowColor = if (profile.innerGlowAuto) accent else color(profile.innerGlowColor, accent),
+        innerGlowStrength = profile.innerGlowStrength / 100f, innerGlowRadius = profile.innerGlowRadius,
+        innerGlowFollowsOutline = profile.innerGlowFollowsOutline,
+    )
+}
+
+internal fun Modifier.nowBarContourOverlay(
+    effects: BarEffects, shape: Shape, rotation: State<Float>?,
+): Modifier {
+    if (!effects.innerGlow && effects.outlineStyle !in 2..4) return this
+    return drawWithCache {
+        val path = Path().apply {
+            when (val outline = shape.createOutline(size, layoutDirection, this@drawWithCache)) {
+                is Outline.Generic -> addPath(outline.path)
+                is Outline.Rounded -> addRoundRect(outline.roundRect)
+                is Outline.Rectangle -> addRect(outline.rect)
+            }
+        }
+        val width = (effects.outlineWidth.dp.toPx() * 2f).coerceAtMost(size.minDimension)
+        val radius = effects.innerGlowRadius.dp.toPx().coerceAtMost(size.minDimension / 2f)
+        val brush = outlineBrush(effects, size.width, size.height, effects.outlineAngle)
+        val glowBrush = SolidColor(effects.innerGlowColor)
+        onDrawWithContent {
+            drawContent()
+            val current = if (rotation != null)
+                outlineBrush(effects, size.width, size.height,
+                    (effects.outlineAngle + rotation.value.toInt()) % 360)
+            else brush
+            clipPath(path) {
+                if (effects.innerGlow) drawContourGlow(path, effects, radius,
+                    if (effects.innerGlowFollowsOutline && effects.outlineStyle in 2..4) current else glowBrush,
+                    true)
+                if (effects.outlineStyle in 2..4 && width > 0f)
+                    drawPath(path, current, alpha = effects.outlineOpacity, style = Stroke(width))
+            }
+        }
+    }
+}
 
 private fun vivid(color: Color): Color {
     // Keep very dark artwork colors visible without replacing their hue.

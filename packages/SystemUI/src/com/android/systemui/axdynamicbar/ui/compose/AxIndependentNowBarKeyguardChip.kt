@@ -3,6 +3,7 @@
 package com.android.systemui.axdynamicbar.ui.compose
 
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.barOuterGlow
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.view.View
@@ -769,7 +770,16 @@ private fun KeyguardChipBody(
         nowBarStyle.material == 0 -> Color.White
         else -> contentColor
     }
-    val customEdge = isMedia && effects?.edgeGradient == true
+    val contourProfile = effects?.let {
+        if (isMedia || event is IslandEvent.NowPlaying) it.musicContour else it.otherContour
+    }
+    val contour = contourProfile?.let { nowBarContourEffects(it, accent) }
+    val contourRotation = if (contour != null)
+        com.android.systemui.statusbar.featurepods.popups.ui.compose.rememberBarOutlineRotation(
+            contour, contour.outlineWidth,
+        ) else null
+    val customOutline = contour != null && contour.outlineStyle != 0
+    val customEdge = isMedia && effects?.edgeGradient == true && !customOutline
     val customProgress = isMedia && effects != null && effects.mediaProgress != 0
     val styledStroke = when (nowBarStyle?.outline) {
         0 -> Color.Transparent
@@ -805,7 +815,9 @@ private fun KeyguardChipBody(
     // Raise. Offsetting only this child could draw outside the ComposeView and
     // clip its background, artwork and touch target.
     Box(
-        modifier = Modifier.pillPressMotion(isPillPressed),
+        modifier = Modifier.pillPressMotion(isPillPressed)
+            .then(if (contour != null) Modifier.barOuterGlow(contour, styledShape, contourRotation)
+                else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (!isDozing && (nowBarStyle == null || nowBarStyle.material == 1)) {
@@ -829,17 +841,20 @@ private fun KeyguardChipBody(
                 .height(styledHeight)
                 .then(chipWidthModifier)
                 .shadow(styledShadow, styledShape)
-                .border(BorderStroke(if (customEdge) 0.dp else styledStrokeWidth,
-                    if (customEdge) Color.Transparent else styledStroke), styledShape)
+                .border(BorderStroke(if (customEdge || customOutline) 0.dp else styledStrokeWidth,
+                    if (customEdge || customOutline) Color.Transparent else styledStroke), styledShape)
                 .clip(styledShape)
                 // Decoration remains clipped to the shape. The full classic
                 // pill, including blur and border, is animated at its parent.
                 .background(if (nowBarStyle == null) Color.Transparent else
                     styledColor.copy(alpha = nowBarStyle.opacity / 100f *
                         (if (nowBarStyle.material == 1) 0.24f else 1f)))
+                .then(if (contour != null) Modifier.nowBarContourOverlay(contour, styledShape, contourRotation)
+                    else Modifier)
                 .then(if (event is IslandEvent.Media && effects != null &&
                     (customEdge || customProgress)) nowBarMediaDecoration(
-                    event, effects, styledShape, styledContentColor, accent,
+                    event, if (customOutline) effects.copy(edgeGradient = false) else effects,
+                    styledShape, styledContentColor, accent,
                 ) else Modifier)
                 .animateContentSize(motionScheme.defaultSpatialSpec())
                 .then(
