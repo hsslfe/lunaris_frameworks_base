@@ -216,7 +216,27 @@ constructor(
 
     val isOnKeyguard: StateFlow<Boolean> = interactor.isOnKeyguard
 
+    val customLockscreenText: StateFlow<String> = callbackFlow<String> {
+        val listener = KeyguardIndicationController.IndicationListener { type, text ->
+            if (type == KeyguardIndicationController.AX_TYPE_CUSTOM_OWNER_INFO) {
+                trySend(text?.toString().orEmpty())
+            }
+        }
+        keyguardIndicationController.addIndicationListener(listener)
+        trySend(keyguardIndicationController.nowBarCustomOwnerInfo)
+        awaitClose { keyguardIndicationController.removeIndicationListener(listener) }
+    }.distinctUntilChanged().stateIn(applicationScope, SharingStarted.Eagerly, "")
+
     val idleBatteryWakeReady = powerInteractor.isInteractive
+
+    // Owner text is a fallback presentation, never an activity page. This
+    // preserves media, calls and charging priorities and prevents swiping
+    // into a stale owner message.
+    val shouldAdaptCustomLockscreenText = combine(
+        isOnKeyguard, nowBarAppearance, interactor.isDozing,
+    ) { locked, style, dozing -> locked && style.enabled && !dozing }
+        .distinctUntilChanged().stateIn(applicationScope, SharingStarted.Eagerly, false)
+
 
     val shouldSuppressKeyguardIndication: StateFlow<Boolean> =
         combine(isOnKeyguard, isKeyguardEnabled, nowBarAppearance, interactor.uiState,
@@ -272,19 +292,25 @@ constructor(
             },
             combine(
                 chipState, keyguardBatteryInfo, hasVisibleKeyguardText,
-                idleBatteryWakeReady,
-            ) { state, info, hasText, batteryReady ->
-                Triple(state, info.isCharging, !hasText && batteryReady)
+                combine(idleBatteryWakeReady, customLockscreenText) { ready, text ->
+                    ready to text.isNotBlank()
+                },
+            ) { state, info, hasText, (batteryReady, hasCustomText) ->
+                Triple(state, info.isCharging, Pair(!hasText && batteryReady,
+                    !hasText && batteryReady && hasCustomText))
             },
         ) { onKeyguard, pillEnabled, keyguardEnabled, (nowBar, dozing),
-                (state, charging, canShowIdleBattery) ->
+                (state, charging, idle) ->
+            val (canShowIdleBattery, canShowOwnerText) = idle
             onKeyguard && if (nowBar.enabled) {
                 // A live activity has priority. Otherwise the Always-mode
                 // compact battery appears ONLY when no keyguard text is shown.
                 !dozing && (state?.allEvents?.any {
                     it !is IslandEvent.Charging || charging
                 } == true || (nowBar.charging && nowBar.batteryMode == 1 &&
-                    !charging && canShowIdleBattery))
+                    !charging && canShowIdleBattery) ||
+                    (canShowOwnerText && !(nowBar.charging &&
+                        (nowBar.batteryMode == 1 || charging))))
             } else {
                 keyguardEnabled || (pillEnabled && state?.allEvents?.any { it is IslandEvent.Media } == true)
             }
