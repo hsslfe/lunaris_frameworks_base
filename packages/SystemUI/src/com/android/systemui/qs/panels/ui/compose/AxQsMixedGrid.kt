@@ -116,6 +116,12 @@ internal fun ContentScope.AxQsMixedGrid(
             scrollState.scrollTo(0)
         }
     }
+    // Split shade draws the expanded grid. Preserve the empty QQS scene's footprint
+    // without building a second grid or observing its tile and media state.
+    if (qqs && splitShade && !sharedLayout) {
+        Box(modifier)
+        return
+    }
     val layout =
         layoutOverride
             ?: when {
@@ -667,7 +673,6 @@ internal fun ContentScope.AxQsMixedGrid(
                             tileContent = tileContent,
                             tileLabel = tileLabel,
                         )
-                    qqs && splitShade -> Unit
                     qqs ->
                         Column(
                             Modifier.fillMaxWidth().graphicsLayer {
