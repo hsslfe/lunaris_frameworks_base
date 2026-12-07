@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.remedia.ui.compose.LocalLockscreenSeekBarStyle
 import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
@@ -70,8 +71,8 @@ internal fun MediaSeekBar(
     styleOverride: MediaSeekBarStyle? = null,
 ) {
     val isShadeInteracting by viewModel.isShadeInteracting.collectAsStateWithLifecycle()
-    val seekBarStyle =
-        styleOverride ?: viewModel.seekBarStyle.collectAsStateWithLifecycle().value
+    val seekBarStyle = styleOverride ?: LocalLockscreenSeekBarStyle.current
+        ?: viewModel.seekBarStyle.collectAsStateWithLifecycle().value
     val height = mediaSeekBarHeight(seekBarStyle, dense)
     DisposableEffect(
         viewModel,

@@ -121,6 +121,7 @@ constructor(
     val notificationMediaStatusGlow = qsSettingsRepository.notificationMediaStatusGlow
     val mediaTileStatusGlow = qsSettingsRepository.mediaTileStatusGlow
     val seekBarStyle = mediaSettingsRepository.seekBarStyle
+    val lockscreenSeekBarStyle = mediaSettingsRepository.lockscreenSeekBarStyle
     val isBluetoothConnected: StateFlow<Boolean> =
         conflatedCallbackFlow {
                 val callback =

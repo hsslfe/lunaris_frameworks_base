@@ -1066,20 +1066,21 @@ private fun NavigationSeekBar(
         thumbColor = Color.White,
     )
     val currentNavigation by rememberUpdatedState(viewModel)
-    DisposableEffect(viewModel.seekBarStyle) {
+    val seekBarStyle = LocalLockscreenSeekBarStyle.current ?: viewModel.seekBarStyle
+    DisposableEffect(seekBarStyle) {
         onDispose {
             if (currentNavigation.isScrubbing) {
                 currentNavigation.onScrubFinished(Offset(0f, Float.MAX_VALUE))
             }
         }
     }
-    if (viewModel.seekBarStyle != MediaSeekBarStyle.DEFAULT) {
+    if (seekBarStyle != MediaSeekBarStyle.DEFAULT) {
         AndroidMediaSeekBar(
             progress = viewModel.progress,
             durationMs = viewModel.durationMs,
             onScrubChange = viewModel.onScrubChange,
             onScrubFinished = viewModel.onScrubFinished,
-            style = viewModel.seekBarStyle,
+            style = seekBarStyle,
             artwork = (artwork as? Icon.Loaded)?.drawable,
             isPlaying = viewModel.isPlaying,
             isScrubbing = viewModel.isScrubbing,
