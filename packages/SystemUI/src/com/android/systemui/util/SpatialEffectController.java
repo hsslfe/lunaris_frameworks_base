@@ -79,6 +79,12 @@ public final class SpatialEffectController implements ParallaxTiltSensor.Listene
         motion.setActive(active && hasLayer(background) && hasLayer(subject), animate);
     }
 
+    /** Return the spatial layers to their neutral pose during keyguard exit. */
+    public void settleForUnlock(long duration) {
+        requested = false;
+        motion.setActive(false, true, duration);
+    }
+
     public void onLayersChanged() { motion.dispatchPose(); applyScale(); }
     public void onDisplayRotationChanged(int rotation) { motion.onDisplayRotationChanged(rotation); }
     @Override public void onTiltChanged(float x, float y) { motion.onTiltChanged(x, y); }
