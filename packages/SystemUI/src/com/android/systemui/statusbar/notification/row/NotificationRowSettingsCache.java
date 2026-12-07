@@ -50,6 +50,12 @@ final class NotificationRowSettingsCache {
         }
     };
 
+    private volatile boolean mLockscreenCos;
+
+    boolean isLockscreenCosEnabled() {
+        return mLockscreenCos;
+    }
+
     private volatile boolean mHeadsUpCos;
 
     boolean isHeadsUpCosEnabled() {
@@ -119,6 +125,7 @@ final class NotificationRowSettingsCache {
             return;
         }
         registerObserver(Settings.System.getUriFor(Settings.System.NOTIFICATION_BG_ALTERNATE_COLOR));
+        registerObserver(Settings.Secure.getUriFor(ActivatableNotificationView.LOCKSCREEN_COS_TILE_BG));
         registerObserver(Settings.Secure.getUriFor(ActivatableNotificationView.HEADS_UP_COS_TILE_BG));
         if (MistQsMode.isEnabled()) {
             registerObserver(Settings.Secure.getUriFor(QsCosTileBackground.SETTING));
@@ -195,6 +202,8 @@ final class NotificationRowSettingsCache {
 
     private void refreshValues() {
         mUseAlternateColor = readAlternateColor();
+        mLockscreenCos = mResolver != null && Settings.Secure.getIntForUser(mResolver,
+                ActivatableNotificationView.LOCKSCREEN_COS_TILE_BG, 0, UserHandle.USER_CURRENT) != 0;
         mHeadsUpCos = mResolver != null && Settings.Secure.getIntForUser(mResolver,
                 ActivatableNotificationView.HEADS_UP_COS_TILE_BG, 0, UserHandle.USER_CURRENT) != 0;
         mCosTileBackgroundEnabled = readCosTileBackground();
@@ -205,6 +214,7 @@ final class NotificationRowSettingsCache {
     }
 
     private void refreshAndNotify() {
+        final boolean oldLockscreenCos = mLockscreenCos;
         final boolean oldHeadsUpCos = mHeadsUpCos;
         final boolean oldAltColor = mUseAlternateColor;
         final boolean oldCosBg = mCosTileBackgroundEnabled;
@@ -213,7 +223,7 @@ final class NotificationRowSettingsCache {
 
         refreshValues();
 
-        final boolean colorChanged = oldHeadsUpCos != mHeadsUpCos || oldAltColor != mUseAlternateColor
+        final boolean colorChanged = oldLockscreenCos != mLockscreenCos || oldHeadsUpCos != mHeadsUpCos || oldAltColor != mUseAlternateColor
                 || oldCosBg != mCosTileBackgroundEnabled;
         final boolean transparencyChanged = oldRowTrans != mRowTransparencyEnabled
                 || oldLockTrans != mRowTransparencyLockscreenEnabled;
