@@ -39,6 +39,7 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
+import com.android.systemui.media.controls.ui.view.ArtworkStyleSeekBar
 import com.android.systemui.media.controls.ui.view.CometTrailSeekBar
 import com.android.systemui.media.controls.ui.view.CosSeekBar
 import com.android.systemui.media.controls.ui.view.GlowingSeekBar
@@ -115,6 +116,10 @@ fun RedesignedMediaPopup(
                 playing,
                 scrubbing ->
                 when (bar) {
+                    is ArtworkStyleSeekBar -> {
+                        bar.setBarColor(accent)
+                        bar.setArtwork(artwork)
+                    }
                     is GradientWaveSeekBar -> {
                         bar.setTrackColor(accent)
                         bar.setArtwork(artwork)
@@ -194,6 +199,9 @@ private fun createSeekBar(context: Context, style: MediaSeekBarStyle): SeekBar =
         MediaSeekBarStyle.GLOWING -> GlowingSeekBar(context)
         MediaSeekBarStyle.COMET_TRAIL -> CometTrailSeekBar(context)
         MediaSeekBarStyle.COS -> CosSeekBar(context)
+        MediaSeekBarStyle.DUAL_TONE_GLASS,
+        MediaSeekBarStyle.SOFT_GRADIENT,
+        MediaSeekBarStyle.SEGMENTED_BARS -> ArtworkStyleSeekBar(context, style)
         MediaSeekBarStyle.WAVEFORM ->
             WaveformSeekBar(context).apply {
                 followsMediaColors = false
