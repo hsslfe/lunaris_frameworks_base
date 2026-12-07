@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
+import com.android.systemui.util.WallpaperDepthUtils
 
 /**
  * A dedicated, non-interactive background layer for ColorOS lockscreen reveals.
@@ -47,7 +48,16 @@ class AxColorOsRevealDimView(context: Context, attrs: AttributeSet?) : View(cont
         animate().cancel()
         revealed = false
         targetAlpha = 0f
-        alpha = 0f
+        applyDim(0f)
+    }
+
+    private fun applyDim(amount: Float) {
+        alpha = amount
+        syncDepthSubject()
+    }
+
+    private fun syncDepthSubject() {
+        WallpaperDepthUtils.get()?.setColorOsRevealDim(alpha)
     }
 
     private fun updateDim(eligible: Boolean, show: Boolean, amount: Float) {
@@ -64,12 +74,14 @@ class AxColorOsRevealDimView(context: Context, attrs: AttributeSet?) : View(cont
         animate().cancel()
         if ((wasRevealed && show) || !ValueAnimator.areAnimatorsEnabled()) {
             // Apply live intensity changes immediately, rather than restarting a fade.
-            alpha = nextAlpha
+            applyDim(nextAlpha)
         } else {
             animate()
                 .alpha(nextAlpha)
                 .setDuration(if (show) 280L else 240L)
                 .setInterpolator(AccelerateDecelerateInterpolator())
+                .setUpdateListener { syncDepthSubject() }
+                .withEndAction { syncDepthSubject() }
                 .start()
         }
     }
