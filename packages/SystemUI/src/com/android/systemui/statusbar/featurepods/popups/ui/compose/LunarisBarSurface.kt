@@ -18,7 +18,6 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -155,16 +154,9 @@ internal fun LunarisBarSurface(
     val effectOpacity = if (restBlend != null)
         colors.miniSurface.alpha + (settings.collapsedOpacity - colors.miniSurface.alpha) * restBlend
         else surfaceColor.alpha
-    val glowModifier = if (effects.outerGlow && effects.glowStrength > 0f && !resting)
-        Modifier.shadow(
-            elevation = (effects.glowRadius * effects.glowStrength).dp,
-            shape = shape,
-            clip = false,
-            ambientColor = effects.glowColor.copy(alpha = effects.glowStrength),
-            spotColor = effects.glowColor.copy(alpha = effects.glowStrength),
-        ) else Modifier
+    val outlineRotation = rememberBarOutlineRotation(effects, effectWidth)
     Surface(
-        modifier = modifier.then(glowModifier),
+        modifier = if (!resting) modifier.barOuterGlow(effects, shape, outlineRotation) else modifier,
         shape = shape,
         color =
             if (customBackground || background != null || blur) Color.Transparent
@@ -211,7 +203,7 @@ internal fun LunarisBarSurface(
             if (effects.outlineStyle != 0 || effects.innerGlow) {
                 BarEffectOutline(
                     effects.copy(innerGlow = effects.innerGlow && (!resting || effectOpacity > 0f)),
-                    shape, effectWidth, Modifier.matchParentSize(),
+                    shape, effectWidth, Modifier.matchParentSize(), outlineRotation,
                 )
             }
         }

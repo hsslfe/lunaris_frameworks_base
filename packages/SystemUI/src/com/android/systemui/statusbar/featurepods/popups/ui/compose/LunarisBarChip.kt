@@ -725,6 +725,10 @@ private fun LunarisBarChipContent(
                                     !isShadeCollapsed &&
                                         mainContentVisible &&
                                         originalContentActive,
+                                barCount = settings.integer("equalizer_count", 4, 2, 6),
+                                barStyle = settings.integer("equalizer_style", 0, 0, 5),
+                                glow = settings.enabled("equalizer_glow", false),
+                                motionEnabled = !settings.isReducedMotion && !measuring,
                             )
                         }
                     } else if (appIcon != null) {
