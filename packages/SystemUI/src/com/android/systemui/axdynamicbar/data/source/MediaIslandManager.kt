@@ -78,6 +78,12 @@ constructor(
             }
         }
 
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            if (isCurrent() && metadata != null && _mediaEvent.value == null) {
+                restorePausedSession(activeMediaController)
+            }
+        }
+
         override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) {
             if (!isCurrent()) return
             _mediaEvent.update { event -> event?.copy(outputDeviceName = getOutputDeviceName()) }
@@ -159,6 +165,7 @@ constructor(
                 val callback = SessionCallback()
                 mediaControllerCallback = callback
                 controller.registerCallback(callback, mainHandler)
+                restorePausedSession(controller)
             }
         }
         activeMediaController?.playbackState?.let {
@@ -167,6 +174,13 @@ constructor(
 
         if (controllers.isNullOrEmpty() && _mediaEvent.value != null) {
             onMediaSessionLost?.invoke()
+        }
+    }
+
+    private fun restorePausedSession(controller: MediaController?) {
+        val metadata = controller?.metadata ?: return
+        if (controller.playbackState?.state == PlaybackState.STATE_PAUSED) {
+            mediaListener.onPrimaryMetadataOrStateChanged(metadata, PlaybackState.STATE_PAUSED)
         }
     }
 
@@ -321,13 +335,15 @@ constructor(
                 val speed = ps?.playbackSpeed?.takeIf { it > 0f } ?: 1f
                 val updateTime = SystemClock.elapsedRealtime()
 
-                if (isPlaying) {
+                val restorePaused = state == PlaybackState.STATE_PAUSED && track.isNotBlank() &&
+                    controller != null && _mediaEvent.value == null
+                if (isPlaying || restorePaused) {
                     activeMediaPackage = pkg
                     _mediaEvent.value =
                         IslandEvent.Media(
                             track = track,
                             artist = artist,
-                            isPlaying = true,
+                            isPlaying = isPlaying,
                             albumArt = resolvedAlbumArt,
                             progress = progress,
                             duration = duration,
