@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.android.systemui.statusbar.notification.stack.MistDropStatusBar
 import kotlin.math.ceil
 
 internal val LocalBarGlowHost = compositionLocalOf<BarWindowGlowHost?> { null }
@@ -281,6 +282,7 @@ internal class BarWindowGlowHost(private val source: View) {
     private var windowFailed by mutableStateOf(false)
     val canUseWindow: Boolean get() = !windowFailed
     private val preDraw = ViewTreeObserver.OnPreDrawListener { refresh(); true }
+    private val statusBarAlphaListener = Runnable { syncStatusBarAlpha() }
     private val visibility = ViewTreeObserver.OnWindowVisibilityChangeListener { requestRefresh() }
     private val attach = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) {
@@ -327,14 +329,25 @@ internal class BarWindowGlowHost(private val source: View) {
             it.addOnPreDrawListener(preDraw)
             it.addOnWindowVisibilityChangeListener(visibility)
         }
+        MistDropStatusBar.addAlphaListener(statusBarAlphaListener)
+        syncStatusBarAlpha()
     }
 
     private fun unlisten() {
+        MistDropStatusBar.removeAlphaListener(statusBarAlphaListener)
         observer?.takeIf { it.isAlive }?.let {
             it.removeOnPreDrawListener(preDraw)
             it.removeOnWindowVisibilityChangeListener(visibility)
         }
         observer = null
+    }
+
+    // The halo is a separate window and does not inherit the root's RenderEffect.
+    // Mirror only Liquid Drop's applied alpha; do not touch per-chip glow opacity.
+    private fun syncStatusBarAlpha() {
+        val view = overlay ?: return
+        val alpha = MistDropStatusBar.getAlpha(source)
+        if (view.alpha != alpha) view.alpha = alpha
     }
 
     fun requestRefresh() {
@@ -423,6 +436,8 @@ internal class BarWindowGlowHost(private val source: View) {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             isClickable = false
             isFocusable = false
+            // A halo created during the heads-up fade must not flash at full opacity.
+            alpha = MistDropStatusBar.getAlpha(source)
         }
         try {
             manager.addView(view, p)
