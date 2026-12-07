@@ -220,7 +220,9 @@ private fun LegacyAxDynamicBarKeyguardChip(
     viewModel: AxDynamicBarChipViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val state by viewModel.chipState.collectAsStateWithLifecycle()
+    val sourceState by viewModel.chipState.collectAsStateWithLifecycle()
+    // Never render a selection filtered for the unlocked status bar on keyguard.
+    val state = sourceState?.takeIf { it.keyguardContext }
     val isKeyguardChipVisible by viewModel.isKeyguardChipVisible.collectAsStateWithLifecycle()
     val isKeyguardEnabled by viewModel.isKeyguardEnabled.collectAsStateWithLifecycle()
     val isKeyguardMusicPillEnabled by viewModel.isKeyguardMusicPillEnabled.collectAsStateWithLifecycle()
@@ -256,10 +258,15 @@ private fun LegacyAxDynamicBarKeyguardChip(
         LaunchedEffect(isKeyguardExpanded) {
             if (isKeyguardExpanded) collapsedHostReady = false
         }
-        if (isKeyguardExpanded && panelEvent != null) lastPanelEvent = panelEvent
+        val selectedPanel = panelEvent?.takeIf {
+            viewModel.keyguardExpansion.hasRequestedPanel &&
+                (!viewModel.keyguardExpansion.hasRequestedLegacyMedia || it is IslandEvent.Media)
+        }
+        if (isKeyguardExpanded && selectedPanel != null) lastPanelEvent = selectedPanel
         val expandedVisibleState = remember { MutableTransitionState(false) }
-        expandedVisibleState.targetState = isKeyguardChipVisible && isKeyguardExpanded &&
-            (panelEvent != null || lastPanelEvent != null)
+        expandedVisibleState.targetState = isKeyguardExpanded &&
+            (lastPanelEvent is IslandEvent.Media ||
+                (isKeyguardChipVisible && lastPanelEvent != null))
         LaunchedEffect(isKeyguardExpanded, expandedVisibleState.isIdle, expandedVisibleState.currentState) {
             if (!isKeyguardExpanded && expandedVisibleState.isIdle && !expandedVisibleState.currentState) {
                 lastPanelEvent = null
@@ -276,8 +283,12 @@ private fun LegacyAxDynamicBarKeyguardChip(
                 .fillMaxWidth()
                 .align(Alignment.Center),
         ) {
-            (panelEvent ?: lastPanelEvent)?.let { event ->
-                if (event is IslandEvent.Notification && panelEvent == null) return@let
+            // During exit keep the panel that actually opened, not the next top activity.
+            lastPanelEvent?.let { retained ->
+                val event = if (retained is IslandEvent.Notification) {
+                    (panelEvent as? IslandEvent.Notification)?.takeIf { it.id == retained.id }
+                        ?: return@let
+                } else retained
                 KeyguardExpandedContent(
                     event = event,
                     interactor = viewModel.interactor,
@@ -590,7 +601,7 @@ private fun KeyguardChipBody(
                             else -> {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                                 val wasExpanded = viewModel.keyguardExpansion.isExpanded.value
-                                viewModel.keyguardExpansion.toggle()
+                                viewModel.keyguardExpansion.toggle(event)
                                 if (!wasExpanded) toggleCount++
                             }
                         }
@@ -603,29 +614,17 @@ private fun KeyguardChipBody(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (event is IslandEvent.Media) {
-                AnimatedContent(
-                    targetState = event.albumArt,
-                    transitionSpec = {
-                        (fadeIn(motionScheme.defaultEffectsSpec()) +
-                            scaleIn(initialScale = 0.85f, animationSpec = motionScheme.defaultSpatialSpec())) togetherWith
-                            (fadeOut(motionScheme.fastEffectsSpec()) +
-                                scaleOut(targetScale = 0.85f, animationSpec = motionScheme.fastSpatialSpec())) using
-                            SizeTransform(clip = false)
-                    },
-                    contentKey = { it?.hashCode() ?: 0 },
-                    label = "kg_media_icon",
-                ) { art ->
+                val art = legacyKeyguardMediaArtwork(event, viewModel.interactor)
+                Box(Modifier.size(MusicActionSize), contentAlignment = Alignment.Center) {
                     if (art != null) {
                         Image(
                             bitmap = art.toScaledBitmap(MusicActionSize),
                             contentDescription = null,
-                            modifier = Modifier
-                                .size(MusicActionSize)
-                                .clip(CircleShape),
+                            modifier = Modifier.fillMaxSize().clip(CircleShape),
                             contentScale = ContentScale.Crop,
                         )
                     } else {
-                        PillEventIcon(event, tint = contentColor, animated = false)
+                        PillEventIcon(event.copy(albumArt = null), tint = contentColor, animated = false)
                     }
                 }
                 Spacer(Modifier.width(SpaceXs))
