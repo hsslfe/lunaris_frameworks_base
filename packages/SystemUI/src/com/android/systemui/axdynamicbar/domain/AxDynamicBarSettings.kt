@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.provider.Settings.Global
 import android.service.notification.StatusBarNotification
 import com.android.systemui.islandevents.shared.CallNotificationInfo
+import com.android.systemui.islandevents.domain.DuplicateMediaActivityFilter
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.axdynamicbar.shared.EVENT_TYPE_IDS
 import com.android.systemui.dagger.SysUISingleton
@@ -59,6 +60,7 @@ class AxDynamicBarSettings @Inject constructor(
         private const val KEY_MEDIA_PLAYER_APPEARANCE = "ax_dynamic_bar_media_player_appearance"
         const val KEY_STATUS_BAR_BLUR = "ax_dynamic_bar_status_bar_blur"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
+        private const val KEY_HIDE_DUPLICATE_MEDIA = DuplicateMediaActivityFilter.SETTING_KEY
     }
 
     private val contentResolver = context.contentResolver
@@ -100,6 +102,9 @@ class AxDynamicBarSettings @Inject constructor(
 
     private val _chipStyle = MutableStateFlow(0)
     val chipStyle: StateFlow<Int> = _chipStyle.asStateFlow()
+
+    private val _hideDuplicateMedia = MutableStateFlow(true)
+    val hideDuplicateMedia: StateFlow<Boolean> = _hideDuplicateMedia.asStateFlow()
 
     private val _compactNotifications = MutableStateFlow(true)
     val compactNotifications: StateFlow<Boolean> = _compactNotifications.asStateFlow()
@@ -209,7 +214,8 @@ class AxDynamicBarSettings @Inject constructor(
             settingsObserver,
             UserHandle.USER_ALL,
         )
-        for (key in listOf(KEY_MEDIA_PLAYER_STYLE, KEY_MEDIA_PLAYER_APPEARANCE)) {
+        for (key in listOf(KEY_MEDIA_PLAYER_STYLE, KEY_MEDIA_PLAYER_APPEARANCE,
+            KEY_HIDE_DUPLICATE_MEDIA)) {
             contentResolver.registerContentObserver(
                 Settings.System.getUriFor(key), false, settingsObserver, UserHandle.USER_ALL,
             )
@@ -294,6 +300,9 @@ class AxDynamicBarSettings @Inject constructor(
         _mediaPlayerAppearance.value = MediaPlayerAppearance.fromSetting(Settings.System.getIntForUser(
             contentResolver, KEY_MEDIA_PLAYER_APPEARANCE, 1, userTracker.userId,
         ))
+        _hideDuplicateMedia.value = Settings.System.getIntForUser(
+            contentResolver, KEY_HIDE_DUPLICATE_MEDIA, 1, userTracker.userId,
+        ) != 0
         _compactNotifications.value =
             secureSettings.getIntForUser(KEY_COMPACT_NOTIFICATIONS, 1, UserHandle.USER_CURRENT) == 1
         _isHeadsUpEnabled.value =
