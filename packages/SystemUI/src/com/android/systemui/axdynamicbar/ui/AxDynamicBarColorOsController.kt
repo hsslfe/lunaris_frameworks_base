@@ -224,9 +224,9 @@ constructor(
      * clock behind the card and flash it during collapse.
      */
     val isHidingClockMedia: StateFlow<Boolean> =
-        combine(stackGatingState, interactor.isBouncerShowing) { (active, revealed), bouncer ->
-            active && !revealed && !bouncer
-        }
+        // Entering PIN keeps the stack tucked. A second bouncer emission here used
+        // to select the notification clock while the original face was fading out.
+        stackGatingState.map { (active, revealed) -> active && !revealed }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
