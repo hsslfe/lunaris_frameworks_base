@@ -292,7 +292,7 @@ internal fun LockscreenMediaCard(
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val hasMultipleSessions = viewModel.sessionCount > 1
     val pagerPadding = if (hasMultipleSessions && style == LockscreenMediaStyle.COS) 16.dp else 0.dp
-    val seekBarStyle by viewModel.seekBarStyle.collectAsStateWithLifecycle()
+    val seekBarStyle by viewModel.lockscreenSeekBarStyle.collectAsStateWithLifecycle()
     val seekBarHeight = mediaSeekBarHeight(seekBarStyle, dense = true)
     val timestampHeight = with(LocalDensity.current) { 12.sp.toDp() }
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -460,7 +460,7 @@ private fun CosLockscreenMediaPlayer(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val artworkSize = (maxWidth * (68f / 598f)).coerceIn(44.dp, 68.dp)
         val pauseSize = (maxWidth * (64f / 598f)).coerceIn(48.dp, 64.dp)
-        val seekBarStyle by viewModel.seekBarStyle.collectAsStateWithLifecycle()
+        val seekBarStyle by viewModel.lockscreenSeekBarStyle.collectAsStateWithLifecycle()
         val metadataHeight = with(LocalDensity.current) { 24.sp.toDp() + 20.sp.toDp() }
         val timestampHeight = with(LocalDensity.current) { 12.sp.toDp() }
         val padding =
