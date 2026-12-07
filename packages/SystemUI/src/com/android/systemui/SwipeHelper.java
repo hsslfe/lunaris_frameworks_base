@@ -479,7 +479,12 @@ public class SwipeHelper implements Gefingerpoken, Dumpable {
         Animator anim = getViewTranslationAnimator(animView, newPos, updateListener);
         mCallback.onMagneticInteractionEnd(animView, /* dismissing = */ true, velocity);
         if (anim == null) {
+            // An unavailable row animator must still complete its dismissal callback.
+            animView.setLayerType(View.LAYER_TYPE_NONE, null);
             onDismissChildWithAnimationFinished();
+            if (endAction != null) {
+                endAction.accept(true /* cancelled */);
+            }
             return;
         }
         if (useAccelerateInterpolator) {
