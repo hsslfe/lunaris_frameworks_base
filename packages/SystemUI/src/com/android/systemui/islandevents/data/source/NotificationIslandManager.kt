@@ -586,14 +586,6 @@ constructor(
             .forEach { scrimListener.onNotificationPosted(it) }
     }
 
-    /** Seed only the explicit persistent exception; keep legacy Dynamic Bar history unchanged. */
-    fun refreshPersistentLockscreenNotifications(notifications: Collection<StatusBarNotification>) {
-        if (!listening || "notification" in disabledTypes) return
-        notifications.asSequence()
-            .filter { isPersistentLockscreenNotification(it) && !activeNotifications.containsKey(it.key) }
-            .forEach { scrimListener.onNotificationPosted(it) }
-    }
-
     fun startListening() {
         if (listening) return
         listening = true
