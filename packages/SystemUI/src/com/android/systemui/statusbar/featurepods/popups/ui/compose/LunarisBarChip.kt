@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -423,6 +424,14 @@ private fun LunarisBarChipContent(
         if (state.alternativeAnimation && !settings.isReducedMotion && !measuring)
             rememberDynamicIslandCollapseState(viewModel.isPopupShown, popupAttached)
         else null
+    // The legacy compact morph clips the card body. Draw its halo outside
+    // that clip instead of inside the Surface modifier.
+    val morphGlow = if (legacy != null && !measuring)
+        rememberBarEffects(settings, true, colors).takeIf { it.outerGlow && it.glowStrength > 0f }
+    else null
+    val morphRotation = morphGlow?.let {
+        rememberBarOutlineRotation(it, if (resting) settings.collapsedBorder.toFloat() else it.outlineWidth)
+    }
     val artwork = media?.artworkIcon ?: viewModel.icons.firstOrNull()?.icon
     val dimensions =
         (if (resting) settings.integer("camera_height", 24, 8, 64).dp else 32.dp) *
@@ -486,6 +495,8 @@ private fun LunarisBarChipContent(
                 shape =
                     if (companion) CircleShape else LunarisBarSquircle(settings.cornerRadius.dp),
                 modifier = modifier,
+                drawOuterGlow = legacy == null,
+                outlineRotationOverride = morphRotation,
                 content = content,
             )
         }
@@ -520,6 +531,11 @@ private fun LunarisBarChipContent(
                         else if (original && popupAttached) returning
                         else if (settings.enabled("mini_fade", true)) reveal
                         else if (hideForPopup) 0f else 1f
+                    // Avoid an offscreen alpha buffer cutting off the halo
+                    // while the compact chip fades back into the status bar.
+                    if (settings.enabled(barEffectKey(true, colors.dark, "outer_glow"), false)) {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
                     if (original) {
                         val rebound = 4f * returning * (1f - returning)
                         scaleX =
@@ -545,7 +561,10 @@ private fun LunarisBarChipContent(
                 }
                 .then(
                     if (legacy != null)
-                        Modifier.islandCompactMorph(legacy, colors.outline, drawBackground = false)
+                        Modifier.islandCompactMorph(
+                            legacy, colors.outline, drawBackground = false,
+                            outerGlow = morphGlow, glowRotation = morphRotation,
+                        )
                     else Modifier
                 )
                 .cosStatusGlow(
