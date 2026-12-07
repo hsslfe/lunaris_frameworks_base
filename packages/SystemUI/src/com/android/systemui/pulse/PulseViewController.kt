@@ -76,6 +76,7 @@ class PulseViewController @Inject constructor(
 
     // Keep the lockscreen view attached: detaching a PulseView cancels its engine.
     private var unlockedView: PulseView? = null
+    private var unlockedAboveNavigationBar = false
     private var mediaColor: Int? = null
 
     private val audioProcessor: PulseAudioDataProcessor =
@@ -303,7 +304,12 @@ class PulseViewController @Inject constructor(
 
     @Suppress("DEPRECATION") // TYPE_SYSTEM_OVERLAY is intentional for this internal system window.
     private fun showUnlockedView(): Boolean {
-        if (unlockedView != null) return true
+        val aboveNavigationBar = settingsRepository.isPulseAboveNavigationBar()
+        if (unlockedView != null) {
+            if (unlockedAboveNavigationBar == aboveNavigationBar) return true
+            // Window types cannot be updated in place. Reattach only when the layer changes.
+            hideUnlockedView()
+        }
         val pulseView = PulseView(context).apply {
             setVisibility(false, animate = false)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -311,8 +317,8 @@ class PulseViewController @Inject constructor(
         val params = LayoutParams(
             LayoutParams.MATCH_PARENT,
             LayoutParams.MATCH_PARENT,
-            // Above apps, but below navigation buttons and the gesture handle.
-            LayoutParams.TYPE_SYSTEM_OVERLAY,
+            if (aboveNavigationBar) LayoutParams.TYPE_SECURE_SYSTEM_OVERLAY
+            else LayoutParams.TYPE_SYSTEM_OVERLAY,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or
                 LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 LayoutParams.FLAG_HARDWARE_ACCELERATED,
@@ -332,6 +338,7 @@ class PulseViewController @Inject constructor(
         }
         // Initialize only after a successful attachment; recreate after every removal.
         unlockedView = pulseView
+        unlockedAboveNavigationBar = aboveNavigationBar
         pulseView.initialize(settingsRepository)
         pulseView.onCaptureModeChanged(audioProcessor.captureMode)
         mediaColor?.let { pulseView.onMediaColorsChanged(it) }
