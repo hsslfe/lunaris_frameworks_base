@@ -29,6 +29,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import kotlin.math.abs
@@ -215,9 +216,8 @@ internal fun IndependentNowBarKeyguardChip(
 ) {
     val state by viewModel.chipState.collectAsStateWithLifecycle()
     val isKeyguardChipVisible by viewModel.isKeyguardChipVisible.collectAsStateWithLifecycle()
-    val idleBatteryWakeReady by viewModel.idleBatteryWakeReady.collectAsStateWithLifecycle()
-    val hasVisibleKeyguardText by viewModel.hasVisibleKeyguardText.collectAsStateWithLifecycle()
-    val customLockscreenText by viewModel.customLockscreenText.collectAsStateWithLifecycle()
+    val idleContent by viewModel.nowBarIdleContent.collectAsStateWithLifecycle()
+    val isOnKeyguard by viewModel.isOnKeyguard.collectAsStateWithLifecycle()
     val isEnabled by viewModel.isEnabled.collectAsStateWithLifecycle()
     val isKeyguardEnabled by viewModel.isKeyguardEnabled.collectAsStateWithLifecycle()
     val musicPillEnabled by viewModel.isKeyguardMusicPillEnabled.collectAsStateWithLifecycle()
@@ -236,13 +236,14 @@ internal fun IndependentNowBarKeyguardChip(
     val hasNowBarActivity = state?.allEvents?.any {
         it !is IslandEvent.Charging || batteryInfo.isCharging
     } == true
-    val showIdleBatteryOnly = nowBarStyle.enabled && nowBarStyle.charging &&
-        nowBarStyle.batteryMode == 1 && idleBatteryWakeReady &&
-        !batteryInfo.isCharging && !hasNowBarActivity && !hasVisibleKeyguardText
-    val showOwnerTextOnly = nowBarStyle.enabled && idleBatteryWakeReady &&
-        !isDozing && !hasNowBarActivity && !hasVisibleKeyguardText &&
-        customLockscreenText.isNotBlank() &&
-        !(nowBarStyle.charging && (nowBarStyle.batteryMode == 1 || batteryInfo.isCharging))
+    val idleAllowed = isOnKeyguard && !isDozing && !isBouncerShowing &&
+        !isKeyguardColorOsRevealed && !isKeyguardExpanded && !hasNowBarActivity
+    val idleTransition = updateTransition(
+        targetState = idleContent.takeIf { idleAllowed },
+        label = "NowBarIdleContent",
+    )
+    val idleVisible = idleAllowed && (idleTransition.currentState != null ||
+        idleTransition.targetState != null || idleTransition.isRunning)
 
     val expandableController = rememberExpandableController(color = Color.Transparent, shape = ChipShape)
 
@@ -421,11 +422,12 @@ internal fun IndependentNowBarKeyguardChip(
             }
         }
         val pillVisibility = remember { MutableTransitionState(false) }
-        pillVisibility.targetState = isKeyguardChipVisible && !isKeyguardColorOsRevealed
+        pillVisibility.targetState = !isKeyguardColorOsRevealed &&
+            ((hasNowBarActivity && isKeyguardChipVisible) || idleVisible)
         AnimatedVisibility(
             visibleState = pillVisibility,
             enter = when {
-                showIdleBatteryOnly || showOwnerTextOnly -> EnterTransition.None
+                !hasNowBarActivity -> EnterTransition.None
                 isKeyguardColorOsActive -> fadeIn(tween(140, delayMillis = 130)) +
                     scaleIn(initialScale = 0.92f, animationSpec = tween(130, delayMillis = 130))
                 else -> fadeIn(tween(110)) + scaleIn(initialScale = 0.86f,
@@ -521,12 +523,25 @@ internal fun IndependentNowBarKeyguardChip(
         ) {
             val chipState = state
             if (nowBarStyle.enabled && !hasNowBarActivity) {
-                // The compact pill is mutually exclusive with lockscreen
-                // indication text. Neither alters Dynamic Bar's battery UI.
-                if (showIdleBatteryOnly) {
-                    NowBarIdleBatteryChip(info = batteryInfo, settings = nowBarStyle, isDozing = isDozing)
-                } else if (showOwnerTextOnly) {
-                    NowBarOwnerTextChip(customLockscreenText, nowBarStyle)
+                // Retain outgoing idle content until its fade completes. Native
+                // indications have their own entrance delay; owner text enters
+                // after the previous idle pill fades instead of overlapping it.
+                idleTransition.AnimatedContent(
+                    transitionSpec = {
+                        fadeIn(tween(160, delayMillis = if (initialState != null) 110 else 0,
+                            easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(110, easing = FastOutSlowInEasing))
+                    },
+                    contentAlignment = Alignment.BottomCenter,
+                ) { content ->
+                    val owner = content?.ownerText
+                    when {
+                        owner != null -> NowBarOwnerTextChip(owner, nowBarStyle)
+                        content != null -> NowBarIdleBatteryChip(
+                            info = batteryInfo, settings = nowBarStyle, isDozing = isDozing,
+                        )
+                        else -> Box(Modifier)
+                    }
                 }
             } else if (chipState != null) {
                 val rawEvent = chipState.notificationAlert ?: chipState.event
