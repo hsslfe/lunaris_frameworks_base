@@ -105,6 +105,7 @@ constructor(
 
     val showOnLockscreen = mediaCarouselInteractor.allowMediaOnLockscreen
     val lockscreenStyle = mediaSettingsRepository.style
+    val lockscreenArtworkGradient = mediaSettingsRepository.artworkGradient
     val isShadeExpanded: StateFlow<Boolean> = shadeInteractor.isAnyExpanded
     val isShadeInteracting: StateFlow<Boolean> = shadeInteractor.isUserInteracting
     var allowGlowOnPanelShown by mutableStateOf(true)

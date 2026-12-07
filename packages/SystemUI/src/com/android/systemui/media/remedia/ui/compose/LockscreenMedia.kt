@@ -59,6 +59,7 @@ fun LockscreenMedia(
     val active = transition.to == KeyguardState.LOCKSCREEN
     val style by lockscreenViewModel.lockscreenStyle.collectAsStateWithLifecycle()
     val selectedStyle = style
+    val artworkGradient by lockscreenViewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
     val visibilityState = remember { MutableTransitionState(false) }
     visibilityState.targetState = visible && allowed
     val currentOnVisibilityChanged by rememberUpdatedState(onVisibilityChanged)
@@ -96,7 +97,7 @@ fun LockscreenMedia(
                         { pagerState ->
                             val useSurfaceColors = selectedStyle == LockscreenMediaStyle.ALBUM_ART
                             val albumArtForeground =
-                                if (isSystemInDarkTheme()) Color.White
+                                if (isSystemInDarkTheme() || artworkGradient) Color.White
                                 else MaterialTheme.colorScheme.onSurface
                             PagerDots(
                                 pagerState = pagerState,
