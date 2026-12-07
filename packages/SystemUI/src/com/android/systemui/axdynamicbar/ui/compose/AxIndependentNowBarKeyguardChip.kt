@@ -526,7 +526,10 @@ internal fun IndependentNowBarKeyguardChip(
                     when {
                         // Swipe navigation updates pinnedIndex/event in the interactor;
                         // do not force media to the front when another Now Bar event is selected.
-                        nowBarStyle.enabled -> chipState.nowBarDisplayEvent(batteryInfo.isCharging)
+                        nowBarStyle.enabled -> if (
+                            chipState.event is IslandEvent.Charging && !batteryInfo.isCharging
+                        ) chipState.allEvents.firstOrNull { it !is IslandEvent.Charging }
+                          else chipState.event
                         musicPillEnabled && !isKeyguardDynamicBarEnabled ->
                             chipState.allEvents.firstOrNull { it is IslandEvent.Media }
                         musicPillEnabled -> rawEvent
@@ -573,8 +576,6 @@ internal fun IndependentNowBarKeyguardChip(
                         chipState.allEvents.firstOrNull { it.id == pageEvent.id } as? IslandEvent.Notification
                             ?: return@SwipePageTransition
                     } else pageEvent
-                    val activityStyle = remember(nowBarStyle, event is IslandEvent.Media ||
-                        event is IslandEvent.NowPlaying) { nowBarStyle.forEvent(event) }
                     val rawAccent = chipAccentColorFor(event)
                     val accent by animateColorAsState(
                         rawAccent,
@@ -616,11 +617,11 @@ internal fun IndependentNowBarKeyguardChip(
                                 (!nowBarStyle.enabled || nowBarStyle.scrollText),
                             LocalNowBarTextMaxWidth provides
                                 if (nowBarStyle.enabled)
-                                    (activityStyle.width - 56).coerceAtLeast(40).dp
+                                    (nowBarStyle.width - 56).coerceAtLeast(40).dp
                                 else null,
                             LocalNowBarTextFontSp provides
                                 if (nowBarStyle.enabled)
-                                    (activityStyle.height * 0.26f).coerceIn(
+                                    (nowBarStyle.height * 0.26f).coerceIn(
                                         11f, nowBarStyle.textSize.toFloat().coerceAtLeast(11f)
                                     ) + when (event) {
                                         is IslandEvent.Media,
@@ -639,7 +640,7 @@ internal fun IndependentNowBarKeyguardChip(
                                 notificationCount = chipState.allEvents.count { it is IslandEvent.Notification },
                                 selectedEventIndex = chipState.pinnedIndex,
                                 viewModel = viewModel,
-                                nowBarStyle = activityStyle.takeIf { it.enabled },
+                                nowBarStyle = nowBarStyle.takeIf { it.enabled },
                                 isDozing = isDozing,
                                 batteryString = batteryString,
                                 aospChipExpandable = expandable,
