@@ -317,10 +317,13 @@ constructor(
      */
     @VisibleForTesting val surfaceBehindEntryAnimator = ValueAnimator.ofFloat(0f, 1f)
 
+    private var synchronizeBiometricWallpapers = false
     private var wallpaperZoomAnimator: ValueAnimator? = null
     private var hasPendingScreenOnWallpaperZoom = false
     private val setScreenOnWallpaperZoomRunnable = Runnable {
-        setKeyguardWallpaperZoom(LOCKSCREEN_WALLPAPER_ZOOM)
+        if (hasPendingScreenOnWallpaperZoom && !keyguardStateController.isKeyguardGoingAway) {
+            setKeyguardWallpaperZoom(LOCKSCREEN_WALLPAPER_ZOOM)
+        }
     }
 
     /** Rounded corner radius to apply to the surface behind the keyguard. */
@@ -394,10 +397,11 @@ constructor(
             duration = UNLOCK_ANIMATION_DURATION_MS
             interpolator = Interpolators.LINEAR
             addUpdateListener { valueAnimator: ValueAnimator ->
-                setWallpaperAppearAmount(
-                    valueAnimator.animatedValue as Float,
-                    openingWallpaperTargets,
-                )
+                val progress = valueAnimator.animatedValue as Float
+                setWallpaperAppearAmount(progress, openingWallpaperTargets)
+                if (synchronizeBiometricWallpapers) {
+                    setWallpaperAppearAmount(1f - progress, closingWallpaperTargets)
+                }
             }
             addListener(
                 object : AnimatorListenerAdapter() {
@@ -496,7 +500,11 @@ constructor(
 
     override fun onStartedWakingUp() {
         cancelWallpaperZoomAnimator()
-        hasPendingScreenOnWallpaperZoom = keyguardStateController.isShowing
+        hasPendingScreenOnWallpaperZoom =
+            keyguardStateController.isShowing &&
+                !keyguardStateController.isKeyguardGoingAway &&
+                !playingCannedUnlockAnimation &&
+                !biometricUnlockControllerLazy.get().isWakeAndUnlock
         if (hasPendingScreenOnWallpaperZoom) {
             keyguardViewController.viewRootImpl.view?.postOnAnimation(
                 setScreenOnWallpaperZoomRunnable
@@ -879,7 +887,14 @@ constructor(
         // As soon as the shade starts animating out of the way, start the canned unlock animation,
         // which will finish keyguard exit when it completes. The in-window animations in the
         // Launcher window will end on their own.
-        if (openingWallpaperTargets?.isNotEmpty() == true) {
+        // Direct biometric unlock can reveal Home while the independent, delayed
+        // lock wallpaper animator is still fully opaque. Drive both from one clock.
+        synchronizeBiometricWallpapers =
+            biometricUnlockControllerLazy.get().isBiometricUnlock &&
+                !keyguardStateController.isPrimaryBouncerShowing &&
+                openingWallpaperTargets?.isNotEmpty() == true &&
+                closingWallpaperTargets?.isNotEmpty() == true
+        if (openingWallpaperTargets?.isNotEmpty() == true && !synchronizeBiometricWallpapers) {
             fadeOutWallpaper()
         }
 
@@ -1202,6 +1217,7 @@ constructor(
         surfaceBehindEntryAnimator.cancel()
         wallpaperCannedUnlockAnimator.cancel()
         wallpaperFadeOutUnlockAnimator.cancel()
+        synchronizeBiometricWallpapers = false
 
         if (!showKeyguard) {
             cancelWallpaperZoomAnimator()
