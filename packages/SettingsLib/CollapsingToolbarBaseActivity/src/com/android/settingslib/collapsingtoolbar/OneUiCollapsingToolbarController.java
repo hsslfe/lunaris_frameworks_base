@@ -27,7 +27,6 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
     private static final int DEFAULT_HEIGHT_PERCENT = 100;
     private static final int MIN_HEIGHT_PERCENT = 60;
     private static final int MAX_HEIGHT_PERCENT = 125;
-    private static final long SCRIM_ANIMATION_DURATION_MS = 150;
 
     private final CollapsingToolbarLayout mToolbar;
     private final AppBarLayout mAppBar;
@@ -45,7 +44,6 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
     private final int mOriginalMaxLines;
     private final int mOriginalCollapseMode;
     private final int mOriginalScrimTrigger;
-    private final long mOriginalScrimDuration;
     private final Drawable mOriginalContentScrim;
     private final float mOriginalElevation;
     private final StateListAnimator mOriginalStateListAnimator;
@@ -86,7 +84,6 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
         mOriginalMaxLines = toolbar.getMaxLines();
         mOriginalCollapseMode = toolbar.getTitleCollapseMode();
         mOriginalScrimTrigger = toolbar.getScrimVisibleHeightTrigger();
-        mOriginalScrimDuration = toolbar.getScrimAnimationDuration();
         mOriginalContentScrim = toolbar.getContentScrim();
         mOriginalElevation = appBar.getElevation();
         mOriginalStateListAnimator = appBar.getStateListAnimator();
@@ -185,7 +182,9 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
             mToolbar.setMaxLines(3);
             mToolbar.setTitleCollapseMode(CollapsingToolbarLayout.TITLE_COLLAPSE_MODE_FADE);
             mToolbar.setScrimVisibleHeightTrigger(params.height);
-            mToolbar.setScrimAnimationDuration(SCRIM_ANIMATION_DURATION_MS);
+            // The shared delegate owns the opaque backing and scrim timing
+            // in both title styles. Do not replace or restore those here.
+            mAppBar.setLiftOnScroll(false);
             mAppBar.setStateListAnimator(null);
             mAppBar.setElevation(0f);
             mAppBar.addOnOffsetChangedListener(this);
@@ -201,7 +200,6 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
             mToolbar.setMaxLines(mOriginalMaxLines);
             mToolbar.setTitleCollapseMode(mOriginalCollapseMode);
             mToolbar.setScrimVisibleHeightTrigger(mOriginalScrimTrigger);
-            mToolbar.setScrimAnimationDuration(mOriginalScrimDuration);
             mToolbar.setContentScrim(mOriginalContentScrim);
             mAppBar.setLiftOnScroll(mOriginalLiftOnScroll);
             mAppBar.setElevation(mOriginalElevation);
@@ -219,6 +217,7 @@ final class OneUiCollapsingToolbarController implements View.OnAttachStateChange
         final int scrollRange = appBar.getTotalScrollRange();
         final float fraction = scrollRange > 0
                 ? Math.min(1f, Math.abs((float) verticalOffset) / scrollRange) : 0f;
-        appBar.setElevation(mMaxElevation * fraction);
+        final float elevation = mMaxElevation * fraction;
+        if (appBar.getElevation() != elevation) appBar.setElevation(elevation);
     }
 }
