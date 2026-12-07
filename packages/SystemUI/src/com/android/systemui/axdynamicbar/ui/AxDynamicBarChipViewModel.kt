@@ -19,6 +19,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
+import com.android.systemui.statusbar.notification.collection.provider.LaunchFullScreenIntentProvider
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,7 @@ constructor(
     val statusBarExpansion: AxDynamicBarStatusBarExpansion,
     val colorOsController: AxDynamicBarColorOsController,
     activeNotificationsInteractor: ActiveNotificationsInteractor,
+    fullScreenIntentProvider: LaunchFullScreenIntentProvider,
 ) {
     val isLowUdfps: StateFlow<Boolean> =
         udfpsOverlayInteractor.udfpsOverlayParams
@@ -118,13 +120,19 @@ constructor(
     init {
         applicationScope.launch {
             val incomingCall =
-                combine(interactor.uiState, interactor.isOnKeyguard) { state, onKeyguard ->
+                combine(
+                    interactor.uiState,
+                    interactor.isOnKeyguard,
+                    fullScreenIntentProvider.requestedFullScreenIntentKeys,
+                    powerInteractor.isInteractive,
+                ) { state, onKeyguard, fullScreenKeys, interactive ->
                     val nowBar = nowBarAppearance.value
                     val enabled = if (onKeyguard) (if (nowBar.enabled) nowBar.calls else isKeyguardEnabled.value) else isEnabled.value
                     val incomingCallId = state.events
                         .firstOrNull {
-                            state.shouldShow && enabled && it is IslandEvent.Call &&
+                            interactive && state.shouldShow && enabled && it is IslandEvent.Call &&
                                 it.callType == "Phone:incoming" &&
+                                it.sbn.key !in fullScreenKeys &&
                                 (if (onKeyguard && nowBar.enabled) nowBar.shows(it)
                                 else interactor.settings.isEventEnabled(it, onKeyguard))
                         }?.id
