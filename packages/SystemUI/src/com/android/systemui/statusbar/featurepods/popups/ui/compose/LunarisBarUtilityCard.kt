@@ -158,19 +158,19 @@ internal fun LunarisBarUtilityCard(
         when (card.type) {
             "shortcuts" -> LunarisBarShortcuts(card, close)
             "widget" -> LunarisBarWidget(card, close)
-            "clock" -> LunarisBarClock(card)
+            "clock" -> LunarisBarClock(card, currentClose)
             "timer" -> LunarisBarTimer(card, close)
             "barcode" -> LunarisBarBarcode(card)
             "brightness",
             "volume",
-            "flashlight" -> LunarisBarSliderCard(card)
-            "battery" -> LunarisBarBattery(card)
+            "flashlight" -> LunarisBarSliderCard(card, currentClose)
+            "battery" -> LunarisBarBattery(card, currentClose)
         }
     }
 }
 
 @Composable
-private fun LunarisBarClock(card: LunarisBarSettings.Card) {
+private fun LunarisBarClock(card: LunarisBarSettings.Card, close: () -> Unit) {
     val colors = LocalLunarisBarColors.current
     val timeColors = lunarisBarCardPalette(card, "time", 5, colors.surface to colors.accent)
     val dateColors = lunarisBarCardPalette(card, "date", 0, colors.surface to colors.content)
@@ -183,6 +183,7 @@ private fun LunarisBarClock(card: LunarisBarSettings.Card) {
             clock.textSize = 42f
             clock.setTextColor(timeColors.second.toArgb())
             clock.setOnClickListener {
+                close()
                 lunarisBarLaunch(clock.context, Intent(AlarmClock.ACTION_SHOW_ALARMS))
             }
         },
@@ -296,7 +297,7 @@ private fun LunarisBarShortcuts(card: LunarisBarSettings.Card, close: () -> Unit
                 Column(
                     Modifier.weight(1f).clickable {
                         if (card.enabled("close_on_tap", true)) close()
-                        lunarisBarAction(action, context)
+                        lunarisBarAction(action, context, closeOnLaunch = close)
                     },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -497,7 +498,7 @@ private fun LunarisBarWidget(card: LunarisBarSettings.Card, close: () -> Unit) {
 }
 
 @Composable
-private fun LunarisBarSliderCard(card: LunarisBarSettings.Card) {
+private fun LunarisBarSliderCard(card: LunarisBarSettings.Card, close: () -> Unit) {
     when (card.type) {
         "volume" -> LunarisBarVolume(card)
         "brightness" -> LunarisBarBrightness(card)
@@ -514,7 +515,7 @@ private fun LunarisBarSliderCard(card: LunarisBarSettings.Card) {
                 LocalLunarisBarColors.current.accent to LocalLunarisBarColors.current.content,
             )
         Button(
-            onClick = { lunarisBarAction(action, context) },
+            onClick = { lunarisBarAction(action, context, closeOnLaunch = close) },
             colors =
                 ButtonDefaults.buttonColors(
                     containerColor = toggleColors.first,
@@ -726,11 +727,11 @@ private fun LunarisBarFlashlight(card: LunarisBarSettings.Card) {
 }
 
 @Composable
-private fun LunarisBarBattery(card: LunarisBarSettings.Card) {
+private fun LunarisBarBattery(card: LunarisBarSettings.Card, close: () -> Unit) {
     val battery = rememberLunarisBarBattery()
     val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0
     val scale = (battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
-    LunarisBarBatteryDetails(card, battery, level, scale)
+    LunarisBarBatteryDetails(card, battery, level, scale, close)
 }
 
 @Composable
@@ -761,6 +762,7 @@ private fun LunarisBarBatteryDetails(
     battery: Intent?,
     level: Int,
     scale: Int,
+    close: () -> Unit,
 ) {
     val colors = LocalLunarisBarColors.current
     val batteryColors = lunarisBarCardPalette(card, "battery", 5, colors.surface to colors.content)
@@ -819,7 +821,10 @@ private fun LunarisBarBatteryDetails(
         }
     }
     Button(
-        onClick = { lunarisBarLaunch(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) },
+        onClick = {
+            close()
+            lunarisBarLaunch(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+        },
         shape = lunarisBarButtonShape(card.integer("toggle_shape", 20, 0, 31)),
         colors =
             ButtonDefaults.buttonColors(

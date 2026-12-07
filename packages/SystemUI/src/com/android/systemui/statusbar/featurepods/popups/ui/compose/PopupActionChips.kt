@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -38,6 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionModel
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionRole
+
+// The enclosing island supplies its current popup owner. Other consumers of
+// the action chips keep their existing behavior.
+internal val LocalLunarisBarDismissForLaunch = compositionLocalOf<() -> Unit> { {} }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -50,6 +55,7 @@ fun PopupActionChips(
     val settings = LocalLunarisBarState.current.settings
     val scheme = MaterialTheme.colorScheme
     val view = LocalView.current
+    val dismissForLaunch = LocalLunarisBarDismissForLaunch.current
     FlowRow(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
@@ -75,6 +81,7 @@ fun PopupActionChips(
                         view.performHapticFeedback(
                             android.view.HapticFeedbackConstants.CONTEXT_CLICK
                         )
+                    if (action.dismissOnLaunch) dismissForLaunch()
                     action.onClick()
                 },
                 modifier = Modifier.heightIn(min = if (compact) 34.dp else 48.dp),
