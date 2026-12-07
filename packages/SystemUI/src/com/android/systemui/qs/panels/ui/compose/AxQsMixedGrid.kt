@@ -320,6 +320,11 @@ internal fun ContentScope.AxQsMixedGrid(
     val separateQqs =
         qqs && !splitShade && axQsViewModel.panelMode == AxQsPanelMode.SEPARATE
     val qqsHideBypass = separateQqs && axQsViewModel.isQsBypassingShade
+    // Only changes in media presence should invalidate the surrounding grid.
+    // Playback and metadata updates are still observed by the media card itself.
+    val hasNotificationMedia by remember(mediaViewModel) {
+        derivedStateOf { mediaViewModel.hasVisibleSessions(AxMediaSurface.SEPARATE_QQS) }
+    }
     val contentVisible by
         remember(viewModel, qqs, splitShade, qqsHideBypass, sharedLayout, holdExpandedContent) {
             derivedStateOf {
@@ -697,7 +702,7 @@ internal fun ContentScope.AxQsMixedGrid(
                             if (
                                 separateQqs &&
                                     axQsViewModel.showNotificationMedia &&
-                                    mediaViewModel.hasVisibleSessions(AxMediaSurface.SEPARATE_QQS)
+                                    hasNotificationMedia
                             ) {
                                 if (!headerInOverlay) {
                                     Spacer(Modifier.layoutHeight(spacing))

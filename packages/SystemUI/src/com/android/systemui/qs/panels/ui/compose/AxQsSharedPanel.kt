@@ -81,10 +81,17 @@ internal fun <T> ContentScope.AxQsSharedPanel(
     val currentExpansionProgress by rememberUpdatedState(expansionProgress)
     var expandedInteraction by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        snapshotFlow { currentExpansionProgress() }
-            .collect { expansion ->
-                if (expansion >= SharedQsExpandThreshold) expandedInteraction = true
-                else if (expansion <= SharedQsCollapseThreshold) expandedInteraction = false
+        // Observe interaction threshold crossings rather than every animated fraction.
+        snapshotFlow {
+                val expansion = currentExpansionProgress()
+                when {
+                    expansion >= SharedQsExpandThreshold -> true
+                    expansion <= SharedQsCollapseThreshold -> false
+                    else -> null
+                }
+            }
+            .collect { expanded ->
+                if (expanded != null) expandedInteraction = expanded
             }
     }
     val fullyExpanded by remember { derivedStateOf { currentExpansionProgress() >= 1f } }
