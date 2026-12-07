@@ -66,6 +66,8 @@ public final class EdgeLightRenderer {
     private Shader mRainbowLight;
     private Shader mRainbowFade;
     private String mStyle = "default";
+    private boolean mDesign;
+    private boolean mUsesStrokeWidth = true;
     private String mEffect = "none";
     private float mWidth;
     private float mHeight;
@@ -125,8 +127,12 @@ public final class EdgeLightRenderer {
 
     public void configure(String style, String effect, float strokeWidth, int length, int size,
             int density, int direction, float spread, float intensity) {
-        mStyle = normalizeStyle(style);
-        boolean design = isDesign(mStyle);
+        if (!mStyle.equals(style)) {
+            mStyle = normalizeStyle(style);
+            mDesign = isDesign(mStyle);
+            mUsesStrokeWidth = usesStrokeWidth(mStyle);
+        }
+        boolean design = mDesign;
         mEffect = design ? "none" : normalizeEffect(effect);
         float stroke = Math.max(0.5f, strokeWidth);
         if (mStroke != stroke) mGeometryDirty = true;
@@ -193,7 +199,7 @@ public final class EdgeLightRenderer {
         if (mGeometryDirty) rebuildGeometry();
         float phase = wrap(mDirection == 1 ? -cycle : cycle);
         float breath = "breathing".equals(mEffect) ? 0.7f + 0.6f * pulse(phase) : 1;
-        float stroke = usesStrokeWidth(mStyle) ? mStroke
+        float stroke = mUsesStrokeWidth ? mStroke
                 : Math.max(0.5f, Math.min(mWidth, mHeight) / 45);
         for (int i = 0; i < 3; i++) {
             mStrokes[i].rewind();
@@ -218,14 +224,16 @@ public final class EdgeLightRenderer {
         float opacity = "breathing".equals(mEffect) ? 0.6f + 0.4f * pulse(phase) : 1;
         if (mSpread > 0 && mIntensity > 0) {
             float spreadPx = Math.min(mWidth, mHeight) * mSpread * 0.3f;
-            boolean design = isDesign(mStyle);
+            boolean design = mDesign;
             for (int pass = 4; pass >= 1; pass--) {
                 mPaint.setStyle(Paint.Style.STROKE);
                 for (int layer = 2; layer >= 0; layer--) {
                     mPaint.setStrokeWidth(mLayerWidths[layer] + spreadPx * pass / 2);
-                    mPaint.setAlpha((int) (255 * mIntensity * opacity
+                    int alpha = (int) (255 * mIntensity * opacity
                             * (design ? mLayerAlphas[layer] : 1)
-                            * (5 - pass) * 0.025f));
+                            * (5 - pass) * 0.025f);
+                    if (alpha == 0) continue;
+                    mPaint.setAlpha(alpha);
                     canvas.drawPath(mStrokes[layer], mPaint);
                     canvas.drawPath(mFills[layer], mPaint);
                 }
