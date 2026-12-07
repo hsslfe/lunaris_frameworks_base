@@ -73,6 +73,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,6 +89,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,6 +105,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.cos
@@ -109,6 +114,8 @@ import kotlin.math.sin
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.systemui.axdynamicbar.shared.IslandActions
+import com.android.systemui.common.shared.colors.SurfaceEffectColors
+import com.android.systemui.common.ui.drawable.CosTileBorderDrawable
 import com.android.systemui.res.R
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.RecordingState
@@ -119,6 +126,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+
+private val LocalExpandedCosTileBackground = compositionLocalOf { false }
 
 private val KeyguardMediaMaxHeight = 640.dp
 private val KeyguardMediaArtworkMaxSize = 340.dp
@@ -201,6 +210,7 @@ internal fun AnimatedVisibilityScope.IndependentNowBarExpandedContent(
     interactor: IslandActions,
     onCollapse: () -> Unit,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
+    cosTileBackground: Boolean = false,
 ) {
     if (event is IslandEvent.KeyguardIndication ||
         event is IslandEvent.AppSwitch ||
@@ -246,21 +256,26 @@ internal fun AnimatedVisibilityScope.IndependentNowBarExpandedContent(
                 event, interactor, Modifier.align(Alignment.BottomCenter).then(cardMotion),
             )
         } else {
-            Box(modifier = cardMotion, contentAlignment = Alignment.Center) {
-                when (event) {
-                    is IslandEvent.Timer -> KeyguardTimerPanel(event, interactor)
-                    is IslandEvent.Stopwatch -> KeyguardStopwatchPanel(event, interactor)
-                    is IslandEvent.AudioRecording -> KeyguardAudioRecordingPanel(event, interactor)
-                    is IslandEvent.Notification -> {
-                        // Never retain private content from the collapsing panel snapshot.
-                        val current = allEvents.firstOrNull { it.id == event.id } as? IslandEvent.Notification
-                        if (current != null) {
-                            KeyguardNotificationPanel(current, interactor, onCollapse)
-                        } else {
-                            LaunchedEffect(event.id) { onCollapse() }
+            CompositionLocalProvider(
+                LocalExpandedCosTileBackground provides
+                    (cosTileBackground && event !is IslandEvent.NowPlaying)
+            ) {
+                Box(modifier = cardMotion, contentAlignment = Alignment.Center) {
+                    when (event) {
+                        is IslandEvent.Timer -> KeyguardTimerPanel(event, interactor)
+                        is IslandEvent.Stopwatch -> KeyguardStopwatchPanel(event, interactor)
+                        is IslandEvent.AudioRecording -> KeyguardAudioRecordingPanel(event, interactor)
+                        is IslandEvent.Notification -> {
+                            // Never retain private content from the collapsing panel snapshot.
+                            val current = allEvents.firstOrNull { it.id == event.id } as? IslandEvent.Notification
+                            if (current != null) {
+                                KeyguardNotificationPanel(current, interactor, onCollapse)
+                            } else {
+                                LaunchedEffect(event.id) { onCollapse() }
+                            }
                         }
+                        else -> KeyguardGenericPanel(event, interactor, hapticsViewModelFactory)
                     }
-                    else -> KeyguardGenericPanel(event, interactor, hapticsViewModelFactory)
                 }
             }
         }
@@ -312,14 +327,27 @@ private fun ProgressRing(
 
 @Composable
 private fun KeyguardPanelSurface(content: @Composable () -> Unit) {
+    val cos = LocalExpandedCosTileBackground.current
+    val context = LocalContext.current
+    val surface = if (cos) Color(SurfaceEffectColors.surfaceEffect2(context)) else CardBg
     Box(
         modifier = Modifier
             .widthIn(max = ExpandedMaxWidth)
             .fillMaxWidth()
             .padding(horizontal = SpaceSection)
             .clip(ShapeXl)
-            .border(1.dp, CardBorderBrush, ShapeXl)
-            .islandBlur(cornerRadius = RadiusXl, fallbackColor = CardBg)
+            .then(if (cos) Modifier.drawWithCache {
+                // Adapt the existing QS/notification border drawable to Compose.
+                val border = CosTileBorderDrawable(density).apply {
+                    setCornerRadius(RadiusXl.toPx())
+                    setBounds(0, 0, size.width.toInt(), size.height.toInt())
+                }
+                onDrawWithContent {
+                    drawContent()
+                    drawIntoCanvas { border.draw(it.nativeCanvas) }
+                }
+            } else Modifier.border(1.dp, CardBorderBrush, ShapeXl))
+            .islandBlur(cornerRadius = RadiusXl, fallbackColor = surface)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
