@@ -703,16 +703,34 @@ public class WallpaperDepthUtils {
                     && mLockScreenBackground.getVisibility() != View.VISIBLE)) {
                 return;
             }
-            // A single timeline keeps the foreground and background in the same frame.
-            // Leave the current pose and zoom in place until both layers are hidden.
+            // Keep both layers aligned, but let spatial wallpaper ease back toward
+            // the original photo before fading into the home wallpaper.
             final float subjectAlpha = mLockScreenSubject.getAlpha();
             final float backgroundAlpha = mLockScreenBackground.getAlpha();
-            mDepthFade = ValueAnimator.ofFloat(1f, 0f);
-            mDepthFade.setDuration(120);
-            mDepthFade.addUpdateListener(animation -> {
-                float alpha = (float) animation.getAnimatedValue();
-                mLockScreenSubject.setAlpha(subjectAlpha * alpha);
-                mLockScreenBackground.setAlpha(backgroundAlpha * alpha);
+            final boolean settleSpatial = mUnlocking && mSpatialEffectEnabled
+                    && mLockScreenSubject.getVisibility() == View.VISIBLE
+                    && mLockScreenBackground.getVisibility() == View.VISIBLE;
+            mDepthFade = ValueAnimator.ofFloat(0f, 1f);
+            mDepthFade.setDuration(settleSpatial ? 260L : 120L);
+            mDepthFade.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                private boolean mSettleStarted;
+
+                @Override
+                public void onAnimationUpdate(ValueAnimator animation) {
+                    float progress = (float) animation.getAnimatedValue();
+                    // Start on the first advancing frame, not while a biometric
+                    // handoff has paused the fade at its initial pose.
+                    if (settleSpatial && !mSettleStarted && progress > 0f
+                            && !animation.isPaused()) {
+                        mSettleStarted = true;
+                        mSpatialEffectController.settleForUnlock(220L);
+                    }
+                    float alpha = settleSpatial
+                            ? 1f - MathUtils.constrain((progress - 0.20f) / 0.80f, 0f, 1f)
+                            : 1f - progress;
+                    mLockScreenSubject.setAlpha(subjectAlpha * alpha);
+                    mLockScreenBackground.setAlpha(backgroundAlpha * alpha);
+                }
             });
             mDepthFade.addListener(new AnimatorListenerAdapter() {
                 @Override

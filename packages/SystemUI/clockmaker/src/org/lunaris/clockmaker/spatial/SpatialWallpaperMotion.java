@@ -95,6 +95,10 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
     }
 
     public void setActive(boolean enabled, boolean animate) {
+        setActive(enabled, animate, 120L);
+    }
+
+    public void setActive(boolean enabled, boolean animate, long exitDuration) {
         requested = enabled;
         enabled &= sensitivity > 0f && interactive();
         if (active == enabled) {
@@ -120,7 +124,7 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
             if (sensing) sensor.removeListener(this);
             sensing = false;
             targetX = targetY = 0f;
-            if (animate && interactive()) animateTo(1f, 120, true);
+            if (animate && interactive()) animateTo(1f, exitDuration, true);
             else reset();
         }
     }
