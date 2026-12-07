@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -949,7 +950,9 @@ private fun LunarisBarContainer(
                                 } else {
                                     -1
                                 }
-                            (slideInHorizontally(
+                            // Keep the sliding pill's rounded contour intact outside the
+                            // animated size bounds; its own surface still clips its content.
+                            ((slideInHorizontally(
                                 animationSpec =
                                     tween(
                                         if (settings.isReducedMotion) 0
@@ -978,7 +981,7 @@ private fun LunarisBarContainer(
                                                 if (settings.isReducedMotion) 0
                                                 else (140 / settings.animationSpeed).toInt()
                                             )
-                                    ))
+                                    ))).using(SizeTransform(clip = false))
                         }
                     },
                     label = "dynamic_island_chip",
