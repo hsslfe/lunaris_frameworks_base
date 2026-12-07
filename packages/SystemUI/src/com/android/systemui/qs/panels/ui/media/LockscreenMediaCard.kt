@@ -333,14 +333,28 @@ internal fun LockscreenMediaCard(
                 ) {
                     if (useDarkGradient) {
                         // Keep the dark card independent of artwork, wallpaper and blur support.
-                        val gradient = remember {
+                        val edgeColor = Color(0xFF303030)
+                        val verticalGradient = remember {
                             Brush.verticalGradient(
-                                0f to Color(0xFF303030),
-                                0.55f to Color(0xFF171717),
-                                1f to Color.Black,
+                                0f to edgeColor,
+                                0.5f to Color(0xFF111111),
+                                1f to edgeColor,
                             )
                         }
-                        Box(Modifier.fillMaxSize().background(gradient))
+                        val sideGradient = remember {
+                            Brush.horizontalGradient(
+                                0f to edgeColor,
+                                0.18f to edgeColor.copy(alpha = 0f),
+                                0.82f to edgeColor.copy(alpha = 0f),
+                                1f to edgeColor,
+                            )
+                        }
+                        // Match all four edges without lifting the dark center.
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(verticalGradient)
+                                .background(sideGradient)
+                        )
                     } else if (glass) {
                         val colorOsBlurFraction by
                             AxDynamicBarColorOsController.mediaBlurFractionFlow
