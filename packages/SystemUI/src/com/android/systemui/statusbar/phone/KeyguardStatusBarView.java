@@ -54,6 +54,7 @@ import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider;
 import com.android.systemui.statusbar.phone.SysuiDarkIconDispatcher.DarkChange;
 import com.android.systemui.statusbar.phone.ui.TintedIconManager;
 import com.android.systemui.statusbar.phone.userswitcher.StatusBarUserSwitcherContainer;
+import com.android.systemui.statusbar.pipeline.shared.ui.view.SystemStatusIconsLayoutHelper;
 import com.android.systemui.user.ui.binder.StatusBarUserChipViewBinder;
 import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel;
 
@@ -151,6 +152,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
         mUserSwitcherContainer = findViewById(R.id.user_switcher_container);
         mIsPrivacyDotEnabled = mContext.getResources().getBoolean(R.bool.config_enablePrivacyDot);
         loadDimens();
+        updateSignalBatteryPadding();
     }
 
     /**
@@ -176,13 +178,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
 
         updatePaddings();
 
-        // mStatusIconContainer
-        mStatusIconContainer.setPaddingRelative(
-                mStatusIconContainer.getPaddingStart(),
-                mStatusIconContainer.getPaddingTop(),
-                getResources().getDimensionPixelSize(R.dimen.signal_cluster_battery_padding),
-                mStatusIconContainer.getPaddingBottom()
-        );
+        updateSignalBatteryPadding();
 
         mSystemIcons.setPaddingRelative(
                 getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_start),
@@ -198,6 +194,21 @@ public class KeyguardStatusBarView extends RelativeLayout {
         updateCarrierLabelMargin();
 
         updateKeyguardStatusBarHeight();
+    }
+
+    private void updateSignalBatteryPadding() {
+        // Match the unlocked status bar and retain the new-icon spacing after
+        // density, font scale, orientation and other configuration changes.
+        if (NewStatusBarIcons.isEnabled()) {
+            SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(
+                    mStatusIconContainer);
+        } else {
+            mStatusIconContainer.setPaddingRelative(
+                    mStatusIconContainer.getPaddingStart(),
+                    mStatusIconContainer.getPaddingTop(),
+                    getResources().getDimensionPixelSize(R.dimen.signal_cluster_battery_padding),
+                    mStatusIconContainer.getPaddingBottom());
+        }
     }
 
     public void setUserSwitcherEnabled(boolean enabled) {
