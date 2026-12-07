@@ -169,13 +169,11 @@ class ScrimUtils private constructor(context: Context?) {
             listeners.notifyOnMain { it.onKeyguardShowingChanged(showing) }
             if (showing) {
                 if (mKeyguardFadingAway != true && mKeyguardGoingAway != true) {
-                    mWallpaperDepthUtils?.onUnlockCancelled()
                     mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
                     mWallpaperDepthUtils?.updateDepthWallpaper()
                 }
             } else {
-                mainHandler.removeCallbacks(hideDepthOnUnlock)
-                mWallpaperDepthUtils?.onUnlockStarted()
+                mWallpaperDepthUtils?.hideDepthWallpaperImmediate()
             }
         }
     }
@@ -202,12 +200,7 @@ class ScrimUtils private constructor(context: Context?) {
             mWallpaperDepthUtils?.onUnlockStarted()
         } else {
             mainHandler.removeCallbacks(hideDepthOnUnlock)
-            // Clearing the exit flags after a successful unlock is not a cancellation.
-            if (mKeyguardShowing == false) {
-                mWallpaperDepthUtils?.onUnlockCompleted()
-            } else {
-                mWallpaperDepthUtils?.onUnlockCancelled()
-            }
+            mWallpaperDepthUtils?.onUnlockCancelled()
         }
     }
 
