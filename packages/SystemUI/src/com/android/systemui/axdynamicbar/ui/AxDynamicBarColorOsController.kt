@@ -186,8 +186,16 @@ constructor(
                 interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
                 interactor.isPanelExpanded,
                 interactor.isBouncerShowing,
-            ) { qsOpen, panelExpanded, bouncer ->
-                !qsOpen && (!panelExpanded || bouncer)
+                legacyNotificationShadeDragging,
+            ) { qsOpen, panelExpanded, bouncer, notificationShadeDragging ->
+                // The legacy panel callback also reports direct QS expansion.
+                // Keep the native stack tucked (and its dynamic clock stable)
+                // until the actual notification shade is requested.
+                if (notificationShadeDragging != null) {
+                    !notificationShadeDragging || bouncer
+                } else {
+                    !qsOpen && (!panelExpanded || bouncer)
+                }
             }
         val presentation =
             combine(_isRevealed, keyguardExpansion.isExpanded, interactor.isBouncerShowing) {
@@ -195,8 +203,11 @@ constructor(
                 Triple(revealed, activityExpanded, bouncer)
             }
         val hasRevealAnchor = combine(interactor.uiState, interactor.settings.nowBarAppearance,
-            hasRevealableEvents) { state, nowBar, hasEvents ->
-            hasEvents || (nowBar.enabled && nowBar.colorOsSwipeUp && state.shouldShow &&
+            hasRevealableEvents, legacyNotificationShadeDragging) { state, nowBar, hasEvents, legacyDrag ->
+            // The event list is already filtered for lockscreen/Now Bar
+            // eligibility. The chip visibility itself is transient during QS.
+            hasEvents || (nowBar.enabled && nowBar.colorOsSwipeUp &&
+                (state.shouldShow || legacyDrag != null) &&
                 !state.manuallyHidden && state.topEvent != null)
         }.distinctUntilChanged()
         combine(lockscreenOrAod, shadeClosed, hasRevealAnchor, presentation, isHidingNotificationsOnly) {
@@ -353,7 +364,7 @@ constructor(
             .onEach { (hidingNotifs, hidingMedia) ->
                 _hidingClockNotificationsStatic.value = hidingNotifs
                 _hidingClockMediaStatic.value = hidingMedia
-                notifyClockListeners(hidingNotifs)
+                notifyClockListeners()
             }
             .launchIn(applicationScope)
     }
@@ -491,8 +502,10 @@ constructor(
         }
     }
 
-    private fun notifyClockListeners(hiding: Boolean) {
+    private fun notifyClockListeners() {
         postToMain {
+            // Never deliver a superseded clock-size decision after a rapid swipe.
+            val hiding = _hidingClockNotificationsStatic.value
             for (listener in clockListeners) {
                 listener.onClockNotificationHidingChanged(hiding)
             }
@@ -542,6 +555,15 @@ constructor(
         private val staticListeners = CopyOnWriteArraySet<Listener>()
         private val clockListeners = CopyOnWriteArraySet<ClockListener>()
         private val dimListeners = CopyOnWriteArraySet<DimListener>()
+        // Null until the legacy QS controller publishes its authoritative
+        // notification-shade state. Scene-based shade keeps the existing fallback.
+        private val legacyNotificationShadeDragging = MutableStateFlow<Boolean?>(null)
+
+        @JvmStatic
+        fun setLegacyNotificationShadeDragging(dragging: Boolean) {
+            legacyNotificationShadeDragging.value = dragging
+        }
+
         private val _hidingClockNotificationsStatic = MutableStateFlow(false)
         private val _hidingClockMediaStatic = MutableStateFlow(false)
         private val _mediaBlurFractionStatic = MutableStateFlow(1f)
@@ -566,6 +588,11 @@ constructor(
             }
             _mediaBlurFractionStatic.value = clamped
         }
+
+        /** ColorOS lockscreen notification presentation owns its own reveal gesture. */
+        @JvmStatic
+        fun isColorOsNotificationModeEnabled(): Boolean =
+            INSTANCE?.isModeActive?.value == true
 
         @JvmStatic
         fun getOrNull(): AxDynamicBarColorOsController? = INSTANCE
@@ -613,8 +640,11 @@ constructor(
         @JvmStatic
         fun registerClockListener(listener: ClockListener) {
             clockListeners.add(listener)
-            val hiding = _hidingClockNotificationsStatic.value
-            INSTANCE?.postToMain { listener.onClockNotificationHidingChanged(hiding) }
+            INSTANCE?.postToMain {
+                if (clockListeners.contains(listener)) {
+                    listener.onClockNotificationHidingChanged(_hidingClockNotificationsStatic.value)
+                }
+            }
         }
 
         @JvmStatic

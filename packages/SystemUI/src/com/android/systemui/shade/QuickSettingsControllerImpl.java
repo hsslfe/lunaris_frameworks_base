@@ -1089,6 +1089,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             cancelShadeOverscroll();
         }
         mDozing = dozing;
+        updateNotificationStackVisibility();
         updateQsFrameTranslation();
     }
 
@@ -1326,6 +1327,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private void setOverScrolling(boolean overscrolling) {
         mStackScrollerOverscrolling = overscrolling;
+        updateNotificationStackVisibility();
         if (mQs != null) {
             mQs.setOverscrolling(overscrolling);
         }
@@ -1408,12 +1410,25 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private void updateNotificationStackVisibility() {
-        if (isMistQsEnabled()) {
-            boolean qsPanelOpen = mBarState == StatusBarState.SHADE
-                    && (getFullyExpanded() || (isMistSeparateShade() && getExpanded()));
-            mNotificationStackScrollLayoutController.setQuickQsHidden(
-                    !mSplitShadeEnabled && (isExpandImmediate() || qsPanelOpen));
-        }
+        final boolean onKeyguard = mBarState == KEYGUARD;
+        final boolean notificationShadeDrag = onKeyguard && mTransitioningToFullShadeProgress > 0f;
+        // QS motion is not a request to reveal the lockscreen notification stack.
+        // Publish the actual lockscreen-to-notifications transition, rather than
+        // the general panel-expanded flag (which also changes during QS).
+        com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                .setLegacyNotificationShadeDragging(notificationShadeDrag);
+        final boolean directKeyguardQs = onKeyguard && !notificationShadeDrag
+                && !mDozing
+                && (isExpandImmediate() || (!mStackScrollerOverscrolling
+                        && !mExpansionFromOverscroll
+                        && mExpansionHeight > getMinExpansionHeight()))
+                && !isLockscreenQsDisabled();
+        final boolean modularShadeQs = isMistQsEnabled() && !onKeyguard
+                && (isExpandImmediate() || (mBarState == StatusBarState.SHADE
+                        && (getFullyExpanded() || (isMistSeparateShade() && getExpanded()))));
+        // A real large-screen split shade displays both columns together.
+        mNotificationStackScrollLayoutController.setQuickQsHidden(
+                !mSplitShadeEnabled && (directKeyguardQs || modularShadeQs));
     }
 
     void setTwoFingerExpandPossible(boolean expandPossible) {
@@ -1484,10 +1499,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             if (mQs.getHeader() != null && mQs.getHeader().getVisibility() != qsVisibility) {
                 mQs.getHeader().setVisibility(qsVisibility);
             }
-            if (mNotificationStackScrollLayoutController.getView() != null
-                    && mNotificationStackScrollLayoutController.getView().getVisibility() != nsslVisibility) {
-                mNotificationStackScrollLayoutController.getView().setVisibility(nsslVisibility);
-            }
+            mNotificationStackScrollLayoutController.updateVisibility(
+                    nsslVisibility == View.VISIBLE);
         } else {
             int qsVisibility = qsAllowed ? View.VISIBLE : View.INVISIBLE;
             if (mQsFrame != null && mQsFrame.getVisibility() != qsVisibility) {
@@ -1499,12 +1512,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             if (mQs.getHeader() != null && mQs.getHeader().getVisibility() != qsVisibility) {
                 mQs.getHeader().setVisibility(qsVisibility);
             }
-            if (isMistQsEnabled()) {
-                mNotificationStackScrollLayoutController.updateVisibility(true);
-            } else if (mNotificationStackScrollLayoutController.getView() != null
-                    && mNotificationStackScrollLayoutController.getView().getVisibility() != View.VISIBLE) {
-                mNotificationStackScrollLayoutController.getView().setVisibility(View.VISIBLE);
-            }
+            mNotificationStackScrollLayoutController.updateVisibility(true);
         }
     }
 

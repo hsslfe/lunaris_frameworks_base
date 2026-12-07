@@ -31,17 +31,20 @@ class AxNotificationStackVisibility {
     }
 
     fun setQuickQsHidden(view: View, hidden: Boolean) {
-        val req = requestedVisibility ?: view.visibility
-        if (requestedVisibility == req && quickQsHidden == hidden) return
-        requestedVisibility = req
+        if (!quickQsHidden && !separateShadeCollapsing) {
+            if (!hidden) return
+            // Capture the current native visibility when the first gate is acquired.
+            requestedVisibility = view.visibility
+        }
         quickQsHidden = hidden
         apply(view)
     }
 
     fun setSeparateShadeCollapsing(view: View, collapsing: Boolean) {
-        val req = requestedVisibility ?: view.visibility
-        if (requestedVisibility == req && separateShadeCollapsing == collapsing) return
-        requestedVisibility = req
+        if (!quickQsHidden && !separateShadeCollapsing) {
+            if (!collapsing) return
+            requestedVisibility = view.visibility
+        }
         separateShadeCollapsing = collapsing
         apply(view)
     }
