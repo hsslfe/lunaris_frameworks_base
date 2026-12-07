@@ -101,6 +101,10 @@ constructor(
     /** FeaturePods keeps already-visible cards current without treating updates as new alerts. */
     var updateVisibleNotifications: Boolean = false
 
+    /** Opt-in for a narrowly scoped persistent notification in a lockscreen consumer. */
+    protected open fun isPersistentLockscreenNotification(sbn: StatusBarNotification): Boolean =
+        false
+
     @Volatile var disabledTypes: Set<String> = emptySet()
 
     private var recorderPackage: String? = null
@@ -188,8 +192,9 @@ constructor(
                 if (!acceptNotification(sbn)) return
                 val pkg = sbn.packageName ?: return
                 val extras = sbn.notification?.extras ?: return
+                val persistentLockscreen = isPersistentLockscreenNotification(sbn)
 
-                if (sbn.isOngoing) {
+                if (sbn.isOngoing && !persistentLockscreen) {
                     activeNotifications.remove(sbn.key)
                     seenNotificationKeys.remove(sbn.key)
                     seenMessagingTimestamps.remove(sbn.key)
@@ -375,7 +380,7 @@ constructor(
                 }
 
                 if (
-                    sbn.isOngoing &&
+                    sbn.isOngoing && !persistentLockscreen &&
                         (sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
                             isPromotable(sbn, extras))
                 ) {
@@ -392,7 +397,7 @@ constructor(
                             progressMax > 0 &&
                             progressRaw >= 0)
 
-                if (sbn.isOngoing && hasProgress) {
+                if (sbn.isOngoing && hasProgress && !persistentLockscreen) {
                     if ("promoted_ongoing" !in disabledTypes) handlePromotedOngoing(sbn, extras, pkg)
                     return
                 }
@@ -400,20 +405,25 @@ constructor(
                     _promotedOngoingEvents.value =
                         _promotedOngoingEvents.value.filter { it.sbn.key != sbn.key }
                 }
-                if (sbn.isOngoing) return
+                if (sbn.isOngoing && !persistentLockscreen) return
                 if ("notification" in disabledTypes) return
                 val category = sbn.notification?.category
                 if (category == Notification.CATEGORY_TRANSPORT) return
-                if (category == Notification.CATEGORY_SERVICE && !hasProgress) return
+                if (category == Notification.CATEGORY_SERVICE && !hasProgress &&
+                    !persistentLockscreen) return
                 if (sbn.packageName == activeMediaPackageProvider?.invoke()) return
 
                 val groupKey = if (sbn.isGroup) sbn.groupKey else null
 
-                val title = extras.getString("android.title")
+                val title = if (persistentLockscreen)
+                    extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+                else extras.getString("android.title")
                 val text =
                     extras.getCharSequence("android.bigText")?.toString()?.takeIf {
                         it.isNotEmpty()
-                    } ?: extras.getString("android.text")
+                    } ?: if (persistentLockscreen)
+                        extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+                    else extras.getString("android.text")
 
                 val notif = sbn.notification
                 val isMessagingStyle =
@@ -433,7 +443,7 @@ constructor(
                     } else null
                 val latestMessageTime = lastMessage?.timestamp ?: 0L
 
-                val refreshVisible = updateVisibleNotifications &&
+                val refreshVisible = (updateVisibleNotifications || persistentLockscreen) &&
                     _notificationEvents.value.any { it.sbn.key == sbn.key }
                 if (isMessagingStyle && latestMessageTime > 0L) {
                     val previous = seenMessagingTimestamps.put(sbn.key, latestMessageTime)
@@ -559,7 +569,8 @@ constructor(
                     )
                 activeNotifications[sbn.key] = sbn
                 onNotificationPosted?.invoke(event)
-                notificationFlow.tryEmit(event)
+                // The ongoing USB debugging status is a lockscreen card, not an alert.
+                if (!persistentLockscreen) notificationFlow.tryEmit(event)
             }
         }
 
@@ -567,8 +578,19 @@ constructor(
     fun refreshLockscreenNotifications(notifications: Collection<StatusBarNotification>) {
         if (!listening || "notification" in disabledTypes) return
         notifications.asSequence()
-            .filter { !it.isOngoing && !activeNotifications.containsKey(it.key) }
+            .filter {
+                (!it.isOngoing || isPersistentLockscreenNotification(it)) &&
+                    !activeNotifications.containsKey(it.key)
+            }
             .sortedBy { it.postTime }
+            .forEach { scrimListener.onNotificationPosted(it) }
+    }
+
+    /** Seed only the explicit persistent exception; keep legacy Dynamic Bar history unchanged. */
+    fun refreshPersistentLockscreenNotifications(notifications: Collection<StatusBarNotification>) {
+        if (!listening || "notification" in disabledTypes) return
+        notifications.asSequence()
+            .filter { isPersistentLockscreenNotification(it) && !activeNotifications.containsKey(it.key) }
             .forEach { scrimListener.onNotificationPosted(it) }
     }
 

@@ -805,6 +805,10 @@ constructor(
             repository.notification.refreshLockscreenNotifications(
                 notifCollection.allNotifs.map { it.sbn },
             )
+        } else if (_isOnKeyguard.value && settings.isKeyguardNotificationEventsActive()) {
+            repository.notification.refreshPersistentLockscreenNotifications(
+                notifCollection.allNotifs.map { it.sbn },
+            )
         }
     }
 
