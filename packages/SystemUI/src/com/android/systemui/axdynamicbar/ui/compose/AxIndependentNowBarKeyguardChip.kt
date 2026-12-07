@@ -292,6 +292,7 @@ internal fun IndependentNowBarKeyguardChip(
                     interactor = viewModel.interactor,
                     onCollapse = { viewModel.keyguardExpansion.collapse() },
                     hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
+                    cosTileBackground = nowBarStyle.expandedCosTileBackground && !isDozing,
                 )
             }
         }
@@ -716,7 +717,6 @@ private fun KeyguardChipBody(
     }
     val isMedia = event is IslandEvent.Media
     val effects = nowBarStyle?.takeUnless { isDozing }
-    val glass = effects != null && if (isMedia) effects.musicGlass else effects.otherGlass
     val parts = rememberChargingParts(batteryString)
     val isMultiLineCharging = event is IslandEvent.Charging && parts.size >= 2
     val dynamicHeight = when {
@@ -833,14 +833,9 @@ private fun KeyguardChipBody(
                 .clip(styledShape)
                 // Decoration remains clipped to the shape. The full classic
                 // pill, including blur and border, is animated at its parent.
-                .background(if (nowBarStyle == null || glass) Color.Transparent else
+                .background(if (nowBarStyle == null) Color.Transparent else
                     styledColor.copy(alpha = nowBarStyle.opacity / 100f *
                         (if (nowBarStyle.material == 1) 0.24f else 1f)))
-                .then(if (glass && effects != null) Modifier.nowBarGlass(
-                    styledColor, styledContentColor, effects.opacity,
-                    if (isMedia) effects.musicGlassTransparency else effects.otherGlassTransparency,
-                    if (isMedia) effects.musicGlassReflection else effects.otherGlassReflection,
-                ) else Modifier)
                 .then(if (event is IslandEvent.Media && effects != null &&
                     (customEdge || customProgress)) nowBarMediaDecoration(
                     event, effects, styledShape, styledContentColor, accent,
@@ -1322,10 +1317,6 @@ private fun NowBarIdleBatteryChip(info: IslandEvent.Charging,
                 .border(BorderStroke(0.3.dp, chipStrokeColor()), ChipShape)
                 .clip(ChipShape)
                 .background(Color.Transparent)
-                .then(if (settings.otherGlass && !isDozing) Modifier.nowBarGlass(
-                    accent, contentColor, settings.opacity, settings.otherGlassTransparency,
-                    settings.otherGlassReflection,
-                ) else Modifier)
                 .padding(horizontal = SpaceMd),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,

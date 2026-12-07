@@ -50,6 +50,12 @@ final class NotificationRowSettingsCache {
         }
     };
 
+    private volatile boolean mHeadsUpCos;
+
+    boolean isHeadsUpCosEnabled() {
+        return mHeadsUpCos;
+    }
+
     private boolean mObserving;
     private volatile boolean mUseAlternateColor;
     private volatile boolean mCosTileBackgroundEnabled;
@@ -113,6 +119,7 @@ final class NotificationRowSettingsCache {
             return;
         }
         registerObserver(Settings.System.getUriFor(Settings.System.NOTIFICATION_BG_ALTERNATE_COLOR));
+        registerObserver(Settings.Secure.getUriFor(ActivatableNotificationView.HEADS_UP_COS_TILE_BG));
         if (MistQsMode.isEnabled()) {
             registerObserver(Settings.Secure.getUriFor(QsCosTileBackground.SETTING));
         }
@@ -188,6 +195,8 @@ final class NotificationRowSettingsCache {
 
     private void refreshValues() {
         mUseAlternateColor = readAlternateColor();
+        mHeadsUpCos = mResolver != null && Settings.Secure.getIntForUser(mResolver,
+                ActivatableNotificationView.HEADS_UP_COS_TILE_BG, 0, UserHandle.USER_CURRENT) != 0;
         mCosTileBackgroundEnabled = readCosTileBackground();
         mRowTransparencyEnabled = readRowTransparency(
                 Settings.Secure.NOTIFICATION_ROW_TRANSPARENCY);
@@ -196,6 +205,7 @@ final class NotificationRowSettingsCache {
     }
 
     private void refreshAndNotify() {
+        final boolean oldHeadsUpCos = mHeadsUpCos;
         final boolean oldAltColor = mUseAlternateColor;
         final boolean oldCosBg = mCosTileBackgroundEnabled;
         final boolean oldRowTrans = mRowTransparencyEnabled;
@@ -203,7 +213,7 @@ final class NotificationRowSettingsCache {
 
         refreshValues();
 
-        final boolean colorChanged = oldAltColor != mUseAlternateColor
+        final boolean colorChanged = oldHeadsUpCos != mHeadsUpCos || oldAltColor != mUseAlternateColor
                 || oldCosBg != mCosTileBackgroundEnabled;
         final boolean transparencyChanged = oldRowTrans != mRowTransparencyEnabled
                 || oldLockTrans != mRowTransparencyLockscreenEnabled;
