@@ -220,6 +220,35 @@ constructor(
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
+    private data class DimState(
+        val eligible: Boolean = false,
+        val revealed: Boolean = false,
+        val amount: Float = 0f,
+    )
+
+    // Independent of standard keyguard scrims and notification/media blur.
+    private val dimState: StateFlow<DimState> = run {
+        val awakeKeyguard = combine(
+            interactor.isOnKeyguard,
+            interactor.isDozing,
+            interactor.dozeAmount.map { it > 0f }.distinctUntilChanged(),
+            interactor.isBouncerShowing,
+            interactor.isDreaming,
+        ) { onKeyguard, dozing, inDozeTransition, bouncer, dreaming ->
+            onKeyguard && !dozing && !inDozeTransition && !bouncer && !dreaming
+        }
+        combine(
+            stackGatingState,
+            awakeKeyguard,
+            interactor.settings.keyguardColorOsDim,
+            keyguardExpansion.isExpanded,
+            interactor.isKeyguardFadingAway,
+        ) { (active, revealed), awake, (enabled, amount), activityExpanded, fadingAway ->
+            val eligible = active && awake && enabled && !activityExpanded && !fadingAway
+            DimState(eligible, eligible && revealed, if (eligible) amount / 100f else 0f)
+        }.distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, DimState())
+    }
 
     init {
         INSTANCE = this
@@ -259,6 +288,16 @@ constructor(
             .onEach { (active, revealed, hideNotifsOnly) ->
                 if (!active) updateMediaBlurFraction(1f)
                 notifyListeners(active, revealed, hideNotifsOnly)
+            }
+            .launchIn(applicationScope)
+
+        dimState
+            .onEach { state ->
+                postToMain {
+                    for (listener in dimListeners) {
+                        listener.onDimStateChanged(state.eligible, state.revealed, state.amount)
+                    }
+                }
             }
             .launchIn(applicationScope)
 
@@ -380,6 +419,10 @@ constructor(
         else mainHandler.post(block)
     }
 
+    fun interface DimListener {
+        fun onDimStateChanged(eligible: Boolean, revealed: Boolean, amount: Float)
+    }
+
     fun interface ClockListener {
         fun onClockNotificationHidingChanged(hiding: Boolean)
     }
@@ -390,6 +433,7 @@ constructor(
 
         private val staticListeners = CopyOnWriteArraySet<Listener>()
         private val clockListeners = CopyOnWriteArraySet<ClockListener>()
+        private val dimListeners = CopyOnWriteArraySet<DimListener>()
         private val _hidingClockNotificationsStatic = MutableStateFlow(false)
         private val _hidingClockMediaStatic = MutableStateFlow(false)
         private val _mediaBlurFractionStatic = MutableStateFlow(1f)
@@ -438,6 +482,24 @@ constructor(
         @JvmStatic
         fun unregisterListener(listener: Listener) {
             staticListeners.remove(listener)
+        }
+
+        @JvmStatic
+        fun registerDimListener(listener: DimListener) {
+            dimListeners.add(listener)
+            INSTANCE?.let { controller ->
+                controller.postToMain {
+                    if (dimListeners.contains(listener)) {
+                        val state = controller.dimState.value
+                        listener.onDimStateChanged(state.eligible, state.revealed, state.amount)
+                    }
+                }
+            }
+        }
+
+        @JvmStatic
+        fun unregisterDimListener(listener: DimListener) {
+            dimListeners.remove(listener)
         }
 
         @JvmStatic
