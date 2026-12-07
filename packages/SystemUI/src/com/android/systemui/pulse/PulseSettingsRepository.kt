@@ -43,6 +43,7 @@ class PulseSettingsRepository @Inject constructor(
         private const val PULSE_RENDERER = Settings.Secure.PULSE_RENDERER
         private const val PULSE_SHOW_ON_AMBIENT = Settings.Secure.PULSE_SHOW_ON_AMBIENT
         private const val PULSE_SHOW_WHEN_UNLOCKED = Settings.Secure.PULSE_SHOW_WHEN_UNLOCKED
+        private const val PULSE_ABOVE_NAVIGATION_BAR = "pulse_above_navigation_bar"
         private const val PULSE_SHOW_ON_MEDIA_PLAYER = Settings.Secure.PULSE_SHOW_ON_MEDIA_PLAYER
         private const val PULSE_HEIGHT_MULTIPLIER = Settings.Secure.PULSE_HEIGHT_MULTIPLIER
         private const val PULSE_BASS_HAPTICS = Settings.Secure.PULSE_BASS_HAPTICS
@@ -75,6 +76,7 @@ class PulseSettingsRepository @Inject constructor(
     private var cachedRenderer: String? = null
     private var cachedShowOnAmbient: Boolean? = null
     private var cachedShowWhenUnlocked: Boolean? = null
+    private var cachedAboveNavigationBar: Boolean? = null
     private var cachedShowOnMediaPlayer: Boolean? = null
     private var cachedHeightMultiplier: Float? = null
     private var cachedHapticsEnabled: Boolean? = null
@@ -95,6 +97,7 @@ class PulseSettingsRepository @Inject constructor(
             Settings.Secure.getUriFor(PULSE_RENDERER),
             Settings.Secure.getUriFor(PULSE_SHOW_ON_AMBIENT),
             Settings.Secure.getUriFor(PULSE_SHOW_WHEN_UNLOCKED),
+            Settings.Secure.getUriFor(PULSE_ABOVE_NAVIGATION_BAR),
             Settings.Secure.getUriFor(PULSE_SHOW_ON_MEDIA_PLAYER),
             Settings.Secure.getUriFor(PULSE_HEIGHT_MULTIPLIER),
             Settings.Secure.getUriFor(PULSE_RENDERER),
@@ -176,6 +179,13 @@ class PulseSettingsRepository @Inject constructor(
         return cachedShowWhenUnlocked!!
     }
 
+    fun isPulseAboveNavigationBar(): Boolean {
+        if (cachedAboveNavigationBar == null) {
+            cachedAboveNavigationBar = getSecureSetting(PULSE_ABOVE_NAVIGATION_BAR, false)
+        }
+        return cachedAboveNavigationBar!!
+    }
+
     fun isPulseMediaEnabled(): Boolean {
         if (cachedShowOnMediaPlayer == null) {
             cachedShowOnMediaPlayer = getSecureSetting(PULSE_SHOW_ON_MEDIA_PLAYER, DEFAULT_SHOW_ON_MEDIA_PLAYER)
@@ -230,6 +240,7 @@ class PulseSettingsRepository @Inject constructor(
         cachedRenderer = null
         cachedShowOnAmbient = null
         cachedShowWhenUnlocked = null
+        cachedAboveNavigationBar = null
         cachedHeightMultiplier = null
         cachedHapticsEnabled = null
         cachedHapticsMode = null
