@@ -262,8 +262,9 @@ constructor(
             }.distinctUntilChanged(),
             interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
             interactor.isPanelExpanded,
-        ) { expanded, (enabled, amount), qsOpen, panelExpanded ->
-            Triple(expanded, enabled && !qsOpen && !panelExpanded, amount)
+            keyguardExpansion.isNowBarMediaPanel,
+        ) { expanded, (enabled, amount), qsOpen, panelExpanded, mediaPanel ->
+            Triple(expanded, enabled && !mediaPanel && !qsOpen && !panelExpanded, amount)
         }.distinctUntilChanged()
         combine(
             stackGatingState,
