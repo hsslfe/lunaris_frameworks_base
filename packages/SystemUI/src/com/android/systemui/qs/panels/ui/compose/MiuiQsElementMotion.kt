@@ -150,6 +150,7 @@ internal class MiuiQsPanelMotion(
         if (geometry.placed && geometry.origin == origin && grids[geometry] == entry) return
         geometry.origin = origin
         geometry.placed = true
+        if (grids[geometry] == entry) return
         grids[geometry] = entry
         updateHeader()
     }

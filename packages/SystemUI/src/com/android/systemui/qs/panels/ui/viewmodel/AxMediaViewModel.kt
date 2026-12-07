@@ -166,6 +166,8 @@ constructor(
         scrubbingSubtitle = null
     }
 
+    fun visibleSessionCount(surface: AxMediaSurface): Int = visibleSessions(surface).size
+
     fun visibleSessions(surface: AxMediaSurface): List<MediaSessionModel> {
         return when (surface) {
             AxMediaSurface.CONTROL -> controlVisibleSessions
