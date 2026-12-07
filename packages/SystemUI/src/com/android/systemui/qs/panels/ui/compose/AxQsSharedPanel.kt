@@ -64,7 +64,7 @@ internal fun <T> ContentScope.AxQsSharedPanel(
     showWeather: Boolean,
     compactStyle: Boolean,
     autoHideTilePageIndicator: Boolean,
-    collapsedHeaderOffset: Int,
+    collapsedHeaderOffset: () -> Int,
     scrollState: ScrollState,
     expansionProgress: () -> Float,
     isFullyVisible: () -> Boolean,
@@ -111,7 +111,7 @@ internal fun <T> ContentScope.AxQsSharedPanel(
         val tileHeight =
             if (circleCells) axQsGridCellWidth(maxWidth, tileColumns, spacing) else rowHeight
         val tileRowHeight = tileHeight + if (showTileLabels) AX_TILE_LABEL_HEIGHT else 0.dp
-        val collapsedHeight =
+        val naturalHeight =
             with(density) {
                 val spacingPx = spacing.roundToPx()
                 val controlRowHeightPx =
@@ -127,12 +127,13 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                     sharedQsRowsHeight(collapsedTileRows, tileRowHeight.roundToPx(), spacingPx)
                 val sectionGap =
                     if (collapsedControlRows > 0 && collapsedTileRows > 0) spacingPx else 0
-                (headerHeight + controlsHeight + tilesHeight + sectionGap).coerceAtMost(
-                    maxHeight.roundToPx() + collapsedHeaderOffset
-                )
+                headerHeight + controlsHeight + tilesHeight + sectionGap
             }
-        LaunchedEffect(collapsedHeight, onCollapsedHeightChanged) {
-            onCollapsedHeightChanged(collapsedHeight)
+        val availableHeight by rememberUpdatedState(with(density) { maxHeight.roundToPx() })
+        val currentHeaderOffset by rememberUpdatedState(collapsedHeaderOffset)
+        LaunchedEffect(naturalHeight, onCollapsedHeightChanged) {
+            snapshotFlow { naturalHeight.coerceAtMost(availableHeight + currentHeaderOffset()) }
+                .collect { onCollapsedHeightChanged(it) }
         }
         val elementMotion = LocalLunarisQsElementMotion.current
         val overScrollOverflowState = rememberQsOverScrollOverflowState()

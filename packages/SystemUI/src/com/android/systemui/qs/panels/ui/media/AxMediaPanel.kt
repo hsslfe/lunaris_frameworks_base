@@ -169,12 +169,12 @@ fun AxMediaPanel(
         return
     }
 
-    val sessions = viewModel.visibleSessions(surface)
+    val sessionCount = viewModel.visibleSessionCount(surface)
     val currentSession = viewModel.currentSession(surface)
     val lastMediaPackage by viewModel.lastMediaPackage.collectAsStateWithLifecycle()
     val mediaStyle by viewModel.mediaStyle.collectAsStateWithLifecycle()
     val mediaWideStyle by viewModel.mediaWideStyle.collectAsStateWithLifecycle()
-    val hasVisibleMedia = sessions.isNotEmpty() || showPlaceholder
+    val hasVisibleMedia = sessionCount > 0 || showPlaceholder
 
     LaunchedEffect(viewModel, currentSession?.key) {
         viewModel.synchronizeSession(currentSession?.key)
@@ -183,7 +183,7 @@ fun AxMediaPanel(
     if (!hasVisibleMedia) return
 
     val factory = mediaViewModelFactory
-    if (factory == null || (sessions.isEmpty() && showPlaceholder)) {
+    if (factory == null || (sessionCount == 0 && showPlaceholder)) {
         AxMediaCard(
             viewModel = viewModel,
             session = currentSession,
@@ -214,7 +214,7 @@ fun AxMediaPanel(
     val carouselRim = lunarisQsRim(surface != AxMediaSurface.LOCKSCREEN)
     val gesturesEnabled = interactive && !viewModel.hasVisibleGuts()
     val carouselScrollingEnabled =
-        gesturesEnabled && (surface != AxMediaSurface.LOCKSCREEN || sessions.size > 1)
+        gesturesEnabled && (surface != AxMediaSurface.LOCKSCREEN || sessionCount > 1)
     val behavior =
         remember(viewModel, surface, carouselScrollingEnabled) {
             MediaUiBehavior(
@@ -268,7 +268,7 @@ fun AxMediaPanel(
                     interactive = interactive,
                     allowGuts = allowGuts,
                     surface = surface,
-                    hasMultipleSessions = sessions.size > 1,
+                    hasMultipleSessions = sessionCount > 1,
                     motionArtVisible = motionArtVisible && isCurrentCard,
                     motionArtAllowedToPlay = motionArtPlaying,
                     modifier = cardModifier.fillMaxSize(),
