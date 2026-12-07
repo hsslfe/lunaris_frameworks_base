@@ -1075,6 +1075,8 @@ public final class NotificationPanelViewController implements
     }
 
     private void handleBouncerShowingChanged(Boolean isBouncerShowing) {
+        if (isBouncerShowing) hideHeaderImage();
+        else postUpdateHeaderImageIfNeeded();
         if (!com.android.systemui.Flags.bouncerUiRevamp()) return;
         boolean statusBarStateIsNotKeyguard = mStatusBarStateController.getState() != KEYGUARD;
         boolean qsExpanded = mShadeRepository.getLegacyIsQsExpanded().getValue();
@@ -2044,7 +2046,11 @@ public final class NotificationPanelViewController implements
         if (!mHeaderImageEnabled) {
             return;
         }
-        float frac = mShadeHeaderController.getShadeExpandedFraction();
+        float frac = getHeaderWallpaperExpansion();
+        if (frac <= 0f) {
+            hideHeaderImage();
+            return;
+        }
         if (frac == mLastPostedShadeHeaderExpansion) {
             return;
         }
@@ -2442,6 +2448,7 @@ public final class NotificationPanelViewController implements
     @Override
     public void setBouncerShowing(boolean bouncerShowing) {
         mBouncerShowing = bouncerShowing;
+        postUpdateHeaderImageIfNeeded();
         updateVisibility();
     }
 
@@ -2623,6 +2630,7 @@ public final class NotificationPanelViewController implements
         }
         mView.setDozing(dozing);
         mDozing = dozing;
+        postUpdateHeaderImageIfNeeded();
         // TODO (b/) make listeners for this
         mNotificationStackScrollLayoutController.setDozing(mDozing, animate);
         mKeyguardInteractor.setAnimateDozingTransitions(animate);
@@ -3781,6 +3789,9 @@ public final class NotificationPanelViewController implements
 
             // TODO: maybe add a listener for barstate
             mBarState = statusBarState;
+            if (oldState != statusBarState) {
+                hideHeaderImage();
+            }
             if (oldState == SHADE && statusBarState != SHADE) {
                 cancelHeightAnimator();
                 setOverExpansionInternal(0);
@@ -3915,6 +3926,8 @@ public final class NotificationPanelViewController implements
                 mStatusBarStateListener.onStateChanged(mStatusBarStateController.getState(), true);
             }
             mConfigurationController.addCallback(mConfigurationListener);
+            mShadeHeaderController.setHeaderWallpaperListener(
+                    NotificationPanelViewController.this::postUpdateHeaderImageIfNeeded);
 
             mStatusBarHeaderMachine.addObserver(this);
             mStatusBarHeaderMachine.updateEnablement();
@@ -3948,8 +3961,8 @@ public final class NotificationPanelViewController implements
             mStatusBarStateController.removeCallback(mStatusBarStateListener);
             mConfigurationController.removeCallback(mConfigurationListener);
             mStatusBarHeaderMachine.removeObserver(this);
-            mView.removeCallbacks(mUpdateHeaderImageRunnable);
-            stopHeaderAnimIfRunning();
+            mShadeHeaderController.setHeaderWallpaperListener(null);
+            hideHeaderImage();
             mTunerService.removeTunable(this);
             mFalsingManager.removeTapListener(mFalsingTapListener);
         }
@@ -3976,10 +3989,7 @@ public final class NotificationPanelViewController implements
                     mHeaderImageEnabled =
                             TunerService.parseIntegerSwitch(newValue, false);
                     if (!mHeaderImageEnabled) {
-                        mView.removeCallbacks(mUpdateHeaderImageRunnable);
-                        mQsHeaderLayout.setVisibility(View.GONE);
-                        mLastPostedShadeHeaderExpansion = -1f;
-                        stopHeaderAnimIfRunning();
+                        hideHeaderImage();
                     } else {
                         mOrientation = mView.getResources().getConfiguration().orientation;
                         mHeaderImageLayoutDirty = true;
@@ -4120,6 +4130,7 @@ public final class NotificationPanelViewController implements
             }
         }
         if (state == STATE_CLOSED) {
+            hideHeaderImage();
             mQsController.setExpandImmediate(false);
             // Close the status bar in the next frame so we can show the end of the animation.
             mView.post(mMaybeHideExpandedRunnable);
@@ -4797,8 +4808,35 @@ public final class NotificationPanelViewController implements
         updateHeaderImage();
     }
 
+    private float getHeaderWallpaperExpansion() {
+        if (mDozing || mBouncerShowing || mKeyguardStateController.isPrimaryBouncerShowing()) {
+            return 0f;
+        }
+        if (mBarState == KEYGUARD) {
+            // Keyguard itself is fully expanded; only an actual QS/locked-shade
+            // drag may show the header wallpaper here.
+            if (!(mQsController.getLockscreenShadeDragProgress() > 0f)) return 0f;
+        } else if (isFullyCollapsed()) {
+            return 0f;
+        }
+        return mShadeHeaderController.getHeaderWallpaperExpansion();
+    }
+
+    private void hideHeaderImage() {
+        mView.removeCallbacks(mUpdateHeaderImageRunnable);
+        mLastPostedShadeHeaderExpansion = -1f;
+        if (mQsHeaderLayout == null || mQsHeaderImageView == null) return;
+        if (mQsHeaderImageView.getImageAlpha() != 0) {
+            mQsHeaderImageView.setImageAlpha(0);
+        }
+        if (mQsHeaderLayout.getVisibility() != View.GONE) {
+            mQsHeaderLayout.setVisibility(View.GONE);
+        }
+        stopHeaderAnimIfRunning();
+    }
+
     private void updateHeaderImage() {
-        float shadeHeaderExpansion = mShadeHeaderController.getShadeExpandedFraction();
+        float shadeHeaderExpansion = getHeaderWallpaperExpansion();
         if (mHeaderImageEnabled && mView.isAttachedToWindow() && shadeHeaderExpansion > 0f &&
             mOrientation != Configuration.ORIENTATION_LANDSCAPE &&
             mCurrentBackground != null && mQsHeaderImageView.getDrawable() != null) {
@@ -4835,9 +4873,7 @@ public final class NotificationPanelViewController implements
                 stopHeaderAnimIfRunning();
             }
         } else {
-            mQsHeaderLayout.setVisibility(View.GONE);
-            mLastPostedShadeHeaderExpansion = -1f;
-            stopHeaderAnimIfRunning();
+            hideHeaderImage();
         }
     }
 
