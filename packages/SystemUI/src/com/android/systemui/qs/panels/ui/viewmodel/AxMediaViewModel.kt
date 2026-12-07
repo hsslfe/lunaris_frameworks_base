@@ -177,7 +177,7 @@ constructor(
         return visible.firstOrNull { it.key == selectedKey } ?: visible.firstOrNull()
     }
 
-    fun hasVisibleSessions(surface: AxMediaSurface): Boolean = visibleSessions(surface).isNotEmpty()
+    fun hasVisibleSessions(surface: AxMediaSurface): Boolean = activeSessions.any { it.isVisibleOn(surface) }
 
     fun sessionForKey(sessionKey: Any): MediaSessionModel? = sessionsByKey[sessionKey]
 
