@@ -92,6 +92,7 @@ fun rememberTimerProgress(
     LaunchedEffect(end, model.timerPaused) {
         while (!model.timerPaused && end != null) {
             now = android.os.SystemClock.elapsedRealtime()
+            if (now >= end) break
             delay(250L)
         }
     }
