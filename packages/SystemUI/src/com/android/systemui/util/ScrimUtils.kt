@@ -24,6 +24,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import com.android.systemui.Dependency
 import com.android.systemui.keyguard.KeyguardUnlockAnimationController
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.StatusBarState.KEYGUARD
 import com.android.systemui.statusbar.StatusBarState.SHADE_LOCKED
 import com.android.systemui.statusbar.phone.ScrimController
@@ -77,6 +78,9 @@ class ScrimUtils private constructor(context: Context?) {
 
     private var mWallpaperDepthUtils: WallpaperDepthUtils? = null
     private var mDepthWallpaperQsVisible = false
+    private var mDepthWallpaperNotificationDrag = false
+    private var mDepthWallpaperBackScrim: View? = null
+    private var mDepthWallpaperBackScrimOriginalZ = 0f
     private var mAmbientWallpaperEnabled = false
     private var mAmbientWallpaperBlurRadius = 0f
 
@@ -173,7 +177,13 @@ class ScrimUtils private constructor(context: Context?) {
                     mWallpaperDepthUtils?.updateDepthWallpaper()
                 }
             } else {
-                mWallpaperDepthUtils?.hideDepthWallpaperImmediate()
+                val wallpaper = mWallpaperDepthUtils
+                if (wallpaper?.isKeyguardWallpaperVisible() == true) {
+                    // A transient SHADE state must not be treated as an unlock.
+                    wallpaper.updateDepthWallpaperVisibility()
+                } else {
+                    wallpaper?.hideDepthWallpaperImmediate()
+                }
             }
         }
     }
@@ -242,12 +252,18 @@ class ScrimUtils private constructor(context: Context?) {
 
     fun setBarState(state: Int) {
         if (mBarState == null || mBarState != state) {
+            val wallpaperStillLocked = mWallpaperDepthUtils?.isKeyguardWallpaperVisible() == true
             val enteringKeyguardFromShade = state == KEYGUARD && !mStateIsKeyguard
             mBarState = state
-            if (enteringKeyguardFromShade) {
+            if (enteringKeyguardFromShade && !wallpaperStillLocked) {
                 // A fresh keyguard must not inherit the unlocked shade's foreground Z.
+                mDepthWallpaperNotificationDrag = false
                 setDepthWallpaperQsVisible(false)
+            } else if (!mStateIsKeyguard && !wallpaperStillLocked) {
+                mDepthWallpaperNotificationDrag = false
+                mDepthWallpaperQsVisible = false
             }
+            applyDepthWallpaperLayer()
             listeners.notifyOnMain { it.onBarStateChanged(state) }
         }
         // hack 4 bug:
@@ -381,15 +397,64 @@ class ScrimUtils private constructor(context: Context?) {
     // Use the current QS/QQS clipping target, not the visibility captured by a running
     // clipping animation or the expansion fraction alone (QQS can be visible at zero).
     fun setDepthWallpaperQsVisible(visible: Boolean) {
-        mDepthWallpaperQsVisible = visible
+        mDepthWallpaperQsVisible = visible &&
+            (mStateIsKeyguard || mWallpaperDepthUtils?.isKeyguardWallpaperVisible() == true)
         applyDepthWallpaperLayer()
     }
 
-    private fun applyDepthWallpaperLayer() {
-        val subject = mWallpaperDepthUtils?.getDepthWallpaperView() ?: return
-        val translationZ = if (mDepthWallpaperQsVisible) -100f else 0f
-        if (subject.translationZ != translationZ) {
-            subject.translationZ = translationZ
+    fun setDepthWallpaperNotificationDrag(visible: Boolean) {
+        val dragging = visible &&
+            (mStateIsKeyguard || mWallpaperDepthUtils?.isKeyguardWallpaperVisible() == true)
+        if (mDepthWallpaperNotificationDrag == dragging) return
+        mDepthWallpaperNotificationDrag = dragging
+        applyDepthWallpaperLayer()
+    }
+
+    fun isDepthWallpaperPanelVisible(): Boolean {
+        val wallpaper = mWallpaperDepthUtils
+        return (mStateIsKeyguard || wallpaper?.isKeyguardWallpaperVisible() == true) &&
+            (mDepthWallpaperQsVisible || mDepthWallpaperNotificationDrag || mBarState == SHADE_LOCKED ||
+                wallpaper?.isDynamicBarExpanded() == true ||
+                wallpaper?.isWallpaperAuthenticationOrBrightnessVisible() == true)
+    }
+
+    // Expansion and its exit animation share the existing wallpaper layer policy.
+    // The lockscreen section releases this state only when collapse has settled.
+    fun applyDepthWallpaperLayer() {
+        val wallpaper = mWallpaperDepthUtils ?: return
+        val subject = wallpaper.getDepthWallpaperView()
+        val background = wallpaper.getBackgroundView()
+        val panelVisible = isDepthWallpaperPanelVisible()
+        val subjectZ = if (panelVisible) -100f else 0f
+        // Both layers are siblings. Lower the background first so the opaque
+        // photo cannot cover its own foreground when the subject moves below QS.
+        val backgroundZ = if (panelVisible) -101f else 0f
+        if (background.translationZ != backgroundZ) background.translationZ = backgroundZ
+        if (subject.translationZ != subjectZ) {
+            subject.translationZ = subjectZ
+            if (panelVisible) wallpaper.restorePanelSubjectAlpha()
+        }
+
+        // With clipped QS scrims, the backing scrim can become fully opaque;
+        // the notification scrim owns the visible shade tint in that mode.
+        // Keep the paired wallpaper immediately above the backing scrim but
+        // below the notification scrim, QS controls and all security overlays.
+        val lockedShade = mDepthWallpaperQsVisible || mDepthWallpaperNotificationDrag ||
+            mBarState == SHADE_LOCKED
+        val backScrim = if (panelVisible && lockedShade &&
+            wallpaper.shouldKeepAboveClippedBackScrim()) {
+            subject.rootView.findViewById<View>(R.id.scrim_behind)
+        } else {
+            null
+        }
+        if (mDepthWallpaperBackScrim !== backScrim) {
+            mDepthWallpaperBackScrim?.translationZ = mDepthWallpaperBackScrimOriginalZ
+            mDepthWallpaperBackScrim = backScrim
+            mDepthWallpaperBackScrimOriginalZ = backScrim?.translationZ ?: 0f
+        }
+        if (backScrim != null) {
+            val z = minOf(mDepthWallpaperBackScrimOriginalZ, background.z - 1f - backScrim.elevation)
+            if (backScrim.translationZ != z) backScrim.translationZ = z
         }
     }
 

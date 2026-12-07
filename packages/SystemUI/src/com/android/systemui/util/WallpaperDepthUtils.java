@@ -64,6 +64,7 @@ import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.LightRevealScrim;
 import com.android.systemui.statusbar.phone.ScrimController;
 import com.android.systemui.statusbar.phone.ScrimState;
+import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.tuner.TunerService;
 
 import java.io.File;
@@ -95,6 +96,7 @@ public class WallpaperDepthUtils {
 
     private final Context mContext;
     private final ScrimController mScrimController;
+    private KeyguardStateController mKeyguardStateController;
     private final TunerService mTunerService;
     private final BroadcastDispatcher mBroadcastDispatcher;
     private final UserTracker mUserTracker;
@@ -355,11 +357,29 @@ public class WallpaperDepthUtils {
         return instance;
     }
 
+    public void setKeyguardStateController(KeyguardStateController controller) {
+        mKeyguardStateController = controller;
+    }
+
+    /** The lockscreen is still the visible host, even during temporary overlay states. */
+    public boolean isKeyguardWallpaperVisible() {
+        KeyguardStateController controller = mKeyguardStateController;
+        return controller != null && controller.isShowing() && !controller.isOccluded()
+                && !controller.isKeyguardGoingAway() && !controller.isKeyguardFadingAway();
+    }
+
+    public boolean isWallpaperAuthenticationOrBrightnessVisible() {
+        ScrimState state = mScrimController.getState();
+        return mBouncerShowing || state == ScrimState.BOUNCER
+                || state == ScrimState.BOUNCER_SCRIMMED || state == ScrimState.BRIGHTNESS_MIRROR;
+    }
+
     public void onUnlockStarted() {
         if (mUnlocking) {
             return;
         }
         mUnlocking = true;
+        ScrimUtils.get().applyDepthWallpaperLayer();
         hideDepthWallpaperImmediate();
         updateSpatialEffectActive();
     }
@@ -407,8 +427,8 @@ public class WallpaperDepthUtils {
             return;
         }
         mBouncerShowing = showing;
-        // Evaluate the latest state when the posted visibility update runs. A short
-        // swipe can leave the bouncer before its first frame is drawn.
+        // The PIN surface is an overlay on keyguard, not a wallpaper replacement.
+        ScrimUtils.get().applyDepthWallpaperLayer();
         updateDepthWallpaperVisibility();
     }
 
@@ -417,8 +437,16 @@ public class WallpaperDepthUtils {
             return;
         }
         mDynamicBarExpanded = expanded;
-        // Keep both layers attached while the panel animates above the wallpaper.
+        // The activity card is nested inside the keyguard layout, while the wallpaper
+        // subject is a separate layer. Keep both wallpaper layers below the card
+        // and its dismiss scrim until the section reports that collapse has settled.
+        ScrimUtils.get().applyDepthWallpaperLayer();
         updateDepthWallpaperVisibility();
+        if (expanded) restorePanelSubjectAlpha();
+    }
+
+    public boolean isDynamicBarExpanded() {
+        return mDynamicBarExpanded;
     }
 
     public void onGlanceableHubShowingChanged(boolean showing) {
@@ -527,8 +555,24 @@ public class WallpaperDepthUtils {
         if (mLockScreenSubject == null) {
             return;
         }
-        mLockScreenSubject.post(() -> mLockScreenSubject.setAlpha(
-                canShowAmbientWallpaper() ? 1f : subjectAlpha));
+        mLockScreenSubject.post(() -> {
+            // Panel/clock fades must not fade the wallpaper itself. During actual
+            // unlock, retain the existing alpha and animation path.
+            mLockScreenSubject.setAlpha(
+                    canShowAmbientWallpaper() || keepSubjectForPanel() ? 1f : subjectAlpha);
+        });
+    }
+
+    private boolean keepSubjectForPanel() {
+        return canShowDepthWallpaper()
+                && (mDynamicBarExpanded || ScrimUtils.get().isDepthWallpaperPanelVisible());
+    }
+
+    public void restorePanelSubjectAlpha() {
+        mLockScreenSubject.post(() -> {
+            // An overlay may close or unlock may start before this callback runs.
+            if (keepSubjectForPanel()) mLockScreenSubject.setAlpha(1f);
+        });
     }
 
     private void applyBottomFade() {
@@ -654,15 +698,13 @@ public class WallpaperDepthUtils {
     }
 
     private boolean canShowWallpaperLayers() {
-        MediaViewController mediaViewController =
-                MediaViewController.getOrNull();
+        MediaViewController mediaViewController = MediaViewController.getOrNull();
         boolean albumArtVisible = mediaViewController != null
                 && mediaViewController.albumArtVisible();
         return mLockScreenSubject != null
                 && isDWallpaperEnabled()
                 && mWallpaperLoaded
                 && mHasWallpaperZoom
-                && !mBouncerShowing
                 && !mGlanceableHubShowing
                 && !mUnlocking
                 && mContext.getResources().getConfiguration().orientation
@@ -671,15 +713,39 @@ public class WallpaperDepthUtils {
     }
 
     private boolean canShowDepthWallpaper() {
-        return canShowWallpaperLayers()
-                && !mDozing
-                && (mScrimController.getState() == ScrimState.KEYGUARD
-                        || mScrimController.getState() == ScrimState.SHADE_LOCKED);
+        return canShowWallpaperLayers() && !mDozing
+                && (!mBouncerShowing || isKeyguardWallpaperVisible())
+                && isLockscreenWallpaperState();
+    }
+
+    private boolean isLockscreenWallpaperState() {
+        ScrimState state = mScrimController.getState();
+        // Scrim states describe temporary presentation, not whether the device
+        // has left keyguard. Keep both wallpaper layers through locked activities.
+        if (state == ScrimState.OFF || state == ScrimState.AOD
+                || state == ScrimState.PULSING || state == ScrimState.UNINITIALIZED) {
+            return false;
+        }
+        if (mKeyguardStateController != null && mKeyguardStateController.isOccluded()) {
+            return false;
+        }
+        return state == ScrimState.KEYGUARD || state == ScrimState.SHADE_LOCKED
+                || isKeyguardWallpaperVisible()
+                || (state == ScrimState.BRIGHTNESS_MIRROR
+                        && ScrimUtils.get().isKeyguardShowing());
+    }
+
+    public boolean shouldKeepAboveClippedBackScrim() {
+        return canShowDepthWallpaper() && isKeyguardWallpaperVisible()
+                && !isWallpaperAuthenticationOrBrightnessVisible()
+                && mScrimController.getClipQsScrim()
+                && mLockScreenBackground.getBackground() != null;
     }
 
     private boolean canShowAmbientWallpaper() {
         ScrimState currentState = mScrimController.getState();
         return canShowWallpaperLayers()
+                && !mBouncerShowing
                 && mDozing
                 && mAmbientWallpaperEnabled
                 && (currentState == ScrimState.AOD || currentState == ScrimState.PULSING);
@@ -694,6 +760,12 @@ public class WallpaperDepthUtils {
             attachBackgroundView();
             boolean showDepth = canShowDepthWallpaper();
             boolean showAmbient = canShowAmbientWallpaper();
+            // Scrim state changes (including brightness and authentication) can
+            // occur independently of the shade's expansion callbacks.
+            ScrimUtils.get().applyDepthWallpaperLayer();
+            if (showDepth && keepSubjectForPanel()) {
+                mLockScreenSubject.setAlpha(1f);
+            }
             boolean ambientChanged = mShowingAmbientWallpaper != showAmbient;
             if (ambientChanged) {
                 if (showAmbient) {
@@ -789,8 +861,11 @@ public class WallpaperDepthUtils {
         }
 
         boolean active = mSpatialEffectEnabled && canShowDepthWallpaper();
-        boolean animate = !mDozing && !mBouncerShowing && !mGlanceableHubShowing
-                && !mDynamicBarExpanded && mScrimController.getState() == ScrimState.KEYGUARD
+        boolean animate = !mDozing && !mGlanceableHubShowing
+                && (!mBouncerShowing || isKeyguardWallpaperVisible())
+                && (mUnlocking
+                        ? !mDynamicBarExpanded && mScrimController.getState() == ScrimState.KEYGUARD
+                        : isLockscreenWallpaperState())
                 && mContext.getResources().getConfiguration().orientation
                         != Configuration.ORIENTATION_LANDSCAPE;
         mSpatialEffectController.setActive(active, animate);

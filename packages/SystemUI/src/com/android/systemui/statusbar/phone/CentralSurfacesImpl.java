@@ -1464,6 +1464,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
             // Insert after KeyguardRootView (clock) but before SharedNotificationContainer
             keyguardRootView.addView(depthWallpaperLayer);
         }
+        mWallpaperDepthUtils.setKeyguardStateController(mKeyguardStateController);
         ScrimUtils.get(mContext).setWallpaperDepthUtils(mWallpaperDepthUtils);
         mWallpaperDepthUtils.updateDepthWallpaper();
         mWallpaperDepthUtils.updateDepthWallpaperVisibility();
@@ -3104,6 +3105,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
     @Override
     public void setTransitionToFullShadeProgress(float transitionToFullShadeProgress) {
         mTransitionToFullShadeProgress = transitionToFullShadeProgress;
+        ScrimUtils.get(mContext).setDepthWallpaperNotificationDrag(
+                transitionToFullShadeProgress > 0f);
     }
 
     /**
