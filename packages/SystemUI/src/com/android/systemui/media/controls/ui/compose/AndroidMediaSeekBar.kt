@@ -203,6 +203,8 @@ internal fun AndroidMediaSeekBar(
                 (seekBar as? ArtworkStyleSeekBar)?.apply {
                     setBarColor(tint.defaultColor)
                     setArtwork(artwork)
+                    this.isScrubbing = scrubbing
+                    setPlaybackState(isPlaying, animate = animationsAllowed)
                 }
                 (seekBar as? GradientWaveSeekBar)?.apply {
                     setArtwork(artwork)
@@ -241,6 +243,10 @@ internal fun AndroidMediaSeekBar(
                 (seekBar as? GlowingSeekBar)?.setPlaybackState(false, animate = false)
                 (seekBar as? CometTrailSeekBar)?.setPlaybackState(false, animate = false)
                 (seekBar as? CosSeekBar)?.setPlaybackState(false, animate = false)
+                (seekBar as? ArtworkStyleSeekBar)?.apply {
+                    isScrubbing = false
+                    setPlaybackState(false, animate = false)
+                }
                 if (isTrackingTouch) {
                     seekBar.parent?.requestDisallowInterceptTouchEvent(false)
                     currentOnScrubFinished(CANCELLED_DRAG)
