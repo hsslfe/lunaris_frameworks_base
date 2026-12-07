@@ -156,7 +156,7 @@ internal fun LunarisBarSurface(
         else surfaceColor.alpha
     val outlineRotation = rememberBarOutlineRotation(effects, effectWidth)
     Surface(
-        modifier = if (!resting) modifier.barOuterGlow(effects, shape, outlineRotation) else modifier,
+        modifier = modifier.barOuterGlow(effects, shape, outlineRotation),
         shape = shape,
         color =
             if (customBackground || background != null || blur) Color.Transparent
