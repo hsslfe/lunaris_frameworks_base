@@ -39,6 +39,7 @@ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
 import com.android.systemui.media.controls.ui.view.CometTrailSeekBar
 import com.android.systemui.media.controls.ui.view.CosSeekBar
+import com.android.systemui.media.controls.ui.view.ArtworkStyleSeekBar
 import com.android.systemui.media.controls.ui.view.GlowingSeekBar
 import com.android.systemui.media.controls.ui.view.GradientWaveSeekBar
 import com.android.systemui.media.controls.ui.view.WaveformSeekBar
@@ -83,6 +84,9 @@ internal fun AndroidMediaSeekBar(
                         MediaSeekBarStyle.GLOWING -> GlowingSeekBar(context)
                         MediaSeekBarStyle.COMET_TRAIL -> CometTrailSeekBar(context)
                         MediaSeekBarStyle.COS -> CosSeekBar(context)
+                        MediaSeekBarStyle.DUAL_TONE_GLASS,
+                        MediaSeekBarStyle.SOFT_GRADIENT,
+                        MediaSeekBarStyle.SEGMENTED_BARS -> ArtworkStyleSeekBar(context, style)
                         MediaSeekBarStyle.WAVEFORM ->
                             WaveformSeekBar(context).apply {
                                 followsMediaColors = false
@@ -202,6 +206,10 @@ internal fun AndroidMediaSeekBar(
                 if (artworkChanged) {
                     artworkApplied[0] = true
                     lastArtwork[0] = artwork
+                }
+                (seekBar as? ArtworkStyleSeekBar)?.apply {
+                    setBarColor(tint.defaultColor)
+                    if (artworkChanged) setArtwork(artwork)
                 }
                 (seekBar as? GradientWaveSeekBar)?.apply {
                     if (artworkChanged) setArtwork(artwork)

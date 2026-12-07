@@ -35,7 +35,10 @@ enum class MediaSeekBarStyle(val value: Int) {
     GLOWING(2),
     GRADIENT_WAVE(3),
     COS(4),
-    COMET_TRAIL(5);
+    COMET_TRAIL(5),
+    DUAL_TONE_GLASS(6),
+    SOFT_GRADIENT(7),
+    SEGMENTED_BARS(8);
 
     companion object {
         fun fromValue(value: Int): MediaSeekBarStyle =
