@@ -122,6 +122,8 @@ internal fun LunarisBarSurface(
     val surfaceColor =
         if (resting) colors.miniSurface.copy(alpha = settings.collapsedOpacity)
         else if (mini) colors.miniSurface else colors.surface
+    // Idle borders keep their independent width and visibility settings.
+    val restingOutline = if (settings.outlineColor != 0) colors.outline else surfaceColor
     val foreground = if (mini) colors.miniContent else colors.content
     val blur = !mini && settings.enabled("capsule_blur", false)
     val elevation = if (settings.shadow(colors.dark)) settings.shadowElevation.dp else 0.dp
@@ -149,10 +151,10 @@ internal fun LunarisBarSurface(
             else if (resting) 0.dp else if (mini) minOf(elevation, 4.dp) else elevation,
         border =
             if (blendedBorder != null && blendedBorder > 0f)
-                BorderStroke(blendedBorder.dp, lerp(colors.outline, surfaceColor, restBlend!!))
+                BorderStroke(blendedBorder.dp, lerp(colors.outline, restingOutline, restBlend!!))
             else if (restBlend != null) null
             else if (resting && settings.collapsedBorder > 0)
-                BorderStroke(settings.collapsedBorder.dp, surfaceColor)
+                BorderStroke(settings.collapsedBorder.dp, restingOutline)
             else if (!resting && settings.outline(colors.dark) && settings.outlineWidth > 0f)
                 BorderStroke(settings.outlineWidth.dp, colors.outline)
             else null,
