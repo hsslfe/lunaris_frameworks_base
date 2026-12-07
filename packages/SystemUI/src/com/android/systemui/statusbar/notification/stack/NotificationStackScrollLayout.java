@@ -530,6 +530,9 @@ public class NotificationStackScrollLayout
             new MiuiNotificationShadeAnimator(this);
     private final ColorOsLockscreenRevealAnimator mColorOsRevealAnimator =
             new ColorOsLockscreenRevealAnimator(this);
+    private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+            .RevealContentSource mColorOsRevealContentSource =
+                    mColorOsRevealAnimator::hasRevealableContent;
     private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.Listener
             mColorOsRevealListener = this::onColorOsRevealStateChanged;
     private boolean mColorOsOutsideTapPending;
@@ -3441,6 +3444,9 @@ public class NotificationStackScrollLayout
         mColorOsRevealAnimator.remove(child);
         if (mAppliedPanelSwipeAlpha < 1f) {
             child.setTransitionAlpha(1f);
+        }
+        if (mColorOsRevealAnimator.isRevealedAndActive()) {
+            reportColorOsRevealContent(mColorOsRevealAnimator.hasRevealableContent());
         }
         // we only call our internal methods if this is actually a removal and not just a
         // notification which becomes a child notification
@@ -6695,12 +6701,16 @@ public class NotificationStackScrollLayout
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                .registerRevealContentSource(mColorOsRevealContentSource);
         com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.registerListener(
                 mColorOsRevealListener);
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+                .unregisterRevealContentSource(mColorOsRevealContentSource);
         com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.unregisterListener(
                 mColorOsRevealListener);
         mColorOsRevealAnimator.cancel();
@@ -6821,6 +6831,11 @@ public class NotificationStackScrollLayout
         final float bottom = child.getActualHeight()
                 - Math.max(child.getClipBottomAmount(), child.getBottomOverlap());
         return bottom > top && x >= 0f && x < child.getWidth() && y >= top && y < bottom;
+    }
+
+    void reportColorOsRevealContent(boolean available) {
+        com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.reportRevealContent(
+                mColorOsRevealContentSource, available);
     }
 
     boolean isInteractiveRevealedChild(ExpandableView child) {
