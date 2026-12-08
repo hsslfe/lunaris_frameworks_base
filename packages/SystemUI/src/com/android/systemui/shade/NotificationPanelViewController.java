@@ -913,6 +913,8 @@ public final class NotificationPanelViewController implements
         mAlternateBouncerInteractor = alternateBouncerInteractor;
         mQsHeaderLayout = mView.requireViewById(R.id.layout_header);
         mQsHeaderImageView = mView.requireViewById(R.id.qs_header_image_view);
+        // Expansion alpha belongs to the cached layout, not the image drawable.
+        mQsHeaderImageView.setImageAlpha(255);
         mQsHeaderLayout.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         mStatusBarHeaderMachine = new StatusBarHeaderMachine(context);
         dumpManager.registerDumpable(this);
@@ -4829,8 +4831,8 @@ public final class NotificationPanelViewController implements
         mView.removeCallbacks(mUpdateHeaderImageRunnable);
         mLastPostedShadeHeaderExpansion = -1f;
         if (mQsHeaderLayout == null || mQsHeaderImageView == null) return;
-        if (mQsHeaderImageView.getImageAlpha() != 0) {
-            mQsHeaderImageView.setImageAlpha(0);
+        if (mQsHeaderLayout.getAlpha() != 0f) {
+            mQsHeaderLayout.setAlpha(0f);
         }
         if (mQsHeaderLayout.getVisibility() != View.GONE) {
             mQsHeaderLayout.setVisibility(View.GONE);
