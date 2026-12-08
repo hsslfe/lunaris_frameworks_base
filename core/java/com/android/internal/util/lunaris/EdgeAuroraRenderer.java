@@ -32,9 +32,22 @@ import android.util.LruCache;
 import com.android.internal.util.lunaris.EdgeAuroraConfig.Profile;
 
 public final class EdgeAuroraRenderer {
+    private static final int[] MASK_COLORS = {0, Color.WHITE, Color.WHITE, 0};
+    private static final float[] MASK_STOPS = {0f, .14f, .86f, 1f};
+    private static final float[] BLOOM_STOPS = {0f, .16f, .42f, .72f, 1f};
+    private static final float[] SPOT_STOPS = {0f, .32f, .7f, 1f};
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private float maskLength = -1f;
+    private final Paint spotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mask = new Paint(Paint.ANTI_ALIAS_FLAG);
+    // Gradients are immutable: animate their geometry with the canvas, not their native shaders.
+    // Bound all caches, including the varying alpha ramps used by pulse and ember.
+    private final LruCache<Float, LinearGradient> masks = new LruCache<>(16);
+    private final LruCache<Long, LinearGradient> blooms = new LruCache<>(64);
+    private final LruCache<Long, RadialGradient> spots = new LruCache<>(128);
+    private final LruCache<Long, LinearGradient> auroraGradients = new LruCache<>(16);
+    private final LruCache<Long, LinearGradient> cometGradients = new LruCache<>(16);
+    private final LruCache<Long, LinearGradient> waveGradients = new LruCache<>(16);
     private final float[] hsv = new float[3];
     private final LruCache<Integer, BlurMaskFilter> blurs = new LruCache<>(64);
     private Canvas canvas;
@@ -43,6 +56,7 @@ public final class EdgeAuroraRenderer {
 
     public EdgeAuroraRenderer() {
         mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        spotPaint.setBlendMode(BlendMode.PLUS);
     }
 
     public void draw(Canvas target, Profile p, RectF screen, float density, float seconds) {
@@ -86,27 +100,41 @@ public final class EdgeAuroraRenderer {
             case NEON: neon(); break;
             case WAVE: wave(); break;
         }
-        if (maskLength != length) {
-            maskLength = length;
-            mask.setShader(new LinearGradient(0, 0, length, 0,
-                    new int[]{0, Color.WHITE, Color.WHITE, 0},
-                    new float[]{0f, .14f, .86f, 1f}, Shader.TileMode.CLAMP));
+        LinearGradient maskGradient = masks.get(length);
+        if (maskGradient == null) {
+            maskGradient = new LinearGradient(0, 0, length, 0,
+                    MASK_COLORS, MASK_STOPS, Shader.TileMode.CLAMP);
+            masks.put(length, maskGradient);
         }
+        mask.setShader(maskGradient);
         canvas.drawRect(0, 0, length, depth, mask);
         canvas.restoreToCount(layer);
         canvas.restoreToCount(saved);
         paint.setShader(null);
+        spotPaint.setShader(null);
         canvas = null;
     }
 
     private void bloom(float alpha, float scale, int tint) {
         float d = Math.max(1f, depth * scale);
+        int a0 = alpha(tint, alpha);
+        int a1 = alpha(tint, alpha * .62f);
+        int a2 = alpha(tint, alpha * .26f);
+        int a3 = alpha(tint, alpha * .08f);
+        long key = gradientKey(tint, a0, a1, a2, a3);
+        LinearGradient gradient = blooms.get(key);
+        if (gradient == null) {
+            gradient = new LinearGradient(0, 0, 0, 1,
+                    new int[]{a0, a1, a2, a3, alpha(tint, 0)},
+                    BLOOM_STOPS, Shader.TileMode.CLAMP);
+            blooms.put(key, gradient);
+        }
         paint.setAlpha(255);
-        paint.setShader(new LinearGradient(0, 0, 0, d,
-                new int[]{alpha(tint, alpha), alpha(tint, alpha * .62f),
-                        alpha(tint, alpha * .26f), alpha(tint, alpha * .08f), alpha(tint, 0)},
-                new float[]{0, .16f, .42f, .72f, 1}, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, length, d, paint);
+        paint.setShader(gradient);
+        int saved = canvas.save();
+        canvas.scale(1f, d);
+        canvas.drawRect(0, 0, length, 1f, paint);
+        canvas.restoreToCount(saved);
     }
 
     private void line(float alpha, int tint, float thickness, float from, float to) {
@@ -131,16 +159,24 @@ public final class EdgeAuroraRenderer {
 
     private void spot(float at, float radius, float opacity, int tint, float scale) {
         if (radius < .5f || opacity < .002f) return;
+        int a0 = alpha(tint, opacity);
+        int a1 = alpha(tint, opacity * .48f);
+        int a2 = alpha(tint, opacity * .1f);
+        long key = gradientKey(tint, a0, a1, a2, 0);
+        RadialGradient gradient = spots.get(key);
+        if (gradient == null) {
+            gradient = new RadialGradient(0, 0, 1,
+                    new int[]{a0, a1, a2, alpha(tint, 0)},
+                    SPOT_STOPS, Shader.TileMode.CLAMP);
+            spots.put(key, gradient);
+        }
+        spotPaint.setShader(gradient);
         int saved = canvas.save();
         canvas.scale(1f, scale, at, 0);
-        paint.setAlpha(255);
-        paint.setBlendMode(BlendMode.PLUS);
-        paint.setShader(new RadialGradient(at, core * .5f, radius,
-                new int[]{alpha(tint, opacity), alpha(tint, opacity * .48f),
-                        alpha(tint, opacity * .1f), alpha(tint, 0)},
-                new float[]{0f, .32f, .7f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawRect(at - radius, 0, at + radius, radius + core, paint);
-        paint.setBlendMode(BlendMode.SRC_OVER);
+        canvas.translate(at, core * .5f);
+        canvas.scale(radius, radius);
+        float halfCore = core * .5f / radius;
+        canvas.drawRect(-1f, -halfCore, 1f, 1f + halfCore, spotPaint);
         canvas.restoreToCount(saved);
     }
 
@@ -165,10 +201,15 @@ public final class EdgeAuroraRenderer {
         wash((.5f + .36f * sin(time * .73f + 4.2f)) * length, .26f * length, .36f, hot);
         line(.62f, color, core, 0, 0, length, core * 1.3f);
         float start = -(time * .11f % 1f) * length * 1.6f;
-        paint.setAlpha(255);
-        paint.setShader(new LinearGradient(start, 0, start + length * 1.6f, 0,
-                new int[]{color, plus, hotter, minus, color}, null, Shader.TileMode.MIRROR));
-        canvas.drawRoundRect(0, 0, length, core, core / 2f, core / 2f, paint);
+        float width = (start + length * 1.6f) - start;
+        long key = motionGradientKey(width);
+        LinearGradient gradient = auroraGradients.get(key);
+        if (gradient == null) {
+            gradient = new LinearGradient(0, 0, width, 0,
+                    new int[]{color, plus, hotter, minus, color}, null, Shader.TileMode.MIRROR);
+            auroraGradients.put(key, gradient);
+        }
+        movingLine(gradient, start, 0, length);
     }
 
     private void comet() {
@@ -178,11 +219,17 @@ public final class EdgeAuroraRenderer {
         bloom(.2f, 1, color);
         line(.42f, color, core, 0, length);
         line(.35f, hot, core, 0, head - tail, head, core * 1.8f);
-        paint.setAlpha(255);
-        paint.setShader(new LinearGradient(head - tail, 0, head, 0,
-                new int[]{alpha(hot, 0), alpha(hot, .5f), alpha(hotter, .95f)},
-                null, Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(head - tail, 0, head, core, core / 2f, core / 2f, paint);
+        float start = head - tail;
+        float width = head - start;
+        long key = motionGradientKey(width);
+        LinearGradient gradient = cometGradients.get(key);
+        if (gradient == null) {
+            gradient = new LinearGradient(0, 0, width, 0,
+                    new int[]{alpha(hot, 0), alpha(hot, .5f), alpha(hotter, .95f)},
+                    null, Shader.TileMode.CLAMP);
+            cometGradients.put(key, gradient);
+        }
+        movingLine(gradient, start, start, head);
         wash(head - tail * .35f, tail * .55f, .28f, color);
         spot(head, depth * .7f, .75f, hotter, .7f);
         spot(head, core * 1.6f, .95f, Color.WHITE, 1f);
@@ -207,12 +254,13 @@ public final class EdgeAuroraRenderer {
         bloom(.22f + osc(1.3f, .4f) * .07f, 1, color);
         line(.42f, color, core, 0, length);
         int count = Math.max(4, Math.min(12, (int) (length / (depth * 1.6f))));
+        int emberTint = blend(hue(22), .2f);
         for (int i = 0; i < count; i++) {
             float at = ((i + .5f) / count + .35f / count * sin(i * 1.7f + time * .7f)) * length;
             float flicker = osc(5.3f + i * .21f, i * .9f) * osc(3.1f + i * .37f, i * 2.1f);
             float strength = .12f + .88f * flicker * flicker;
             wash(at, depth * (1.1f + .6f * flicker), strength * .62f,
-                    i % 2 == 0 ? hot : blend(hue(22), .2f));
+                    i % 2 == 0 ? hot : emberTint);
             spot(at, core * 1.4f, strength * .9f, hotter, .9f);
         }
     }
@@ -231,13 +279,41 @@ public final class EdgeAuroraRenderer {
         float band = Math.max(length * .12f, Math.min(length * .5f, depth * 2.2f));
         float start = -(time * depth * 6.5f * .35f % (band * 2));
         bloom(.22f, 1, color);
-        paint.setAlpha(255);
-        paint.setShader(new LinearGradient(start, 0, start + band, 0,
-                alpha(hotter, .95f), alpha(color, .12f), Shader.TileMode.MIRROR));
-        canvas.drawRoundRect(0, 0, length, core, core / 2, core / 2, paint);
+        float width = (start + band) - start;
+        long key = motionGradientKey(width);
+        LinearGradient gradient = waveGradients.get(key);
+        if (gradient == null) {
+            gradient = new LinearGradient(0, 0, width, 0,
+                    alpha(hotter, .95f), alpha(color, .12f), Shader.TileMode.MIRROR);
+            waveGradients.put(key, gradient);
+        }
+        movingLine(gradient, start, 0, length);
         for (float at = start; at < length + band; at += band * 2) {
             if (at > -band) wash(at, band * 1.2f, .34f, hot);
         }
+    }
+
+    private void movingLine(LinearGradient gradient, float origin, float from, float to) {
+        paint.setAlpha(255);
+        paint.setShader(gradient);
+        int saved = canvas.save();
+        canvas.translate(origin, 0);
+        canvas.drawRoundRect(from - origin, 0, to - origin, core,
+                core / 2f, core / 2f, paint);
+        canvas.restoreToCount(saved);
+    }
+
+    private long motionGradientKey(float width) {
+        return ((long) color << 32) | (Float.floatToIntBits(width) & 0xffffffffL);
+    }
+
+    // Use the exact quantized alpha of each stop, not a rounded overall paint alpha.
+    private static long gradientKey(int tint, int a0, int a1, int a2, int a3) {
+        return ((tint & 0xffffffL) << 32)
+                | ((long) (a0 >>> 24) << 24)
+                | ((long) (a1 >>> 24) << 16)
+                | ((long) (a2 >>> 24) << 8)
+                | (a3 >>> 24);
     }
 
     private float osc(float speed, float phase) { return .5f + .5f * sin(time * speed + phase); }
