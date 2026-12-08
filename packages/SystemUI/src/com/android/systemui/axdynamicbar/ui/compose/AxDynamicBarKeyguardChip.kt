@@ -1026,11 +1026,12 @@ internal fun KeyguardNotificationPillIcon(
     accent: Color,
     contentColor: Color,
     iconSize: Dp = MusicActionSize,
+    hideAvatar: Boolean = false,
 ) {
     val badgeSize = if (iconSize == MusicActionSize) NotifAvatarBadgeSize else (iconSize.value * 0.38f).dp
     val appShape = if (iconSize == MusicActionSize) NotifAppIconShape else RoundedCornerShape((iconSize.value * 0.24f).dp)
     val badgeShape = if (iconSize == MusicActionSize) NotifAvatarBadgeShape else RoundedCornerShape((badgeSize.value * 0.30f).dp)
-    val showAvatar = !event.isRedacted && event.isConversation && event.senderIcon != null
+    val showAvatar = !hideAvatar && !event.isRedacted && event.isConversation && event.senderIcon != null
     val mainIcon = if (showAvatar) event.senderIcon else event.appIcon
     val badgeIcon = if (showAvatar) event.appIcon else null
     val badgeBorderColor = if (isSystemInDarkTheme()) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.85f)
