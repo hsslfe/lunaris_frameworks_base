@@ -430,7 +430,7 @@ public final class EdgeLightRenderer {
             case "chase": case "comet":
                 addBase(frame, 2);
                 if (frame) buildLegacyChase(phase);
-                else buildLegacyStreaks(phase, false);
+                else buildLegacyStreaks(phase);
                 return;
             default: addBase(frame, 0);
         }
@@ -447,22 +447,27 @@ public final class EdgeLightRenderer {
         }
     }
 
-    private void buildLegacyStreaks(float phase, boolean flat) {
+    private void buildLegacyStreaks(float phase) {
         int count = "comet".equals(mEffect) ? 1 : 2 + mDensity / 20;
         for (int edge = 0; edge < 2; edge++) {
-            if (!flat && !includesSide(edge)) continue;
-            PathMeasure measure = flat ? mFlats[edge] : mSides[edge];
+            if (!includesSide(edge)) continue;
+            float x = edge == 0 ? mInset : mWidth - mInset;
+            float top = Math.max(mInset, mRadii[edge * 2 + 1]);
+            float bottom = mHeight - Math.max(mInset, mRadii[7 - edge * 2]);
+            float origin = edge == 0 ? top : bottom;
+            float travel = edge == 0 ? bottom - top : top - bottom;
             for (int i = 0; i < count; i++) {
                 float head = wrap(phase + i / (float) count);
                 for (int layer = 2; layer >= 0; layer--) {
-                    float tail = mLength * 0.4f * (layer + 1) / 3;
-                    if (edge == 0) {
-                        segment(measure, head - tail, head, mStrokes[layer], false);
-                    } else {
-                        // Mirror the complete segment, including the tail, so both
-                        // edges enter and leave the animation at the same phase.
-                        segment(measure, 1 - head, 1 - head + tail, mStrokes[layer], false);
+                    float start = head - mLength * 0.4f * (layer + 1) / 3;
+                    Path stroke = mStrokes[layer];
+                    if (start < 0) {
+                        // Carry the trailing part across the cycle boundary on this edge.
+                        stroke.moveTo(x, origin + (1 + start) * travel);
+                        stroke.lineTo(x, origin + travel);
                     }
+                    stroke.moveTo(x, origin + Math.max(0, start) * travel);
+                    stroke.lineTo(x, origin + head * travel);
                 }
             }
         }
