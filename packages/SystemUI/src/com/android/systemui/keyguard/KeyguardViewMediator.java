@@ -353,7 +353,6 @@ public class KeyguardViewMediator implements CoreStartable,
      * locking.
      */
     public static final String OPTION_SHOW_DISMISSIBLE = "show_dismissible";
-    private static final String OPTION_SLEEP_LOCK_SOUND = "sleep_lock_sound";
     public static final String REBOOT_MAINLINE_UPDATE = "reboot,mainline_update";
     private final DreamOverlayStateController mDreamOverlayStateController;
     private final JavaAdapter mJavaAdapter;
@@ -1901,6 +1900,7 @@ public class KeyguardViewMediator implements CoreStartable,
     public void onStartedGoingToSleep(@WindowManagerPolicyConstants.OffReason int offReason) {
         if (DEBUG) Log.d(TAG, "onStartedGoingToSleep(" + offReason + ")");
         synchronized (this) {
+            final boolean wasInteractive = mDeviceInteractive;
             mDeviceInteractive = false;
             mPowerGestureIntercepted = false;
             mGoingToSleep = true;
@@ -1927,6 +1927,9 @@ public class KeyguardViewMediator implements CoreStartable,
                 doKeyguardLaterLocked(timeout);
                 mLockLater = true;
             } else if (!mLockPatternUtils.isLockScreenDisabled(currentUser)) {
+                if (wasInteractive && !mPendingLock && !mUnlockSoundPending.get()) {
+                    playSounds(true);
+                }
                 setPendingLock(true);
             }
         }
@@ -2037,9 +2040,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 Log.d(TAG, "#maybeHandlePendingLock: handling pending lock; locking keyguard.");
             }
 
-            Bundle options = new Bundle();
-            options.putBoolean(OPTION_SLEEP_LOCK_SOUND, true);
-            doKeyguardLocked(options);
+            doKeyguardLocked(null);
             setPendingLock(false);
         }
     }
@@ -3215,9 +3216,8 @@ public class KeyguardViewMediator implements CoreStartable,
 
             // Only an accepted lock starts a new sound cycle. Visibility callbacks also
             // run when an exit animation is canceled or the keyguard surface is restored.
-            if (!showUnlocked && !mUnlockSoundPending.getAndSet(true)
-                    && options != null && options.getBoolean(OPTION_SLEEP_LOCK_SOUND)) {
-                playSounds(true);
+            if (!showUnlocked) {
+                mUnlockSoundPending.set(true);
             }
             // Force if we're showing in the middle of unlocking, to ensure we end up in the
             // correct state.
@@ -3522,6 +3522,11 @@ public class KeyguardViewMediator implements CoreStartable,
                         "handleStartKeyguardExitAnimation - canceled");
                 return;
             }
+            // A surface-behind animation can also start during a reversible swipe.
+            // Only an accepted hide can consume the sound before animation completion.
+            if (mHiding) {
+                playUnlockSoundIfPending();
+            }
             mHiding = false;
             IRemoteAnimationRunner runner = mKeyguardExitAnimationRunner;
             mKeyguardExitAnimationRunner = null;
@@ -3690,17 +3695,18 @@ public class KeyguardViewMediator implements CoreStartable,
         }
     }
 
-    private void onKeyguardExitFinished(String reason) {
-        if (DEBUG) Log.d(TAG, "onKeyguardExitFinished()");
-        // only play "unlock" noises if not on a call (since the incall UI
-        // disables the keyguard)
-        // Consume once per lock cycle; mShowing may already be false while exiting.
+    private void playUnlockSoundIfPending() {
         if (!mGoingToSleep && !mPendingLock
                 && (mDeviceInteractive || mWakeAndUnlocking)
                 && mUnlockSoundPending.getAndSet(false)
                 && TelephonyManager.EXTRA_STATE_IDLE.equals(mPhoneState)) {
             playSounds(false);
         }
+    }
+
+    private void onKeyguardExitFinished(String reason) {
+        if (DEBUG) Log.d(TAG, "onKeyguardExitFinished()");
+        playUnlockSoundIfPending();
 
         setShowingLocked(false, "onKeyguardExitFinished: " + reason);
         mWakeAndUnlocking = false;
