@@ -1449,7 +1449,7 @@ constructor(
                                 sharedLayout = sharedLayout,
                                 holdExpandedContent = holdExpandedContentProvider,
                                 onCollapsedHeightChanged = onCollapsedHeightChanged,
-                                collapsedHeaderOffset = collapsedHeaderOffset,
+                                collapsedHeaderOffset = { collapsedHeaderOffset },
                                 panelSwipeProgress = panelSwipeProgressProvider,
                                 panelSwipeFromQs = panelSwipeFromQsProvider,
                                 expansionFromLeft = expansionFromLeftProvider,
