@@ -54,6 +54,33 @@ public class EdgeLightRendererTest {
     }
 
     @Test
+    public void animatedHighlightSurvivesOnEachSelectedSide() {
+        EdgeLightRenderer renderer = new EdgeLightRenderer();
+        for (String effect : new String[]{"chase", "comet"}) {
+            for (String side : SIDES) {
+                for (float phase : PHASES) {
+                    Bitmap bitmap = render(renderer, "default", effect, side, phase);
+                    for (int edge = 0; edge < 2; edge++) {
+                        int x = edge == 0 ? 3 : WIDTH - 3;
+                        boolean hasHighlight = false;
+                        for (int y = 0; y < HEIGHT; y++) {
+                            // The background track is translucent. Only the head is opaque.
+                            if (Color.alpha(bitmap.getPixel(x, y)) == 255) {
+                                hasHighlight = true;
+                                break;
+                            }
+                        }
+                        assertEquals(effect + "/" + side + "/" + phase + "/" + edge,
+                                "both".equals(side) || (edge == 0) == "left".equals(side),
+                                hasHighlight);
+                    }
+                    bitmap.recycle();
+                }
+            }
+        }
+    }
+
+    @Test
     public void frameAndDesignsIgnoreDefaultSideSelection() {
         EdgeLightRenderer renderer = new EdgeLightRenderer();
         for (String effect : EFFECTS) {
