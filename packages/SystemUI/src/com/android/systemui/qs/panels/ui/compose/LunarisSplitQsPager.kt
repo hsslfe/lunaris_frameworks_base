@@ -497,7 +497,10 @@ internal fun ContentScope.LunarisSplitQsPager(
             modifier =
                 Modifier.align(
                     if (pageIndicatorOnLeft) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
-                ).absoluteOffset(x = (2 + axQsViewModel.spacing.pageIndicatorOffset).dp * railInwardSign),
+                ).absoluteOffset(
+                    x = (2 + axQsViewModel.spacing.pageIndicatorOffset).dp * railInwardSign,
+                    y = axQsViewModel.spacing.pageIndicatorVerticalOffset.dp,
+                ),
         )
     }
 }

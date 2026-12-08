@@ -25,11 +25,13 @@ data class LunarisQsSpacing(
     val topPadding: Int = 8,
     val headerTopOffset: Int = 0,
     val pageIndicatorOffset: Int = 0,
+    val pageIndicatorVerticalOffset: Int = 0,
 ) {
     companion object {
         val TILE_GAP_RANGE = 8..28
         val SIDE_PADDING_RANGE = 8..40
         val TOP_PADDING_RANGE = 0..32
+        val PAGE_INDICATOR_VERTICAL_OFFSET_RANGE = -64..64
         val PAGE_INDICATOR_OFFSET_RANGE = -20..32
         val HEADER_TOP_OFFSET_RANGE = -64..64
     }

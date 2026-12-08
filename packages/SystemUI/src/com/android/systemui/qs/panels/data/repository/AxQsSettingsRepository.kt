@@ -501,7 +501,7 @@ constructor(
                 secureSettings
                     .observerFlow(
                         userId, TILE_GAP, SIDE_PADDING, TOP_PADDING, HEADER_TOP_OFFSET,
-                        SPLIT_QS_PAGE_INDICATOR_OFFSET,
+                        SPLIT_QS_PAGE_INDICATOR_OFFSET, SPLIT_QS_PAGE_INDICATOR_VERTICAL_OFFSET,
                     )
                     .onStart { emit(Unit) }
                     .map {
@@ -526,6 +526,14 @@ constructor(
                                         userId,
                                     )
                                     .coerceIn(LunarisQsSpacing.PAGE_INDICATOR_OFFSET_RANGE),
+                            pageIndicatorVerticalOffset =
+                                secureSettings
+                                    .getIntForUser(
+                                        SPLIT_QS_PAGE_INDICATOR_VERTICAL_OFFSET,
+                                        defaults.pageIndicatorVerticalOffset,
+                                        userId,
+                                    )
+                                    .coerceIn(LunarisQsSpacing.PAGE_INDICATOR_VERTICAL_OFFSET_RANGE),
                             headerTopOffset =
                                 secureSettings
                                     .getIntForUser(
@@ -968,6 +976,12 @@ constructor(
     fun setTopPadding(padding: Int) =
         putInt(TOP_PADDING, padding.coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE))
 
+    fun setPageIndicatorVerticalOffset(offset: Int) =
+        putInt(
+            SPLIT_QS_PAGE_INDICATOR_VERTICAL_OFFSET,
+            offset.coerceIn(LunarisQsSpacing.PAGE_INDICATOR_VERTICAL_OFFSET_RANGE),
+        )
+
     fun setPageIndicatorOffset(offset: Int) =
         putInt(SPLIT_QS_PAGE_INDICATOR_OFFSET, offset.coerceIn(LunarisQsSpacing.PAGE_INDICATOR_OFFSET_RANGE))
 
@@ -1407,6 +1421,7 @@ constructor(
         const val MIUI_QS_ANIMATION = "lunaris_qs_miui_animation"
         const val TWO_ROW_HEADER = "lunaris_qs_two_row_header"
         const val SPLIT_QS_PAGES = "lunaris_qs_split_pages"
+        const val SPLIT_QS_PAGE_INDICATOR_VERTICAL_OFFSET = "lunaris_qs_split_page_indicator_vertical_offset"
         const val SPLIT_QS_PAGE_INDICATOR_OFFSET = "lunaris_qs_split_page_indicator_offset"
         const val SPLIT_QS_PAGE_INDICATOR_ON_LEFT = "lunaris_qs_split_page_indicator_on_left"
         const val MIUI_SPLIT_QS_ANIMATION = "lunaris_qs_miui_split_animation"
