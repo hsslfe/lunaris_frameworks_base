@@ -134,7 +134,9 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     motionProgress = it.animatedValue as Float
-                    invalidate()
+                    // Keep the motion clock running through pulse gaps, but don't
+                    // record or submit new edge geometry while fully transparent.
+                    if (alpha > 0f) invalidate()
                 }
                 start()
             }
@@ -146,7 +148,17 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
                 ValueAnimator.INFINITE else 0
             interpolator = LinearInterpolator()
             addUpdateListener {
-                alpha = EdgeLightRenderer.pulseAlpha(it.animatedValue as Float, userPulseCount)
+                val nextAlpha = EdgeLightRenderer.pulseAlpha(
+                    it.animatedValue as Float, userPulseCount
+                )
+                if (nextAlpha != alpha) {
+                    val wasTransparent = alpha == 0f
+                    alpha = nextAlpha
+                    // Catch up to the current phase when a new pulse becomes visible.
+                    if (wasTransparent && nextAlpha > 0f && motionAnimator != null) {
+                        invalidate()
+                    }
+                }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
