@@ -498,7 +498,10 @@ constructor(
             .flatMapLatest { user ->
                 val defaults = LunarisQsSpacing()
                 secureSettings
-                    .observerFlow(user.id, TILE_GAP, SIDE_PADDING, TOP_PADDING, HEADER_TOP_OFFSET)
+                    .observerFlow(
+                        user.id, TILE_GAP, SIDE_PADDING, TOP_PADDING, HEADER_TOP_OFFSET,
+                        SPLIT_QS_PAGE_INDICATOR_OFFSET,
+                    )
                     .onStart { emit(Unit) }
                     .map {
                         LunarisQsSpacing(
@@ -514,6 +517,14 @@ constructor(
                                 secureSettings
                                     .getIntForUser(TOP_PADDING, defaults.topPadding, user.id)
                                     .coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE),
+                            pageIndicatorOffset =
+                                secureSettings
+                                    .getIntForUser(
+                                        SPLIT_QS_PAGE_INDICATOR_OFFSET,
+                                        defaults.pageIndicatorOffset,
+                                        user.id,
+                                    )
+                                    .coerceIn(LunarisQsSpacing.PAGE_INDICATOR_OFFSET_RANGE),
                             headerTopOffset =
                                 secureSettings
                                     .getIntForUser(
@@ -956,6 +967,9 @@ constructor(
     fun setTopPadding(padding: Int) =
         putInt(TOP_PADDING, padding.coerceIn(LunarisQsSpacing.TOP_PADDING_RANGE))
 
+    fun setPageIndicatorOffset(offset: Int) =
+        putInt(SPLIT_QS_PAGE_INDICATOR_OFFSET, offset.coerceIn(LunarisQsSpacing.PAGE_INDICATOR_OFFSET_RANGE))
+
     fun setHeaderTopOffset(offset: Int) =
         putInt(HEADER_TOP_OFFSET, offset.coerceIn(LunarisQsSpacing.HEADER_TOP_OFFSET_RANGE))
 
@@ -1391,6 +1405,7 @@ constructor(
         const val MIUI_QS_ANIMATION = "lunaris_qs_miui_animation"
         const val TWO_ROW_HEADER = "lunaris_qs_two_row_header"
         const val SPLIT_QS_PAGES = "lunaris_qs_split_pages"
+        const val SPLIT_QS_PAGE_INDICATOR_OFFSET = "lunaris_qs_split_page_indicator_offset"
         const val SPLIT_QS_PAGE_INDICATOR_ON_LEFT = "lunaris_qs_split_page_indicator_on_left"
         const val MIUI_SPLIT_QS_ANIMATION = "lunaris_qs_miui_split_animation"
         const val SHARED_QS_LAYOUT = "lunaris_qs_shared_layout"
