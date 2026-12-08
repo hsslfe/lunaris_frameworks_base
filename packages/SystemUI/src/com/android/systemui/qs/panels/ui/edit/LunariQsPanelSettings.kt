@@ -900,6 +900,16 @@ fun LunariQsPanelSettings(
                                 onSelect = { viewModel.setSplitQsPageIndicatorOnLeft(it == 1) },
                             )
                         }
+                        item("split_qs_page_indicator_offset") {
+                            SettingsSlider(
+                                title = stringResource(R.string.lunaris_qs_page_indicator_offset),
+                                summary = stringResource(R.string.lunaris_qs_page_indicator_offset_summary),
+                                value = viewModel.spacing.pageIndicatorOffset,
+                                defaultValue = defaults.pageIndicatorOffset,
+                                range = LunarisQsSpacing.PAGE_INDICATOR_OFFSET_RANGE,
+                                onValueChange = viewModel::setPageIndicatorOffset,
+                            )
+                        }
                     }
                 }
                 item("panel_swipe") {

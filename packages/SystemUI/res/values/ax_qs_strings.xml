@@ -221,4 +221,6 @@
     <string name="ax_qs_settings_media_appearance_blur">Blurred album image</string>
     <string name="ax_qs_settings_media_appearance_solid">Solid color</string>
     <string name="ax_qs_settings_media_appearance_gradient">Solid gradient</string>
+    <string name="lunaris_qs_page_indicator_offset">Page indicator horizontal offset</string>
+    <string name="lunaris_qs_page_indicator_offset_summary">Negative values move the icons toward the screen edge. Positive values move them toward the center.</string>
 </resources>

@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -495,11 +495,9 @@ internal fun ContentScope.LunarisSplitQsPager(
                     }
             },
             modifier =
-                if (pageIndicatorOnLeft) {
-                    Modifier.align(AbsoluteAlignment.CenterLeft).absolutePadding(left = 2.dp)
-                } else {
-                    Modifier.align(AbsoluteAlignment.CenterRight).absolutePadding(right = 2.dp)
-                },
+                Modifier.align(
+                    if (pageIndicatorOnLeft) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
+                ).absoluteOffset(x = (2 + axQsViewModel.spacing.pageIndicatorOffset).dp * railInwardSign),
         )
     }
 }
