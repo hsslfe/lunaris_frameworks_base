@@ -353,6 +353,7 @@ public class KeyguardViewMediator implements CoreStartable,
      * locking.
      */
     public static final String OPTION_SHOW_DISMISSIBLE = "show_dismissible";
+    private static final String OPTION_SLEEP_LOCK_SOUND = "sleep_lock_sound";
     public static final String REBOOT_MAINLINE_UPDATE = "reboot,mainline_update";
     private final DreamOverlayStateController mDreamOverlayStateController;
     private final JavaAdapter mJavaAdapter;
@@ -1762,6 +1763,8 @@ public class KeyguardViewMediator implements CoreStartable,
                     "setupLocked - keyguard service disabled");
         }
 
+        mUnlockSoundPending.set(mShowing);
+
         mKeyguardTransitions.register(
                 KeyguardService.wrap(this, getExitAnimationRunner()),
                 KeyguardService.wrap(this, getAppearAnimationRunner()),
@@ -1898,7 +1901,6 @@ public class KeyguardViewMediator implements CoreStartable,
     public void onStartedGoingToSleep(@WindowManagerPolicyConstants.OffReason int offReason) {
         if (DEBUG) Log.d(TAG, "onStartedGoingToSleep(" + offReason + ")");
         synchronized (this) {
-            final boolean wasInteractive = mDeviceInteractive;
             mDeviceInteractive = false;
             mPowerGestureIntercepted = false;
             mGoingToSleep = true;
@@ -1926,10 +1928,6 @@ public class KeyguardViewMediator implements CoreStartable,
                 mLockLater = true;
             } else if (!mLockPatternUtils.isLockScreenDisabled(currentUser)) {
                 setPendingLock(true);
-            }
-
-            if (mPendingLock && wasInteractive) {
-                playSounds(true);
             }
         }
 
@@ -2039,7 +2037,9 @@ public class KeyguardViewMediator implements CoreStartable,
                 Log.d(TAG, "#maybeHandlePendingLock: handling pending lock; locking keyguard.");
             }
 
-            doKeyguardLocked(null);
+            Bundle options = new Bundle();
+            options.putBoolean(OPTION_SLEEP_LOCK_SOUND, true);
+            doKeyguardLocked(options);
             setPendingLock(false);
         }
     }
@@ -3213,6 +3213,12 @@ public class KeyguardViewMediator implements CoreStartable,
                         + ", which means we're showing in the middle of hiding.");
             }
 
+            // Only an accepted lock starts a new sound cycle. Visibility callbacks also
+            // run when an exit animation is canceled or the keyguard surface is restored.
+            if (!showUnlocked && !mUnlockSoundPending.getAndSet(true)
+                    && options != null && options.getBoolean(OPTION_SLEEP_LOCK_SOUND)) {
+                playSounds(true);
+            }
             // Force if we're showing in the middle of unlocking, to ensure we end up in the
             // correct state.
             setShowingLocked(true, hidingOrGoingAway /* force */, "handleShowInner");
@@ -4329,10 +4335,6 @@ public class KeyguardViewMediator implements CoreStartable,
     }
 
     private void setShowingLocked(boolean showing, boolean forceCallbacks, String reason) {
-        // Repeated visibility/doze notifications do not begin another lock cycle.
-        if (showing && !mShowing) {
-            mUnlockSoundPending.set(true);
-        }
         final boolean aodShowing = mDozing && !mWakeAndUnlocking;
         final boolean notifyDefaultDisplayCallbacks = showing != mShowing || forceCallbacks;
         final boolean updateActivityLockScreenState = showing != mShowing
