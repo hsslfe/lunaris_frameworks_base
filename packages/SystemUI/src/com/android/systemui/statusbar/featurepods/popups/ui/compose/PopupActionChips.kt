@@ -103,12 +103,10 @@ fun PopupActionChips(
                     if (action.dismissOnLaunch) dismissForLaunch()
                     action.onClick()
                 },
-                modifier = Modifier.heightIn(min = if (compact) 34.dp else 48.dp),
+                modifier = Modifier.heightIn(min = if (compact) 34.dp else 36.dp),
                 border = actionBorder,
                 shape = lunarisBarButtonShape(settings.integer("card_button_shape", 20, 0, 31)),
-                contentPadding =
-                    if (compact) PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                    else PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = background,
