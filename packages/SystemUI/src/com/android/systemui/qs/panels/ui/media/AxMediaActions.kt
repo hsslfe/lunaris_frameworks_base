@@ -270,6 +270,8 @@ internal fun CoreMediaAction(
                 animatedIconAtEnd = animatedIconAtEnd,
                 buffering = buffering,
                 contentDescription = stringResource(descriptionRes),
+                showTapRipple = descriptionRes == R.string.controls_media_button_play ||
+                    descriptionRes == R.string.controls_media_button_pause,
                 transportAction = descriptionRes == R.string.controls_media_button_prev ||
                     descriptionRes == R.string.controls_media_button_next ||
                     descriptionRes == R.string.controls_media_button_play ||
@@ -402,6 +404,7 @@ internal fun MediaAction(
     contentDescription: String? = null,
     buffering: Boolean = false,
     transportAction: Boolean = false,
+    showTapRipple: Boolean = true,
 ) {
     val animationsEnabled = LocalMediaAnimationsEnabled.current
     val lockscreenTransport = LocalLockscreenMediaTransport.current
@@ -432,14 +435,14 @@ internal fun MediaAction(
                 contentAlignment = Alignment.Center,
                 modifier =
                     Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .mediaTapRipple(tapCount, enabled && animationsEnabled)
+                        .mediaTapRipple(tapCount, showTapRipple && enabled && animationsEnabled)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = interactionSource,
                             indication = ripple(bounded = true, radius = 24.dp),
                             enabled = enabled,
                         ) {
-                            tapCount++
+                            if (showTapRipple) tapCount++
                             viewModel.runAction(
                                 action,
                                 lockscreenTransport = lockscreenTransport && transportAction,

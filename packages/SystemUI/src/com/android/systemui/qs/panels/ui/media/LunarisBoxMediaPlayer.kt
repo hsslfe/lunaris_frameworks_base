@@ -364,6 +364,7 @@ private fun BoxMediaControls(
                 ) {
                     BoxMediaAction(
                         action = session?.leftAction,
+                        showTapRipple = false,
                         viewModel = viewModel,
                         interactive = interactive,
                         tint = foreground,
@@ -400,6 +401,7 @@ private fun BoxMediaControls(
                     )
                     BoxMediaAction(
                         action = session?.rightAction,
+                        showTapRipple = false,
                         viewModel = viewModel,
                         interactive = interactive,
                         tint = foreground,
@@ -427,6 +429,7 @@ private fun BoxMediaAction(
     background: Color = Color.Transparent,
     imageVector: ImageVector? = null,
     description: String? = null,
+    showTapRipple: Boolean = true,
     pressedScale: Float = 0.82f,
     progress: (() -> Float)? = null,
     animateWaves: Boolean = false,
@@ -448,13 +451,13 @@ private fun BoxMediaAction(
         )
     Box(
         modifier =
-            modifier.mediaTapRipple(tapCount, enabled && LocalMediaAnimationsEnabled.current).clickable(
+            modifier.mediaTapRipple(tapCount, showTapRipple && enabled && LocalMediaAnimationsEnabled.current).clickable(
                 interactionSource = source,
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
             ) {
-                tapCount++
+                if (showTapRipple) tapCount++
                 (action as? MediaActionModel.Action)?.let(viewModel::runAction)
             },
         contentAlignment = Alignment.Center,
