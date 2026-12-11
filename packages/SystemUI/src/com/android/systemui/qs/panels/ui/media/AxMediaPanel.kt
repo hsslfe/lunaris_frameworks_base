@@ -53,7 +53,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -393,10 +392,6 @@ private fun AxMediaCard(
             keyguardState != KeyguardState.OFF &&
             keyguardState != KeyguardState.DOZING &&
             keyguardState != KeyguardState.AOD
-    val actionRipple = remember(session?.key) { mutableIntStateOf(0) }
-    val onActionRipple: () -> Unit = remember(actionRipple) {
-        { actionRipple.intValue++ }
-    }
     val rim = lunarisQsRim(!gutsVisible && surface != AxMediaSurface.LOCKSCREEN)
     val shape = rim.surfaceShape(baseShape)
     val glowCornerRadius =
@@ -532,7 +527,7 @@ private fun AxMediaCard(
                 .fillMaxSize()
                 .clip(shape)
                 .cosMediaRipple(
-                    trigger = session?.let { Triple(it.key, it.title, it.subtitle) to actionRipple.intValue },
+                    trigger = session?.let { Triple(it.key, it.title, it.subtitle) },
                     cornerRadius = glowCornerRadius,
                     enabled = statusGlowVisible,
                     animateOnEnable = viewModel.allowGlowOnPanelShown,
@@ -752,11 +747,11 @@ private fun AxMediaCard(
                             surface = surface,
                         )
                     } else {
-                        CompositionLocalProvider(LocalMediaActionRipple provides onActionRipple, content = mediaBody)
+                        mediaBody()
                     }
                 }
             } else {
-                CompositionLocalProvider(LocalMediaActionRipple provides onActionRipple, content = mediaBody)
+                mediaBody()
             }
         }
     }

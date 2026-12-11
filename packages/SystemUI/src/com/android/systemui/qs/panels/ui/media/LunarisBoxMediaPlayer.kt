@@ -434,7 +434,6 @@ private fun BoxMediaAction(
     }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val onActionRipple = LocalMediaActionRipple.current
     val enabled = interactive && action is MediaActionModel.Action && action.onClick != null
     val scale by
         animateFloatAsState(
@@ -450,7 +449,6 @@ private fun BoxMediaAction(
                 enabled = enabled,
                 role = Role.Button,
             ) {
-                onActionRipple()
                 (action as? MediaActionModel.Action)?.let(viewModel::runAction)
             },
         contentAlignment = Alignment.Center,

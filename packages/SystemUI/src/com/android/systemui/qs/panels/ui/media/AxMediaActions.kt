@@ -96,8 +96,6 @@ import kotlinx.coroutines.launch
 
 internal val LocalMediaButtonSquish = staticCompositionLocalOf { false }
 
-internal val LocalMediaActionRipple = staticCompositionLocalOf<() -> Unit> { {} }
-
 @Composable
 internal fun MediaControls(
     session: MediaSessionModel?,
@@ -425,7 +423,6 @@ internal fun MediaAction(
     when (action) {
         is MediaActionModel.Action -> {
             val interactionSource = remember { MutableInteractionSource() }
-            val onActionRipple = LocalMediaActionRipple.current
             val enabled = interactive && action.onClick != null
             Box(
                 contentAlignment = Alignment.Center,
@@ -437,7 +434,6 @@ internal fun MediaAction(
                             indication = ripple(bounded = true, radius = 24.dp),
                             enabled = enabled,
                         ) {
-                            onActionRipple()
                             viewModel.runAction(
                                 action,
                                 lockscreenTransport = lockscreenTransport && transportAction,
