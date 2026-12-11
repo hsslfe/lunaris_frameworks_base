@@ -875,8 +875,11 @@ private fun MediaEndActionButton(
 
 /** Draw-only feedback, with no frame callbacks when the animation is idle. */
 @Composable
-private fun Modifier.mediaTapRipple(tapCount: Int): Modifier {
-    if (!LocalStatusBarMediaAppearance.current) return this
+internal fun Modifier.mediaTapRipple(
+    tapCount: Int,
+    enabled: Boolean = LocalStatusBarMediaAppearance.current,
+): Modifier {
+    if (!enabled) return this
     val progress = remember { Animatable(1f) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     LaunchedEffect(tapCount) {

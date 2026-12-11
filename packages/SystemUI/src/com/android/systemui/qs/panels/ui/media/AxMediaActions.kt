@@ -62,7 +62,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +83,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.android.systemui.axdynamicbar.ui.compose.mediaTapRipple
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.media.remedia.domain.model.MediaActionModel
@@ -423,17 +426,20 @@ internal fun MediaAction(
     when (action) {
         is MediaActionModel.Action -> {
             val interactionSource = remember { MutableInteractionSource() }
+            var tapCount by remember { mutableIntStateOf(0) }
             val enabled = interactive && action.onClick != null
             Box(
                 contentAlignment = Alignment.Center,
                 modifier =
                     Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .mediaTapRipple(tapCount, enabled && animationsEnabled)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = interactionSource,
                             indication = ripple(bounded = true, radius = 24.dp),
                             enabled = enabled,
                         ) {
+                            tapCount++
                             viewModel.runAction(
                                 action,
                                 lockscreenTransport = lockscreenTransport && transportAction,
