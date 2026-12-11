@@ -202,7 +202,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -253,7 +252,6 @@ public class KeyguardViewMediator implements CoreStartable,
             Flags.ensureKeyguardDoesTransitionStartingBugFix();
     public static final int KEYGUARD_DISPLAY_TIMEOUT_DELAY_DEFAULT = 30000;
     private static final long KEYGUARD_DONE_PENDING_TIMEOUT_MS = 3000;
-    private static final long KEYGUARD_SOUND_DEBOUNCE_MS = 300;
 
     private static final boolean DEBUG = KeyguardConstants.DEBUG;
 
@@ -531,19 +529,14 @@ public class KeyguardViewMediator implements CoreStartable,
     private boolean mHideAnimationRunning = false;
     private boolean mIsKeyguardExitAnimationCanceled = false;
 
+    private long mLastTimeSoundWasPlayed = 0;
     private SoundPool mLockSounds;
     private SoundPool mTrustedSounds;
     private int mLockSoundId;
     private int mUnlockSoundId;
-    private final AtomicBoolean mUnlockSoundPending = new AtomicBoolean();
     private int mTrustedSoundId;
     private int mLockSoundStreamId;
     private int mTrustedSoundStreamId;
-    // Accessed only on the serial UI background executor. Track the last successful
-    // lock/unlock request separately from trusted-device feedback.
-    private int mLastKeyguardSoundId;
-    private int mLastKeyguardSoundUserId = UserHandle.USER_NULL;
-    private long mLastKeyguardSoundRequestTime;
     private final float mPowerButtonY;
     private final float mWindowCornerRadius;
 
@@ -3076,11 +3069,11 @@ public class KeyguardViewMediator implements CoreStartable,
 
     private void playSound(int soundId, boolean trusted) {
         if (soundId == 0) return;
-        final int userId = mSelectedUserInteractor.getSelectedUserId();
-        final long requestedAt = mSystemClock.elapsedRealtime();
         int lockscreenSoundsEnabled = mSystemSettings.getIntForUser(LOCKSCREEN_SOUNDS_ENABLED, 1,
-                userId);
+                mSelectedUserInteractor.getSelectedUserId());
         if (lockscreenSoundsEnabled == 1) {
+            if (mSystemClock.elapsedRealtime() - mLastTimeSoundWasPlayed < 300) return;
+            mLastTimeSoundWasPlayed = mSystemClock.elapsedRealtime();
 
             // Init mAudioManager
             if (mAudioManager == null) {
@@ -3090,15 +3083,6 @@ public class KeyguardViewMediator implements CoreStartable,
             }
 
             mUiBgExecutor.execute(() -> {
-                if (userId != mSelectedUserInteractor.getSelectedUserId()) return;
-                // Suppress consecutive duplicates using request time, even if the executor
-                // is busy. A real lock-to-unlock or unlock-to-lock transition is not debounced.
-                if (!trusted && soundId == mLastKeyguardSoundId
-                        && userId == mLastKeyguardSoundUserId
-                        && requestedAt - mLastKeyguardSoundRequestTime
-                                < KEYGUARD_SOUND_DEBOUNCE_MS) {
-                    return;
-                }
                 // Stop either previous chime before starting another. Keep playback on the
                 // serial UI background executor so rapid lock/unlock events cannot overlap.
                 mLockSounds.stop(mLockSoundStreamId);
@@ -3119,12 +3103,6 @@ public class KeyguardViewMediator implements CoreStartable,
                     // Audio policy applies media volume; avoid attenuating the sample again.
                     mLockSoundStreamId = mLockSounds.play(soundId,
                             1.0f, 1.0f, 1/*priority*/, 0/*loop*/, 1.0f/*rate*/);
-                    // A failed SoundPool request must not suppress a subsequent valid sound.
-                    if (mLockSoundStreamId != 0) {
-                        mLastKeyguardSoundId = soundId;
-                        mLastKeyguardSoundUserId = userId;
-                        mLastKeyguardSoundRequestTime = requestedAt;
-                    }
                 }
             });
 
@@ -3679,13 +3657,10 @@ public class KeyguardViewMediator implements CoreStartable,
         if (DEBUG) Log.d(TAG, "onKeyguardExitFinished()");
         // only play "unlock" noises if not on a call (since the incall UI
         // disables the keyguard)
-        // Consume once per lock cycle; mShowing may already be false while exiting.
-        final boolean unlockSoundPending = mUnlockSoundPending.getAndSet(false);
-        if (unlockSoundPending
-                && TelephonyManager.EXTRA_STATE_IDLE.equals(mPhoneState)
-                && !mGoingToSleep
-                && (mDeviceInteractive || mWakeAndUnlocking)) {
-            playSounds(false);
+        if (TelephonyManager.EXTRA_STATE_IDLE.equals(mPhoneState)) {
+            if (mShowing && mDeviceInteractive) {
+                playSounds(false);
+            }
         }
 
         setShowingLocked(false, "onKeyguardExitFinished: " + reason);
@@ -4321,9 +4296,6 @@ public class KeyguardViewMediator implements CoreStartable,
     }
 
     private void setShowingLocked(boolean showing, boolean forceCallbacks, String reason) {
-        if (showing) {
-            mUnlockSoundPending.set(true);
-        }
         final boolean aodShowing = mDozing && !mWakeAndUnlocking;
         final boolean notifyDefaultDisplayCallbacks = showing != mShowing || forceCallbacks;
         final boolean updateActivityLockScreenState = showing != mShowing
