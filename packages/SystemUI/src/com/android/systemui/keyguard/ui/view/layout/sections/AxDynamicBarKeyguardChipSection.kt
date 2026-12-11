@@ -369,13 +369,16 @@ constructor(
         val dismiss = constraintLayout.findViewById<View>(dismissViewId) ?: return
         if (panelOriginalTranslationZ == null) panelOriginalTranslationZ = panel.translationZ
         if (dismissOriginalTranslationZ == null) dismissOriginalTranslationZ = dismiss.translationZ
-        val topContentZ = targets.maxOfOrNull { target ->
+        val topWidgetZ = targets.maxOfOrNull { target ->
             var child = target
             while (child.parent is View && child.parent !== constraintLayout) {
                 child = child.parent as View
             }
             if (child.parent === constraintLayout) child.z else 0f
         } ?: 0f
+        // The depth subject is a separate sibling and stays visible behind the expanded bar.
+        val depthLayer = constraintLayout.findViewById<View>(R.id.keyguard_depth_wallpaper_layer)
+        val topContentZ = maxOf(topWidgetZ, depthLayer?.z ?: 0f)
         val dismissZ = maxOf(dismissOriginalTranslationZ ?: 0f, topContentZ + 1f - dismiss.elevation)
         if (dismiss.translationZ != dismissZ) dismiss.translationZ = dismissZ
         val panelZ = maxOf(panelOriginalTranslationZ ?: 0f, dismiss.z + 1f - panel.elevation)
