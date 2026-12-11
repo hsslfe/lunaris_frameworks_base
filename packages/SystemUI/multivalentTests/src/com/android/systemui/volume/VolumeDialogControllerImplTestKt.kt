@@ -108,6 +108,7 @@ class VolumeDialogControllerImplTestKt : SysuiTestCase() {
                         fakeAudioSharingInteractor,
                         kosmos.javaAdapter,
                         mock {},
+                        dagger.Lazy { mock<VolumePanelVisibilityPolicy> {} },
                     )
                     .apply {
                         setEnableDialogs(true, true)
