@@ -36,6 +36,7 @@ enum class LunarisQsRimOption(
     CORNER_TAPER("corner_taper_tenths", 68, 1..100),
     INSET("inset_tenths", 0, 0..240),
     RADIUS("radius", -1, -1..64),
+    SURFACE_RADIUS("surface_radius", -1, -1..64),
     INTENSITY("intensity", 75, 0..100),
     DIRECTION("direction", 0, 0..360),
     SPREAD("spread", 360, 1..360),
@@ -65,5 +66,8 @@ data class LunarisQsRimSettings(
         get() = this[LunarisQsRimOption.ENABLED] != 0
 
     val cornerRadiusDp: Int
-        get() = this[LunarisQsRimOption.RADIUS]
+        get() = this[if (enabled) LunarisQsRimOption.RADIUS else LunarisQsRimOption.SURFACE_RADIUS]
+
+    fun withoutRim(): LunarisQsRimSettings =
+        if (enabled) copy(values = values - LunarisQsRimOption.ENABLED) else this
 }

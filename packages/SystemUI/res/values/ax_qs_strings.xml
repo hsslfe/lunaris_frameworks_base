@@ -153,6 +153,7 @@
     <string name="ax_qs_settings_rim_corner_taper">Corner taper power</string>
     <string name="ax_qs_settings_rim_decimal">%1$.1f</string>
     <string name="ax_qs_settings_rim_inset">Inset from edge</string>
+    <string name="ax_qs_settings_surface_radius">Universal corner radius</string>
     <string name="ax_qs_settings_rim_radius">Corner radius</string>
     <string name="ax_qs_settings_rim_match_surface">Match surface</string>
     <string name="ax_qs_settings_rim_intensity">Intensity</string>
