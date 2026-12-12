@@ -91,7 +91,8 @@ public class BundleHeaderBlurView extends View {
     }
 
     public boolean isBackgroundActive() {
-        return mBlurEnabled && mBlurRenderer.isCrossWindowBlurActive();
+        return (mBlurEnabled && mBlurRenderer.isCrossWindowBlurActive())
+                || mBlurRenderer.hasStaticEffects();
     }
 
     public void setAxBlurEnabled(boolean enabled) {
