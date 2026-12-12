@@ -531,12 +531,14 @@ public class KeyguardViewMediator implements CoreStartable,
 
     private long mLastTimeSoundWasPlayed = 0;
     private SoundPool mLockSounds;
-    private SoundPool mTrustedSounds;
+    private SoundPool mSystemSounds;
+    private int mSystemLockId;
+    private int mSystemUnlockId;
     private int mLockSoundId;
     private int mUnlockSoundId;
     private int mTrustedSoundId;
     private int mLockSoundStreamId;
-    private int mTrustedSoundStreamId;
+    private int mSystemSoundStreamId;
     private final float mPowerButtonY;
     private final float mWindowCornerRadius;
 
@@ -1775,8 +1777,8 @@ public class KeyguardViewMediator implements CoreStartable,
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                                 .build())
                 .build();
-        // Keep the trusted-device chime on the system stream with its existing attenuation.
-        mTrustedSounds = new SoundPool.Builder()
+        // Preload both routes so volume changes take effect without reloading on a keyguard event.
+        mSystemSounds = new SoundPool.Builder()
                 .setMaxStreams(1)
                 .setAudioAttributes(
                         new AudioAttributes.Builder()
@@ -1787,6 +1789,7 @@ public class KeyguardViewMediator implements CoreStartable,
         String soundPath = Settings.Global.getString(cr, Settings.Global.LOCK_SOUND);
         if (soundPath != null) {
             mLockSoundId = mLockSounds.load(soundPath, 1);
+            mSystemLockId = mSystemSounds.load(soundPath, 1);
         }
         if (soundPath == null || mLockSoundId == 0) {
             Log.w(TAG, "failed to load lock sound from " + soundPath);
@@ -1794,13 +1797,14 @@ public class KeyguardViewMediator implements CoreStartable,
         soundPath = Settings.Global.getString(cr, Settings.Global.UNLOCK_SOUND);
         if (soundPath != null) {
             mUnlockSoundId = mLockSounds.load(soundPath, 1);
+            mSystemUnlockId = mSystemSounds.load(soundPath, 1);
         }
         if (soundPath == null || mUnlockSoundId == 0) {
             Log.w(TAG, "failed to load unlock sound from " + soundPath);
         }
         soundPath = Settings.Global.getString(cr, Settings.Global.TRUSTED_SOUND);
         if (soundPath != null) {
-            mTrustedSoundId = mTrustedSounds.load(soundPath, 1);
+            mTrustedSoundId = mSystemSounds.load(soundPath, 1);
         }
         if (soundPath == null || mTrustedSoundId == 0) {
             Log.w(TAG, "failed to load trusted sound from " + soundPath);
@@ -3064,13 +3068,13 @@ public class KeyguardViewMediator implements CoreStartable,
     }
 
     private void playSounds(boolean locked) {
-        playSound(locked ? mLockSoundId : mUnlockSoundId, false /* trusted */);
+        playSound(locked, false /* trusted */);
     }
 
-    private void playSound(int soundId, boolean trusted) {
-        if (soundId == 0) return;
-        int lockscreenSoundsEnabled = mSystemSettings.getIntForUser(LOCKSCREEN_SOUNDS_ENABLED, 1,
-                mSelectedUserInteractor.getSelectedUserId());
+    private void playSound(boolean locked, boolean trusted) {
+        final int userId = mSelectedUserInteractor.getSelectedUserId();
+        int lockscreenSoundsEnabled = mSystemSettings.getIntForUser(
+                LOCKSCREEN_SOUNDS_ENABLED, 1, userId);
         if (lockscreenSoundsEnabled == 1) {
             if (mSystemClock.elapsedRealtime() - mLastTimeSoundWasPlayed < 300) return;
             mLastTimeSoundWasPlayed = mSystemClock.elapsedRealtime();
@@ -3083,26 +3087,36 @@ public class KeyguardViewMediator implements CoreStartable,
             }
 
             mUiBgExecutor.execute(() -> {
+                if (userId != mSelectedUserInteractor.getSelectedUserId()) return;
+                final boolean followMedia = !trusted && mSystemSettings.getIntForUser(
+                        "lock_sound_follow_media", 1, userId) != 0;
+                final int soundId;
+                final float gain;
+                if (trusted) {
+                    soundId = mTrustedSoundId;
+                    gain = mTrustedSoundVolume;
+                } else if (followMedia) {
+                    soundId = locked ? mLockSoundId : mUnlockSoundId;
+                    gain = 1f;
+                } else {
+                    soundId = locked ? mSystemLockId : mSystemUnlockId;
+                    int percent = mSystemSettings.getIntForUser(
+                            locked ? "lock_sound_volume" : "unlock_sound_volume", 50, userId);
+                    gain = Math.max(0, Math.min(100, percent)) / 100f;
+                }
                 // Stop either previous chime before starting another. Keep playback on the
                 // serial UI background executor so rapid lock/unlock events cannot overlap.
                 mLockSounds.stop(mLockSoundStreamId);
-                mTrustedSounds.stop(mTrustedSoundStreamId);
+                mSystemSounds.stop(mSystemSoundStreamId);
 
-                // Preserve silent/vibrate and DND suppression for these UI sounds, even though
-                // lock/unlock playback now follows the media stream's volume and routing.
-                if (mAudioManager.isStreamMute(mUiSoundsStreamType)
+                if (soundId == 0 || gain == 0f || mAudioManager.isStreamMute(mUiSoundsStreamType)
                         || (!trusted && mAudioManager.isStreamMute(AudioManager.STREAM_SYSTEM))) {
                     return;
                 }
-
-                if (trusted) {
-                    mTrustedSoundStreamId = mTrustedSounds.play(soundId,
-                            mTrustedSoundVolume, mTrustedSoundVolume,
-                            1/*priority*/, 0/*loop*/, 1.0f/*rate*/);
+                if (followMedia) {
+                    mLockSoundStreamId = mLockSounds.play(soundId, gain, gain, 1, 0, 1f);
                 } else {
-                    // Audio policy applies media volume; avoid attenuating the sample again.
-                    mLockSoundStreamId = mLockSounds.play(soundId,
-                            1.0f, 1.0f, 1/*priority*/, 0/*loop*/, 1.0f/*rate*/);
+                    mSystemSoundStreamId = mSystemSounds.play(soundId, gain, gain, 1, 0, 1f);
                 }
             });
 
@@ -3110,7 +3124,7 @@ public class KeyguardViewMediator implements CoreStartable,
     }
 
     private void playTrustedSound() {
-        playSound(mTrustedSoundId, true /* trusted */);
+        playSound(false /* locked */, true /* trusted */);
     }
 
     private void updateActivityLockScreenState(boolean showing, boolean aodShowing, String reason) {
