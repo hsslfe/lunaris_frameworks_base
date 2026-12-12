@@ -62,7 +62,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,6 +76,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import com.android.systemui.qs.composefragment.cosMediaRipple
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.android.systemui.axdynamicbar.shared.IslandActions
@@ -172,7 +173,7 @@ internal fun StyledMediaCard(event: IslandEvent.Media, interactor: IslandActions
                 modifier = Modifier.matchParentSize(),
             )
             if (statusBarMedia) {
-                MediaTrackWave(event, accent, style, 14.dp, Modifier.matchParentSize())
+                MediaTrackWave(event, style, 14.dp, Modifier.matchParentSize())
             }
             MediaExpandedContent(
                 event = visualEvent,
@@ -212,7 +213,7 @@ internal fun MediaExpanded(
             modifier = Modifier.matchParentSize(),
         )
         if (statusBarMedia) {
-            MediaTrackWave(event, accent, style, 10.dp, Modifier.matchParentSize())
+            MediaTrackWave(event, style, 10.dp, Modifier.matchParentSize())
         }
         MediaExpandedContent(visualEvent, interactor, style, Modifier.padding(10.dp))
     }
@@ -373,20 +374,24 @@ private fun FlippingMediaArtwork(
         derivedStateOf { progress.value < .5f }
     }
 
-    LaunchedEffect(event.packageName, artworkSize, incoming) {
-        if (incoming === current) return@LaunchedEffect
-        // On a rapid skip, continue from the face actually visible on screen.
+    // Only the track owns the animation. Position callbacks and higher resolution
+    // covers can replace the destination face without restarting the rotation.
+    val track = Triple(event.packageName, event.track, event.artist)
+    var lastTrack by remember(progress) { mutableStateOf(track) }
+    SideEffect {
+        if (track == lastTrack) current = incoming
+    }
+    LaunchedEffect(progress, track) {
+        if (track == lastTrack) return@LaunchedEffect
+        lastTrack = track
         val visible = if (progress.value < .5f) previous ?: current else current
-        if (incoming == null || visible == null || incoming === visible ||
-            !ValueAnimator.areAnimatorsEnabled()
-        ) {
+        current = incoming
+        if (incoming == null || visible == null || !ValueAnimator.areAnimatorsEnabled()) {
             progress.snapTo(1f)
-            current = incoming
             previous = null
             return@LaunchedEffect
         }
         previous = visible
-        current = incoming
         progress.snapTo(0f)
         progress.animateTo(
             1f,
@@ -453,6 +458,7 @@ private fun MediaControls(
             color = tonalBg,
             modifier = Modifier
                 .size(ControlButtonSize)
+                .mediaTapRipple(prevToggleCount)
                 .squishAnimation(prevToggleCount),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -498,6 +504,7 @@ private fun MediaControls(
             color = tonalBg,
             modifier = Modifier
                 .size(ControlButtonSize)
+                .mediaTapRipple(nextToggleCount)
                 .squishAnimation(nextToggleCount),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -875,8 +882,11 @@ private fun MediaEndActionButton(
 
 /** Draw-only feedback, with no frame callbacks when the animation is idle. */
 @Composable
-private fun Modifier.mediaTapRipple(tapCount: Int): Modifier {
-    if (!LocalStatusBarMediaAppearance.current) return this
+internal fun Modifier.mediaTapRipple(
+    tapCount: Int,
+    enabled: Boolean = LocalStatusBarMediaAppearance.current,
+): Modifier {
+    if (!enabled) return this
     val progress = remember { Animatable(1f) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     LaunchedEffect(tapCount) {
@@ -906,46 +916,25 @@ private fun Modifier.mediaTapRipple(tapCount: Int): Modifier {
 @Composable
 private fun MediaTrackWave(
     event: IslandEvent.Media,
-    accent: Color,
     style: LockscreenMediaStyle,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     modifier: Modifier,
 ) {
-    val track = Triple(event.packageName, event.track, event.artist)
-    var previousTrack by remember { mutableStateOf(track) }
-    val progress = remember { Animatable(1f) }
-    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    LaunchedEffect(track) {
-        if (track == previousTrack) return@LaunchedEffect
-        previousTrack = track
-        if (!ValueAnimator.areAnimatorsEnabled()) {
-            progress.snapTo(1f)
-        } else {
-            progress.snapTo(0f)
-            progress.animateTo(
-                1f,
-                tween(MediaInteractionEffects.TRACK_DURATION_MS, easing = LinearEasing),
-            )
-        }
-    }
     val artworkHalf = when (style) {
         LockscreenMediaStyle.ALBUM_ART -> 38.dp
         LockscreenMediaStyle.COS -> 28.dp
         LockscreenMediaStyle.ONE_UI -> 16.dp
         else -> AlbumArtSize / 2
     }
-    Box(modifier.drawBehind {
-        val t = progress.value
-        if (t < 1f && ValueAnimator.areAnimatorsEnabled()) {
-            drawIntoCanvas {
-                MediaInteractionEffects.drawTrack(
-                    it.nativeCanvas, paint, size.width, size.height,
-                    (horizontalPadding + artworkHalf).toPx(), (10.dp + artworkHalf).toPx(),
-                    density, t, accent.toArgb(),
-                )
-            }
-        }
-    })
+    Box(
+        modifier.cosMediaRipple(
+            trigger = Triple(event.packageName, event.track, event.artist),
+            cornerRadius = RadiusCard,
+            enabled = ValueAnimator.areAnimatorsEnabled(),
+            origin = DpOffset(horizontalPadding + artworkHalf, 10.dp + artworkHalf),
+            animateOnEnable = false,
+        )
+    )
 }
 
 @Composable

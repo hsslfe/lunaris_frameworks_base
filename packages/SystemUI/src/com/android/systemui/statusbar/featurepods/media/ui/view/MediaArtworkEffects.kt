@@ -32,6 +32,8 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import com.android.systemui.media.controls.ui.drawable.MediaInteractionEffects
+import com.android.systemui.qs.composefragment.MediaRipple
+import com.android.systemui.qs.composefragment.MediaRippleHolder
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -61,7 +63,8 @@ internal class MediaArtworkEffects(private val resources: Resources) {
     private var trackKey: String? = null
     private var primed = false
     private var flipStart = -MediaInteractionEffects.ARTWORK_FLIP_DURATION_MS.toLong()
-    private var waveStart = -1150L
+    private val rippleHolder = MediaRippleHolder()
+    private var waveStart = -MediaRipple.DURATION_MS.toLong()
     private var accentStart = -500L
     private var accentFrom = Color.WHITE
     private var accentTo = Color.WHITE
@@ -156,7 +159,7 @@ internal class MediaArtworkEffects(private val resources: Resources) {
         }
         paint.shader = null
         paint.alpha = 255
-        if (animate) drawWave(canvas, width, height, now, tone)
+        if (animate) drawWave(canvas, width, height, now)
     }
 
     private fun buildShaders(accent: Int, height: Float) {
@@ -197,11 +200,12 @@ internal class MediaArtworkEffects(private val resources: Resources) {
         }
     }
 
-    private fun drawWave(canvas: Canvas, width: Float, height: Float, now: Long, tone: Int) {
-        val progress = (now - waveStart) / MediaInteractionEffects.TRACK_DURATION_MS.toFloat()
-        MediaInteractionEffects.drawTrack(
-            canvas, paint, width, height, 46f * density, 46f * density, density, progress, tone,
-        )
+    private fun drawWave(canvas: Canvas, width: Float, height: Float, now: Long) {
+        val progress = (now - waveStart) / MediaRipple.DURATION_MS.toFloat()
+        if (progress !in 0f..<1f || !canvas.isHardwareAccelerated || width <= 0 || height <= 0) return
+        val center = 46f * density
+        // The parent clips this canvas to the configured island shape.
+        rippleHolder.getOrCreate()?.draw(canvas, width, height, 0f, center, center, progress)
     }
 
     fun drawArtwork(canvas: Canvas, rowAlpha: Float, now: Long) {
