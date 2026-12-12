@@ -210,6 +210,7 @@ internal fun AnimatedVisibilityScope.IndependentNowBarExpandedContent(
     allEvents: List<IslandEvent>,
     interactor: IslandActions,
     onCollapse: () -> Unit,
+    onOpenNotification: (IslandEvent.Notification) -> Unit,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
     cosTileBackground: Boolean = false,
     hideNotificationContent: Boolean = false,
@@ -271,7 +272,7 @@ internal fun AnimatedVisibilityScope.IndependentNowBarExpandedContent(
                             // Never retain private content from the collapsing panel snapshot.
                             val current = allEvents.firstOrNull { it.id == event.id } as? IslandEvent.Notification
                             if (current != null) {
-                                KeyguardNotificationPanel(current, interactor, onCollapse, hideNotificationContent)
+                                KeyguardNotificationPanel(current, onOpenNotification, hideNotificationContent)
                             } else {
                                 LaunchedEffect(event.id) { onCollapse() }
                             }
@@ -1169,8 +1170,7 @@ private fun KeyguardAudioRecordingPanel(event: IslandEvent.AudioRecording, inter
 @Composable
 private fun KeyguardNotificationPanel(
     event: IslandEvent.Notification,
-    interactor: IslandActions,
-    onCollapse: () -> Unit,
+    onOpenNotification: (IslandEvent.Notification) -> Unit,
     hideNotificationContent: Boolean,
 ) {
     val colors = rememberIslandColors(event)
@@ -1236,10 +1236,7 @@ private fun KeyguardNotificationPanel(
                     contentColor = colors.onAccent,
                     backgroundColor = colors.accent,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        onCollapse()
-                        interactor.launchNotificationDismissingKeyguard(event)
-                    },
+                    onClick = { onOpenNotification(event) },
                 )
             }
         }
