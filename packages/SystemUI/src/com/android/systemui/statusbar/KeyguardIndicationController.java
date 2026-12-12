@@ -190,8 +190,8 @@ public class KeyguardIndicationController {
     private FaceUnlockImageView mFaceIconView;
     private KeyguardIndicationTextView mTopIndicationView;
     private KeyguardIndicationTextView mLockScreenIndicationView;
-    // Observe the actual text, not queued indications: the compact Now Bar
-    // battery pill must yield only while an indication is on screen.
+    // Observe displayed and actively transitioning text so the compact Now Bar
+    // battery can leave before the first indication becomes visible.
     private final List<LockScreenTextListener> mLockScreenTextListeners = new ArrayList<>();
     private final TextWatcher mLockScreenTextWatcher = new TextWatcher() {
         @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -351,7 +351,8 @@ public class KeyguardIndicationController {
         return mVisible && !mDozing && !mSuppressIndication
                 && mLockScreenIndicationView != null
                 && mLockScreenIndicationView.getVisibility() == View.VISIBLE
-                && !TextUtils.isEmpty(mLockScreenIndicationView.getText());
+                && (!TextUtils.isEmpty(mLockScreenIndicationView.getText())
+                        || !TextUtils.isEmpty(mLockScreenIndicationView.getMessage()));
     }
 
     public void addLockScreenTextListener(LockScreenTextListener listener) {
@@ -578,6 +579,7 @@ public class KeyguardIndicationController {
     public void setIndicationArea(ViewGroup indicationArea) {
         if (mLockScreenIndicationView != null) {
             mLockScreenIndicationView.removeTextChangedListener(mLockScreenTextWatcher);
+            mLockScreenIndicationView.setIndicationChangeListener(null);
         }
         mIndicationArea = indicationArea;
         mTopIndicationView = indicationArea.findViewById(R.id.keyguard_indication_text);
@@ -609,6 +611,8 @@ public class KeyguardIndicationController {
         );
         if (mLockScreenIndicationView != null) {
             mLockScreenIndicationView.addTextChangedListener(mLockScreenTextWatcher);
+            mLockScreenIndicationView.setIndicationChangeListener(
+                    this::notifyLockScreenTextListeners);
         }
         updateDeviceEntryIndication(false /* animate */);
         notifyLockScreenTextListeners();
