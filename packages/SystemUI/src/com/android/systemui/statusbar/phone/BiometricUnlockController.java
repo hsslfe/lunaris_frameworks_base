@@ -469,12 +469,27 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
         Trace.endSection();
     }
 
+    private boolean shouldDeferAuthentication(BiometricSourceType source) {
+        if (!mUpdateMonitor.isGoingToSleep()) {
+            return false;
+        }
+
+        // Launcher can finish its screen-off animation before the monitor clears its
+        // sleep flag. Once asleep, there is no remaining sleep callback to replay a match.
+        boolean finishedLauncherSleep = source == BiometricSourceType.FINGERPRINT
+                && mWakefulnessLifecycle.getWakefulness() == WakefulnessLifecycle.WAKEFULNESS_ASLEEP
+                && mWakefulnessLifecycle.getLastSleepReason()
+                        == PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE
+                && !mUpdateMonitor.isDeviceInteractive();
+        return !finishedLauncherSleep;
+    }
+
     @Override
     public void onBiometricAuthenticated(int userId, BiometricSourceType biometricSourceType,
             boolean isStrongBiometric) {
         Trace.beginSection("BiometricUnlockController#onBiometricAuthenticated");
         try {
-            if (mUpdateMonitor.isGoingToSleep()) {
+            if (shouldDeferAuthentication(biometricSourceType)) {
                 mLogger.deferringAuthenticationDueToSleep(userId,
                         biometricSourceType,
                         mPendingAuthenticated != null);
