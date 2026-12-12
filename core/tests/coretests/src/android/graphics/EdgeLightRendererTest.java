@@ -102,6 +102,71 @@ public class EdgeLightRendererTest {
         }
     }
 
+    @Test
+    public void cachedPathsMatchFreshRendererAcrossSettingsAndPhases() {
+        EdgeLightRenderer renderer = new EdgeLightRenderer();
+        String[] styles = {"default", "rounded", "waves_around", "strings_around",
+                "default", "side_lights", "bubble_particles", "serial_lights", "rounded"};
+        for (String style : styles) {
+            for (String effect : new String[]{"none", "breathing", "wave"}) {
+                for (String side : SIDES) {
+                    for (float phase : new float[]{0.13f, 0.63f}) {
+                        Bitmap cached = render(renderer, style, effect, side, phase);
+                        Bitmap fresh = render(new EdgeLightRenderer(), style, effect, side, phase);
+                        assertTrue(style + "/" + effect + "/" + side + "/" + phase,
+                                fresh.sameAs(cached));
+                        cached.recycle();
+                        fresh.recycle();
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void cachedWaveSamplesRefreshWhenBoundsChange() {
+        EdgeLightRenderer renderer = new EdgeLightRenderer();
+        for (String style : new String[]{"waves_around", "strings_around", "rounded", "default"}) {
+            Bitmap initial = render(renderer, style, "wave", "both", 0.13f);
+            initial.recycle();
+            renderer.setBounds(WIDTH + 20, HEIGHT + 40, RADII);
+            Bitmap resized = Bitmap.createBitmap(WIDTH + 20, HEIGHT + 40,
+                    Bitmap.Config.ARGB_8888);
+            renderer.draw(new Canvas(resized), 0.63f);
+            EdgeLightRenderer fresh = new EdgeLightRenderer();
+            fresh.configure(style, "wave", 6f, 35, 30, 50, 0, 0.15f, 0.5f);
+            fresh.setSide("both");
+            fresh.setColor(Color.WHITE, false);
+            fresh.setBounds(WIDTH + 20, HEIGHT + 40, RADII);
+            Bitmap expected = Bitmap.createBitmap(WIDTH + 20, HEIGHT + 40,
+                    Bitmap.Config.ARGB_8888);
+            fresh.draw(new Canvas(expected), 0.63f);
+            assertTrue(style, expected.sameAs(resized));
+            resized.recycle();
+            expected.recycle();
+        }
+    }
+
+    @Test
+    public void solidSpotsAfterRainbowMatchFreshRenderer() {
+        EdgeLightRenderer renderer = new EdgeLightRenderer();
+        for (String style : new String[]{"side_lights", "bubble_particles", "serial_lights"}) {
+            renderer.configure(style, "none", 6f, 35, 30, 50, 0, 0.15f, 0.5f);
+            renderer.setSide("both");
+            renderer.setColor(Color.WHITE, true);
+            renderer.setBounds(WIDTH, HEIGHT, RADII);
+            Bitmap rainbow = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+            renderer.draw(new Canvas(rainbow), 0.37f);
+            rainbow.recycle();
+
+            Bitmap cached = render(renderer, style, "none", "both", 0.63f);
+            Bitmap fresh = render(new EdgeLightRenderer(), style, "none", "both", 0.63f);
+            assertTrue(style, fresh.sameAs(cached));
+            cached.recycle();
+            fresh.recycle();
+        }
+    }
+
     private static void assertSideIndependent(EdgeLightRenderer renderer, String style,
             String effect) {
         Bitmap both = render(renderer, style, effect, "both", 0.37f);
