@@ -320,7 +320,9 @@ constructor(
     private var wallpaperZoomAnimator: ValueAnimator? = null
     private var hasPendingScreenOnWallpaperZoom = false
     private val setScreenOnWallpaperZoomRunnable = Runnable {
-        setKeyguardWallpaperZoom(LOCKSCREEN_WALLPAPER_ZOOM)
+        if (hasPendingScreenOnWallpaperZoom && !keyguardStateController.isKeyguardGoingAway) {
+            setKeyguardWallpaperZoom(LOCKSCREEN_WALLPAPER_ZOOM)
+        }
     }
 
     /** Rounded corner radius to apply to the surface behind the keyguard. */
@@ -496,7 +498,11 @@ constructor(
 
     override fun onStartedWakingUp() {
         cancelWallpaperZoomAnimator()
-        hasPendingScreenOnWallpaperZoom = keyguardStateController.isShowing
+        hasPendingScreenOnWallpaperZoom =
+            keyguardStateController.isShowing &&
+                !keyguardStateController.isKeyguardGoingAway &&
+                !playingCannedUnlockAnimation &&
+                !biometricUnlockControllerLazy.get().isWakeAndUnlock
         if (hasPendingScreenOnWallpaperZoom) {
             keyguardViewController.viewRootImpl.view?.postOnAnimation(
                 setScreenOnWallpaperZoomRunnable
