@@ -106,6 +106,9 @@ public class StatusBarManager {
     /** @hide */
     public static final int DISABLE_ONGOING_CALL_CHIP = View.STATUS_BAR_DISABLE_ONGOING_CALL_CHIP;
 
+    /** Hide status bar content for Launcher without changing app insets. @hide */
+    public static final int DISABLE_LAUNCHER_STATUS_BAR = 0x08000000;
+
     /** @hide */
     @Deprecated
     public static final int DISABLE_NAVIGATION =
@@ -118,7 +121,7 @@ public class StatusBarManager {
     public static final int DISABLE_MASK = DISABLE_EXPAND | DISABLE_NOTIFICATION_ICONS
             | DISABLE_NOTIFICATION_ALERTS | DISABLE_NOTIFICATION_TICKER
             | DISABLE_SYSTEM_INFO | DISABLE_RECENT | DISABLE_HOME | DISABLE_BACK | DISABLE_CLOCK
-            | DISABLE_SEARCH | DISABLE_ONGOING_CALL_CHIP;
+            | DISABLE_SEARCH | DISABLE_ONGOING_CALL_CHIP | DISABLE_LAUNCHER_STATUS_BAR;
 
     /** @hide */
     @Target(ElementType.TYPE_USE)
@@ -134,7 +137,8 @@ public class StatusBarManager {
             DISABLE_BACK,
             DISABLE_CLOCK,
             DISABLE_SEARCH,
-            DISABLE_ONGOING_CALL_CHIP
+            DISABLE_ONGOING_CALL_CHIP,
+            DISABLE_LAUNCHER_STATUS_BAR
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface DisableFlags {}

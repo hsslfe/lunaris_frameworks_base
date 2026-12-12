@@ -26,6 +26,7 @@ import android.app.StatusBarManager.DISABLE_EXPAND
 import android.app.StatusBarManager.DISABLE_HOME
 import android.app.StatusBarManager.DISABLE_NOTIFICATION_ALERTS
 import android.app.StatusBarManager.DISABLE_NOTIFICATION_ICONS
+import android.app.StatusBarManager.DISABLE_LAUNCHER_STATUS_BAR
 import android.app.StatusBarManager.DISABLE_ONGOING_CALL_CHIP
 import android.app.StatusBarManager.DISABLE_RECENT
 import android.app.StatusBarManager.DISABLE_SEARCH
@@ -182,7 +183,8 @@ private val defaultDisable1FlagsList: List<DisableFlagsLogger.DisableFlag> = lis
         DisableFlagsLogger.DisableFlag(DISABLE_CLOCK, 'C', 'c'),
         DisableFlagsLogger.DisableFlag(DISABLE_RECENT, 'R', 'r'),
         DisableFlagsLogger.DisableFlag(DISABLE_SEARCH, 'S', 's'),
-        DisableFlagsLogger.DisableFlag(DISABLE_ONGOING_CALL_CHIP, 'O', 'o')
+        DisableFlagsLogger.DisableFlag(DISABLE_ONGOING_CALL_CHIP, 'O', 'o'),
+        DisableFlagsLogger.DisableFlag(DISABLE_LAUNCHER_STATUS_BAR, 'L', 'l')
 )
 
 private val defaultDisable2FlagsList: List<DisableFlagsLogger.DisableFlag> = listOf(
