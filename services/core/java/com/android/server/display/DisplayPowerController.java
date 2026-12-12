@@ -514,6 +514,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
     static final int SCREEN_OFF_PEEL = 14;
     static final int SCREEN_OFF_RIPPLE = 15;
     private int mScreenOffAnimation = SCREEN_OFF_FADE;
+    private int mLastOffStyle = -1;
 
     // True if this DisplayPowerController has been stopped and should no longer be running.
     private boolean mStopped;
@@ -1158,6 +1159,22 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
     }
 
     private boolean prepareScreenOffAnimation() {
+        // Sample once per transition. Never overwrite the user's manual selection.
+        final android.content.ContentResolver resolver = mContext.getContentResolver();
+        final boolean shuffle = Settings.System.getIntForUser(resolver,
+                "lunaris_screen_off_shuffle", 0, UserHandle.USER_CURRENT) == 1;
+        if (shuffle) {
+            final int count = SCREEN_OFF_RIPPLE + 1;
+            final int draw = java.util.concurrent.ThreadLocalRandom.current()
+                    .nextInt(mLastOffStyle < 0 ? count : count - 1);
+            mScreenOffAnimation = mLastOffStyle >= 0 && draw >= mLastOffStyle ? draw + 1 : draw;
+        } else {
+            mScreenOffAnimation = readScreenOffAnimationSetting();
+        }
+        final int speed = Settings.System.getIntForUser(resolver,
+                "lunaris_screen_off_speed", 0, UserHandle.USER_CURRENT);
+        mColorFadeOffAnimator.setDuration(COLOR_FADE_OFF_ANIMATION_DURATION_MILLIS
+                * (speed == 1 ? 75 : speed == 2 ? 135 : 100) / 100);
         // Nothing is prepared at this point (screen is on, level is 1), so a pending
         // animator switch can be applied safely now.
         updateScreenStateAnimator();
@@ -2640,6 +2657,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                     && prepareScreenOffAnimation()
                     && mPowerState.getScreenState() != Display.STATE_OFF) {
                 // Perform the screen off animation.
+                mLastOffStyle = mScreenOffAnimation;
                 mColorFadeOffAnimator.start();
             } else {
                 // Skip the screen off animation and add a black surface to hide the

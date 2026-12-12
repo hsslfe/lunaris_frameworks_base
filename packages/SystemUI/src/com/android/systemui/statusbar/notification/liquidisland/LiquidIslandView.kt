@@ -149,6 +149,12 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
 
     private val surfaceColor =
         context.getColor(com.android.internal.R.color.materialColorSurfaceContainerLowest)
+    // A dark Material surface at 92% opacity looks indistinguishable from Surface dark
+    // over an OLED background. Give the unblurred glass a cool, lifted base instead.
+    private val darkGlass = resources.configuration.isNightModeActive
+    private val fallbackGlass =
+        if (darkGlass) Color.argb(0xD6, 0x45, 0x49, 0x5A)
+        else Color.argb(0xDF, 0xEA, 0xED, 0xF7)
     private val glassColor =
         ColorUtils.setAlphaComponent(
             context.getColor(com.android.internal.R.color.materialColorSurfaceContainer),
@@ -1085,9 +1091,16 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
                             (GLASS_FALLBACK_ALPHA * (1f - blurAlpha)).roundToInt(),
                         )
                     } else {
-                        glassColor
+                        fallbackGlass
                     }
-                renderer.draw(canvas, shape, fill, GLASS_RIM, GLASS_GLOSS)
+                // The SDK can draw static tint/rim without a cross-window blur surface.
+                val frosted = !drewBlur || !blur.isCrossWindowBlurActive()
+                val base = if (frosted && drewBlur) {
+                    ColorUtils.setAlphaComponent(fallbackGlass, 0xB8)
+                } else fill
+                renderer.draw(canvas, shape, base,
+                    if (frosted) 0.34f else GLASS_RIM,
+                    if (frosted) 0.38f else GLASS_GLOSS)
             }
         }
     }
