@@ -13,6 +13,7 @@ import com.android.systemui.axdynamicbar.model.IslandState
 import com.android.systemui.axdynamicbar.model.IslandUiState
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.axdynamicbar.shared.IslandActions
+import com.android.systemui.bouncer.data.repository.KeyguardBouncerRepository
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
@@ -40,6 +41,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -67,6 +70,7 @@ constructor(
     qsSettings: AxQsSettingsRepository,
     private val statusBarStateController: StatusBarStateController,
     private val keyguardStateController: KeyguardStateController,
+    bouncerRepository: KeyguardBouncerRepository,
     val sliderHapticsViewModelFactory: SliderHapticsViewModel.Factory,
     private val activityStarter: ActivityStarter,
     private val indicationController: KeyguardIndicationController,
@@ -135,8 +139,16 @@ constructor(
     val isOnKeyguard: StateFlow<Boolean> = _isOnKeyguard.asStateFlow()
     private val _isKeyguardFadingAway = MutableStateFlow(false)
     val isKeyguardFadingAway: StateFlow<Boolean> = _isKeyguardFadingAway.asStateFlow()
-    private val _isBouncerShowing = MutableStateFlow(false)
-    val isBouncerShowing: StateFlow<Boolean> = _isBouncerShowing.asStateFlow()
+    private val primaryBouncerShowing = MutableStateFlow(false)
+    // Fingerprint authentication can use the alternate bouncer without showing the PIN UI.
+    val isBouncerShowing: StateFlow<Boolean> =
+        combine(primaryBouncerShowing, bouncerRepository.alternateBouncerVisible) { primary, alternate ->
+            primary || alternate
+        }.stateIn(
+            applicationScope,
+            SharingStarted.Eagerly,
+            keyguardStateController.isPrimaryBouncerShowing || bouncerRepository.alternateBouncerVisible.value,
+        )
     private val _isDozing = MutableStateFlow(statusBarStateController.isDozing)
     val isDozing: StateFlow<Boolean> = _isDozing.asStateFlow()
     private val _dozeAmount = MutableStateFlow(0f)
@@ -261,7 +273,7 @@ constructor(
         repository.setNowBarLockscreenActive(_isOnKeyguard.value && !_isDozing.value)
         prioritizeMusicOnKeyguardEntry = _isOnKeyguard.value && !_isDozing.value
         _isKeyguardFadingAway.value = keyguardStateController.isKeyguardFadingAway
-        _isBouncerShowing.value = keyguardStateController.isPrimaryBouncerShowing
+        primaryBouncerShowing.value = keyguardStateController.isPrimaryBouncerShowing
 
         keyguardStateController.addCallback(
             object : KeyguardStateController.Callback {
@@ -270,7 +282,7 @@ constructor(
                 }
 
                 override fun onPrimaryBouncerShowingChanged() {
-                    _isBouncerShowing.value = keyguardStateController.isPrimaryBouncerShowing
+                    primaryBouncerShowing.value = keyguardStateController.isPrimaryBouncerShowing
                 }
 
                 override fun onUnlockedChanged() {
