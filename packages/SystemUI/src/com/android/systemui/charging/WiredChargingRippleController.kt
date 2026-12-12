@@ -19,6 +19,11 @@ package com.android.systemui.charging
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import com.android.settingslib.fuelgauge.BatteryStatus
+import com.android.systemui.rr.charging.RrChargingView
+import com.android.systemui.rr.charging.WiredStyle
 import android.content.om.IOverlayManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -135,6 +140,20 @@ class WiredChargingRippleController @Inject constructor(
                 nowPluggedIn: Boolean,
                 charging: Boolean
             ) {
+                if (!nowPluggedIn || batteryController.isPluggedInWireless ||
+                        batteryController.isChargingSourceDock) {
+                    activeStyle?.let { view ->
+                        activeStyle = null
+                        // addView can be pending when a cable is immediately removed.
+                        if (view.parent != null) {
+                            try {
+                                windowManager.removeView(view)
+                            } catch (_: IllegalArgumentException) {
+                                // WindowManager has already removed it.
+                            }
+                        }
+                    }
+                }
                 // Suppresses the ripple when the state change comes from wireless charging or
                 // its dock.
                 if (batteryController.isPluggedInWireless ||
@@ -143,7 +162,8 @@ class WiredChargingRippleController @Inject constructor(
                 }
 
                 batteryLevel = level
-                if (!pluggedIn && nowPluggedIn && isChargingOverlayActive()) {
+                if (!pluggedIn && nowPluggedIn &&
+                    (wiredStyle() != 0 || isChargingOverlayActive())) {
                     startRippleWithDebounce()
                 }
                 pluggedIn = nowPluggedIn
@@ -189,10 +209,69 @@ class WiredChargingRippleController @Inject constructor(
         if (!isChargingAnimationSettingEnabled()) {
             return
         }
-        if (context.resources.getBoolean(R.bool.config_useCustomChargingAnim)) {
+        val style = wiredStyle()
+        if (style == WiredStyle.PIXEL) {
+            startAospRipple()
+        } else if (style != 0) {
+            showWiredStyle(style)
+        } else if (context.resources.getBoolean(R.bool.config_useCustomChargingAnim)) {
             startCustomRipple()
         } else {
             startAospRipple()
+        }
+    }
+
+    private var activeStyle: View? = null
+
+    private fun wiredStyle(): Int = Settings.Secure.getIntForUser(
+        context.contentResolver, WiredStyle.KEY, 0, UserHandle.USER_CURRENT
+    ).takeIf { it in 1..WiredStyle.LAST } ?: 0
+
+    private fun showWiredStyle(style: Int) {
+        if (activeStyle != null) return
+        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val fast = battery != null &&
+            BatteryStatus.getChargingSpeed(context, battery) == BatteryStatus.CHARGING_FAST
+        val speed = if (fast) RrChargingView.SPEED_FAST else RrChargingView.SPEED_NORMAL
+        val label = context.getString(if (fast) R.string.wired_preview_fast else R.string.wired_preview_normal)
+        val view = WiredStyle.create(context, style)
+        if (view is RrChargingView) {
+            val x = normalizedPortPosX
+            val y = normalizedPortPosY
+            val (portX, portY) = when (context.display?.rotation) {
+                Surface.ROTATION_90 -> y to (1f - x)
+                Surface.ROTATION_180 -> (1f - x) to (1f - y)
+                Surface.ROTATION_270 -> (1f - y) to x
+                else -> x to y
+            }
+            view.portX = portX
+            view.portY = portY
+        }
+        val finish = Runnable {
+            if (activeStyle === view) {
+                activeStyle = null
+                safeRemoveWindowOverlay(view)
+            }
+        }
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.post {
+                    if (activeStyle === v && v.isAttachedToWindow) {
+                        WiredStyle.play(v, style, batteryLevel, speed, label, finish)
+                    }
+                }
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                if (activeStyle === v) activeStyle = null
+            }
+        })
+        windowLayoutParams.packageName = context.opPackageName
+        activeStyle = view
+        try {
+            windowManager.addView(view, windowLayoutParams)
+        } catch (e: WindowManager.BadTokenException) {
+            activeStyle = null
+            android.util.Log.w("WiredCharging", "Could not attach animation", e)
         }
     }
 

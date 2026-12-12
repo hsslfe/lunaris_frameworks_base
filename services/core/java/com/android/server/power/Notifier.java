@@ -1241,7 +1241,11 @@ public class Notifier {
     }
 
     private void showWiredChargingStarted(int batteryLevel, @UserIdInt int userId) {
-        final boolean showAospAnimation = shouldShowAospChargingAnimation(userId);
+        // SystemUI owns explicitly selected wired styles. Leave wireless feedback unchanged.
+        final int style = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                "lunaris_wired_charging_style", 0, userId);
+        final boolean showAospAnimation = (style < 1 || style > 11)
+                && shouldShowAospChargingAnimation(userId);
 
         playChargingStartedFeedback(userId, false /* wireless */);
 

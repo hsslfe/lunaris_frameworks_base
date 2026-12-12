@@ -699,6 +699,15 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         imageLinearParticles.add(particle)
     }
 
+    /** Start immediately in a Settings preview, without posting a deferred fade. */
+    fun showPreview() {
+        if (!isAttachedToWindow) return
+        visible = true
+        currentAlpha = 1f
+        alpha = 1f
+        startAnimations()
+    }
+
     fun show() {
         post {
             visible = true

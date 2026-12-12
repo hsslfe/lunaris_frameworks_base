@@ -1152,3 +1152,14 @@ android_app {
         "LunarisMonet",
     ],
 }
+
+// Compile the same drawables into Settings without linking SystemUI services.
+filegroup {
+    name: "lunaris-charging-preview-views",
+    visibility: ["//packages/apps/Settings:__pkg__"],
+    srcs: [
+        "src/com/android/systemui/rr/charging/*.kt",
+        "src/com/android/systemui/bliss/charging/BlissChargingAnimationView.kt",
+        "src/com/android/systemui/charging/ChargingAnimationView.kt",
+    ],
+}

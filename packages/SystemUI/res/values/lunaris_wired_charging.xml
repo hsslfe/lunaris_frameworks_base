@@ -1,0 +1,4 @@
+<resources>
+    <string name="wired_preview_normal">Charging</string>
+    <string name="wired_preview_fast">Fast charging</string>
+</resources>
