@@ -58,11 +58,18 @@ private val CustomRimShapes = Array(65) { RoundedCornerShape(it.dp) }
 internal val LocalLunarisQsRim = staticCompositionLocalOf { NoRim }
 
 @Composable
-internal fun lunarisQsRim(enabled: Boolean = true): LunarisQsRimSettings =
-    if (enabled && !LocalLunarisQsCosTileBackground.current) LocalLunarisQsRim.current else NoRim
+internal fun lunarisQsRim(enabled: Boolean = true): LunarisQsRimSettings {
+    if (!enabled) return NoRim
+    val settings = LocalLunarisQsRim.current
+    return if (LocalLunarisQsCosTileBackground.current) {
+        remember(settings) { settings.withoutRim() }
+    } else {
+        settings
+    }
+}
 
 internal val LunarisQsRimSettings.hasCustomRadius: Boolean
-    get() = enabled && cornerRadiusDp >= 0
+    get() = cornerRadiusDp >= 0
 
 internal fun LunarisQsRimSettings.surfaceShape(shape: RoundedCornerShape): RoundedCornerShape =
     if (hasCustomRadius) {

@@ -1195,6 +1195,14 @@ private fun LazyListScope.tileRimSettings(
     item("tile_rim") {
         SettingsHeading(stringResource(R.string.ax_qs_settings_rim))
     }
+    rimSlider(
+        settings, RimOption.SURFACE_RADIUS, R.string.ax_qs_settings_surface_radius, onChange,
+        position = SettingPosition.Single,
+        enabled = !settings.enabled || !available,
+    ) {
+        if (it < 0) stringResource(R.string.ax_qs_settings_rim_match_surface)
+        else stringResource(R.string.ax_qs_settings_dp, it)
+    }
     item(RimOption.ENABLED.key) {
         SettingsSwitch(
             title = stringResource(R.string.ax_qs_settings_rim_enabled),
@@ -1316,6 +1324,7 @@ private fun LazyListScope.rimSlider(
     title: Int,
     onChange: (RimOption, Int) -> Unit,
     position: SettingPosition = SettingPosition.Middle,
+    enabled: Boolean = true,
     formatValue: (@Composable (Int) -> String)? = null,
 ) {
     item(option.key) {
@@ -1325,6 +1334,7 @@ private fun LazyListScope.rimSlider(
             value = settings[option],
             defaultValue = option.default,
             range = option.range,
+            enabled = enabled,
             onValueChange = { onChange(option, it) },
             position = position,
             formatValue = formatValue,
