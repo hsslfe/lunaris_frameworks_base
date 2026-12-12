@@ -77,7 +77,7 @@ fun Modifier.cosMediaRipple(
     }
 }
 
-private class MediaRippleHolder {
+internal class MediaRippleHolder {
     private var ripple: MediaRipple? = null
     private var failed = false
 
@@ -96,7 +96,7 @@ private class MediaRippleHolder {
     }
 }
 
-private class MediaRipple {
+internal class MediaRipple {
     private val shader = RuntimeShader(SOURCE)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = this@MediaRipple.shader }
 

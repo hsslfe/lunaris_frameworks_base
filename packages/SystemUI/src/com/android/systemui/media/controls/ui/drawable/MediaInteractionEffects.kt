@@ -16,20 +16,17 @@
 
 package com.android.systemui.media.controls.ui.drawable
 
-import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Shared, stateless media interaction rendering; hosts own their animation lifecycles. */
 internal object MediaInteractionEffects {
     const val TAP_DURATION_MS = 750
-    const val TRACK_DURATION_MS = 1150
     const val ARTWORK_FLIP_DURATION_MS = 340
 
     fun artworkFlipAngle(progress: Float): Float {
@@ -60,31 +57,6 @@ internal object MediaInteractionEffects {
         paint.alpha = 255
         canvas.drawCircle(cx, cy, outer, paint)
         paint.shader = null
-    }
-
-    fun drawTrack(
-        canvas: Canvas,
-        paint: Paint,
-        width: Float,
-        height: Float,
-        cx: Float,
-        cy: Float,
-        density: Float,
-        progress: Float,
-        tone: Int,
-    ) {
-        if (progress !in 0f..<1f || width <= 0f || height <= 0f) return
-        val e = 1f - (1f - progress).pow(3)
-        val ring =
-            28f * density + hypot(maxOf(cx, width - cx), maxOf(cy, height - cy)) * e
-        val band = (28 + 56 * e) * density
-        val color = blend(tone, Color.WHITE, .35f)
-        paint.shader = radial(cx, cy, ring, band, color, .55f * (1 - progress).pow(2))
-        paint.alpha = 255
-        paint.blendMode = BlendMode.PLUS
-        canvas.drawRect(0f, 0f, width, height, paint)
-        paint.shader = null
-        paint.blendMode = null
     }
 
     private fun radial(
