@@ -171,7 +171,7 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
     override fun draw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
         val alphaInt = (blurFraction * 255f).roundToInt()
-        val blurActive = blurEnabled && blur.isCrossWindowBlurActive()
+        val blurActive = (blurEnabled && blur.isCrossWindowBlurActive()) || blur.hasStaticEffects()
         if (!blurActive) {
             onSolidSurfaceChanged(true)
             fallbackPaint.color = surfaceColor
