@@ -423,7 +423,9 @@ constructor(
                 combine(
                     settings.isKeyguardMusicPillEnabled,
                     _lockscreenPrivacyTick,
-                    settings.nowBarAppearance.distinctUntilChangedBy { it.sourceTypes to it.liveApps },
+                    settings.nowBarAppearance.distinctUntilChangedBy {
+                        Triple(it.sourceTypes, it.liveApps, it.hideNotificationContent)
+                    },
                 ) { pill, tick, nowBar -> Triple(pill, tick, nowBar) },
                 combine(_isOnKeyguard, foregroundApp, dismissedEventIds, _isDozing) { kg, app, dismissed, _ ->
                     Triple(kg, app, dismissed)
@@ -457,16 +459,17 @@ constructor(
                     if (!onKeyguard && !e.staysVisibleInOwnerApp() && e.isOwnedBy(app)) {
                         return@mapNotNull null
                     }
-                    val nowBar = onKeyguard && settings.nowBarAppearance.value.enabled
+                    val appearance = settings.nowBarAppearance.value
+                    val nowBar = onKeyguard && appearance.enabled
                     if (nowBar && e.id in hiddenNowBarEventIds) return@mapNotNull null
                     if (onKeyguard && e is IslandEvent.Charging && !nowBar) return@mapNotNull null
                     if (onKeyguard && e is IslandEvent.AppSwitch) return@mapNotNull null
                     if (!onKeyguard && e is IslandEvent.KeyguardIndication) return@mapNotNull null
                     if (onKeyguard && e is IslandEvent.Notification) {
                         applyKeyguardNotificationPrivacy(e)?.let { notification ->
-                            if (settings.nowBarAppearance.value.enabled && notification.isRedacted) {
+                            if (nowBar && (appearance.hideNotificationContent || notification.isRedacted)) {
                                 // Do not retain private conversation content in the rendered activity.
-                                notification.copy(title = null, text = null, senderName = null,
+                                notification.copy(isRedacted = true, title = null, text = null, senderName = null,
                                     senderIcon = null, conversationTitle = null, notificationImage = null,
                                     actions = emptyList(), replyAction = null, isConversation = false,
                                     isGroupConversation = false)

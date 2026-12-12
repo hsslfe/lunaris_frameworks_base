@@ -78,6 +78,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -299,6 +300,7 @@ internal fun IndependentNowBarKeyguardChip(
                     interactor = viewModel.interactor,
                     onCollapse = { viewModel.keyguardExpansion.collapse() },
                     hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
+                    hideNotificationContent = nowBarStyle.enabled && nowBarStyle.hideNotificationContent,
                     cosTileBackground = nowBarStyle.enabled &&
                         nowBarStyle.expandedCosTileBackground && !isDozing,
                 )
@@ -1110,10 +1112,11 @@ private fun KeyguardChipBody(
                         }
                     }
                 } else if (event is IslandEvent.Notification) {
+                    val privatePreview = nowBarStyle?.hideNotificationContent == true
                     // Match the notification pill's avatar and app badge while adapting to Now Bar dimensions.
                     val iconSize = (styledHeight.value * 0.62f).coerceIn(24f, 44f).dp
                     Box(modifier = Modifier.size(iconSize), contentAlignment = Alignment.Center) {
-                        KeyguardNotificationPillIcon(event, accent, styledContentColor, iconSize)
+                        KeyguardNotificationPillIcon(event, accent, styledContentColor, iconSize, hideAvatar = privatePreview)
                         if (notificationCount > 1) {
                             val countSize = (iconSize.value * 0.40f).coerceIn(12f, 16f).dp
                             Box(
@@ -1136,17 +1139,18 @@ private fun KeyguardChipBody(
                     Spacer(Modifier.width(SpaceXs))
                     val fallbackName = stringResource(R.string.ax_dynamic_bar_notification)
                     val appName = event.appName.ifBlank { fallbackName }
-                    val primary = if (event.isRedacted) appName else
+                    val primary = if (privatePreview || event.isRedacted) appName else
                         event.senderName?.takeIf { event.isConversation && it.isNotBlank() }
                             ?: event.title?.takeIf { it.isNotBlank() } ?: appName
-                    val summary = if (event.isRedacted) stringResource(R.string.ax_dynamic_bar_sensitive_content)
+                    val summary = if (privatePreview) stringResource(R.string.now_bar_new_message)
+                        else if (event.isRedacted) stringResource(R.string.ax_dynamic_bar_sensitive_content)
                         else event.text?.takeIf { it.isNotBlank() }?.takeIfDistinctFrom(primary)
                             ?: event.title?.takeIf { it.isNotBlank() }?.takeIfDistinctFrom(primary)
                     val titleSp = (LocalNowBarTextFontSp.current ?: 13f).coerceIn(11f, 17f)
-                    val showSummary = nowBarStyle?.text != 2 && !summary.isNullOrBlank()
+                    val showSummary = privatePreview || (nowBarStyle?.text != 2 && !summary.isNullOrBlank())
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                         Text(
-                            if (nowBarStyle?.text == 0 && showSummary) "$primary · $summary" else primary,
+                            if (!privatePreview && nowBarStyle?.text == 0 && showSummary) "$primary · $summary" else primary,
                             color = styledContentColor,
                             style = PillPrimary.copy(fontSize = titleSp.sp, lineHeight = (titleSp + 2f).sp),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1154,7 +1158,7 @@ private fun KeyguardChipBody(
                                 if (marqueeEnabled && !event.isRedacted) Modifier.basicMarquee(iterations = 1) else Modifier
                             ),
                         )
-                        if (showSummary && nowBarStyle?.text != 0) {
+                        if (showSummary && (privatePreview || nowBarStyle?.text != 0)) {
                             val detailSp = (titleSp - 1f).coerceAtLeast(10f)
                             Text(
                                 summary.orEmpty(), color = styledContentColor.copy(alpha = AlphaSecondary),
@@ -1163,6 +1167,14 @@ private fun KeyguardChipBody(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
+                    }
+                    if (privatePreview) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = stringResource(R.string.ax_dynamic_bar_sensitive_content),
+                            modifier = Modifier.size(16.dp),
+                            tint = styledContentColor,
+                        )
                     }
                 } else if (event is IslandEvent.Sports && event.team2Name.isNotEmpty()) {
                     SportsChipTeamBadge(event.team1Name, event.team1Icon, styledContentColor, sportsBadgeSize)

@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -211,6 +212,7 @@ internal fun AnimatedVisibilityScope.IndependentNowBarExpandedContent(
     onCollapse: () -> Unit,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
     cosTileBackground: Boolean = false,
+    hideNotificationContent: Boolean = false,
 ) {
     if (event is IslandEvent.KeyguardIndication ||
         event is IslandEvent.AppSwitch ||
@@ -269,7 +271,7 @@ internal fun AnimatedVisibilityScope.IndependentNowBarExpandedContent(
                             // Never retain private content from the collapsing panel snapshot.
                             val current = allEvents.firstOrNull { it.id == event.id } as? IslandEvent.Notification
                             if (current != null) {
-                                KeyguardNotificationPanel(current, interactor, onCollapse)
+                                KeyguardNotificationPanel(current, interactor, onCollapse, hideNotificationContent)
                             } else {
                                 LaunchedEffect(event.id) { onCollapse() }
                             }
@@ -1169,13 +1171,16 @@ private fun KeyguardNotificationPanel(
     event: IslandEvent.Notification,
     interactor: IslandActions,
     onCollapse: () -> Unit,
+    hideNotificationContent: Boolean,
 ) {
     val colors = rememberIslandColors(event)
+    val privatePreview = hideNotificationContent
     val appName = event.appName.ifBlank { stringResource(R.string.ax_dynamic_bar_notification) }
-    val title = if (event.isRedacted) appName else
+    val title = if (privatePreview || event.isRedacted) appName else
         event.senderName?.takeIf { event.isConversation && it.isNotBlank() }
             ?: event.title?.takeIf { it.isNotBlank() } ?: appName
-    val message = if (event.isRedacted) stringResource(R.string.ax_dynamic_bar_sensitive_content)
+    val message = if (privatePreview) stringResource(R.string.now_bar_new_message)
+        else if (event.isRedacted) stringResource(R.string.ax_dynamic_bar_sensitive_content)
         else event.text?.takeIf { it.isNotBlank() && it != title }
 
     KeyguardPanelSurface {
@@ -1187,7 +1192,7 @@ private fun KeyguardNotificationPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(SpaceMd),
             ) {
-                KeyguardNotificationPillIcon(event, colors.accent, MaterialTheme.colorScheme.onSurface, 44.dp)
+                KeyguardNotificationPillIcon(event, colors.accent, MaterialTheme.colorScheme.onSurface, 44.dp, hideAvatar = privatePreview)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         appName,
@@ -1205,6 +1210,14 @@ private fun KeyguardNotificationPanel(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                if (privatePreview) {
+                    Icon(
+                        Icons.Filled.Lock,
+                        contentDescription = stringResource(R.string.ax_dynamic_bar_sensitive_content),
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             if (!message.isNullOrBlank()) {
