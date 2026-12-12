@@ -46,6 +46,13 @@ public final class EdgeLightRenderer {
     private final Path[] mFills = {new Path(), new Path(), new Path()};
     private final PathMeasure mPerimeter = new PathMeasure();
     private final PathMeasure mOutline = new PathMeasure();
+    // Each PathMeasure owns a stable source contour. Reusing a mutable Path across
+    // measures makes subsequent measurements undefined after the Path is changed.
+    private final Path[] mSidePaths = paths(2);
+    private final Path[] mFlatPaths = paths(2);
+    private final Path[] mSideTrackPaths = paths(4);
+    private final Path[] mFlatTrackPaths = paths(4);
+    private final Path[] mFireTrackPaths = paths(2);
     private final PathMeasure[] mSides = {new PathMeasure(), new PathMeasure()};
     private final PathMeasure[] mFlats = {new PathMeasure(), new PathMeasure()};
     private final PathMeasure[] mSideTracks = measures(4);
@@ -53,7 +60,6 @@ public final class EdgeLightRenderer {
     private final PathMeasure[] mFireTracks = measures(2);
     private final PathMeasure mBraid = new PathMeasure();
     private final Path mWave = new Path();
-    private final Path mSegment = new Path();
     private final float[] mPosition = new float[2];
     private final float[] mTangent = new float[2];
     private final float[] mRadii = new float[8];
@@ -66,6 +72,7 @@ public final class EdgeLightRenderer {
     private Shader mRainbowLight;
     private Shader mRainbowFade;
     private String mStyle = "default";
+    private String mSide = "both";
     private boolean mDesign;
     private boolean mUsesStrokeWidth = true;
     private String mEffect = "none";
@@ -96,6 +103,22 @@ public final class EdgeLightRenderer {
         if ("breathing".equals(effect) || "wave".equals(effect) || "chase".equals(effect)
                 || "sparkle".equals(effect) || "comet".equals(effect)) return effect;
         return "none";
+    }
+
+    /** Only the Default (left/right) render style uses this selection. */
+    public static String normalizeSide(String side) {
+        if ("left".equals(side)) return "left";
+        if ("right".equals(side)) return "right";
+        return "both";
+    }
+
+    public void setSide(String side) {
+        mSide = normalizeSide(side);
+    }
+
+    private boolean includesSide(int edge) {
+        return !"default".equals(mStyle) || "both".equals(mSide)
+                || (edge == 0 ? "left".equals(mSide) : "right".equals(mSide));
     }
 
     public static boolean isDesign(String style) {
@@ -262,18 +285,19 @@ public final class EdgeLightRenderer {
         mFrame.addRoundRect(half, half, mWidth - half, mHeight - half,
                 mInsetRadii, Path.Direction.CW);
         mPerimeter.setPath(mFrame, true);
-        Path path = mSegment;
         for (int edge = 0; edge < 2; edge++) {
             float x = edge == 0 ? half : mWidth - half;
-            path.rewind();
-            path.moveTo(x, Math.max(half, mRadii[edge * 2 + 1]));
-            path.lineTo(x, mHeight - Math.max(half, mRadii[7 - edge * 2]));
-            mSides[edge].setPath(path, false);
+            Path side = mSidePaths[edge];
+            side.rewind();
+            side.moveTo(x, Math.max(half, mRadii[edge * 2 + 1]));
+            side.lineTo(x, mHeight - Math.max(half, mRadii[7 - edge * 2]));
+            mSides[edge].setPath(side, false);
             float y = edge == 0 ? half : mHeight - half;
-            path.rewind();
-            path.moveTo(Math.max(half, mRadii[edge == 0 ? 0 : 6]), y);
-            path.lineTo(mWidth - Math.max(half, mRadii[edge == 0 ? 2 : 4]), y);
-            mFlats[edge].setPath(path, false);
+            Path flat = mFlatPaths[edge];
+            flat.rewind();
+            flat.moveTo(Math.max(half, mRadii[edge == 0 ? 0 : 6]), y);
+            flat.lineTo(mWidth - Math.max(half, mRadii[edge == 0 ? 2 : 4]), y);
+            mFlats[edge].setPath(flat, false);
         }
         rebuildTracks();
         mRainbow = new SweepGradient(mWidth / 2, mHeight / 2, RAINBOW, null);
@@ -312,6 +336,12 @@ public final class EdgeLightRenderer {
         }
     }
 
+    private static Path[] paths(int count) {
+        Path[] result = new Path[count];
+        for (int i = 0; i < count; i++) result[i] = new Path();
+        return result;
+    }
+
     private static PathMeasure[] measures(int count) {
         PathMeasure[] result = new PathMeasure[count];
         for (int i = 0; i < count; i++) result[i] = new PathMeasure();
@@ -333,12 +363,13 @@ public final class EdgeLightRenderer {
                 float start = reverse ? span - mInset : mInset;
                 float sign = reverse ? -1 : 1;
                 float end = start + sign * along;
-                mSegment.rewind();
-                edgeMove(mSegment, flat, edge, start, mInset + across);
-                edgeCubic(mSegment, flat, edge, start, mInset + across * (1 - k),
+                Path path = (flat ? mFlatTrackPaths : mSideTrackPaths)[track];
+                path.rewind();
+                edgeMove(path, flat, edge, start, mInset + across);
+                edgeCubic(path, flat, edge, start, mInset + across * (1 - k),
                         end - sign * along * k, mInset, end, mInset);
-                edgeLine(mSegment, flat, edge, reverse ? -span : span * 2, mInset);
-                (flat ? mFlatTracks : mSideTracks)[track].setPath(mSegment, false);
+                edgeLine(path, flat, edge, reverse ? -span : span * 2, mInset);
+                (flat ? mFlatTracks : mSideTracks)[track].setPath(path, false);
             }
         }
         for (int edge = 0; edge < 2; edge++) {
@@ -348,13 +379,14 @@ public final class EdgeLightRenderer {
             float x = edge == 0 ? mInset : mWidth - mInset;
             float sign = edge == 0 ? 1 : -1;
             float bottom = mHeight - mInset;
-            mSegment.rewind();
-            mSegment.moveTo(mWidth / 2, bottom);
-            mSegment.lineTo(x + sign * rx, bottom);
-            mSegment.cubicTo(x + sign * rx * (1 - k), bottom,
+            Path path = mFireTrackPaths[edge];
+            path.rewind();
+            path.moveTo(mWidth / 2, bottom);
+            path.lineTo(x + sign * rx, bottom);
+            path.cubicTo(x + sign * rx * (1 - k), bottom,
                     x, bottom - ry * (1 - k), x, bottom - ry);
-            mSegment.lineTo(x, -mHeight);
-            mFireTracks[edge].setPath(mSegment, false);
+            path.lineTo(x, -mHeight);
+            mFireTracks[edge].setPath(path, false);
         }
     }
 
@@ -388,6 +420,7 @@ public final class EdgeLightRenderer {
             case "sparkle":
                 addBase(frame, 2);
                 for (int i = 0; i < 24; i++) {
+                    if (!frame && !includesSide(i % 2)) continue;
                     float p = wrap(phase + hash(i));
                     point(frame ? mPerimeter : mSides[i % 2], hash(i + 43), 0);
                     circle(mFills[i % 3], mPosition[0], mPosition[1],
@@ -397,7 +430,7 @@ public final class EdgeLightRenderer {
             case "chase": case "comet":
                 addBase(frame, 2);
                 if (frame) buildLegacyChase(phase);
-                else buildLegacyStreaks(phase, false);
+                else buildLegacyStreaks(phase);
                 return;
             default: addBase(frame, 0);
         }
@@ -414,16 +447,27 @@ public final class EdgeLightRenderer {
         }
     }
 
-    private void buildLegacyStreaks(float phase, boolean flat) {
+    private void buildLegacyStreaks(float phase) {
         int count = "comet".equals(mEffect) ? 1 : 2 + mDensity / 20;
         for (int edge = 0; edge < 2; edge++) {
-            PathMeasure measure = flat ? mFlats[edge] : mSides[edge];
+            if (!includesSide(edge)) continue;
+            float x = edge == 0 ? mInset : mWidth - mInset;
+            float top = Math.max(mInset, mRadii[edge * 2 + 1]);
+            float bottom = mHeight - Math.max(mInset, mRadii[7 - edge * 2]);
+            float origin = edge == 0 ? top : bottom;
+            float travel = edge == 0 ? bottom - top : top - bottom;
             for (int i = 0; i < count; i++) {
                 float head = wrap(phase + i / (float) count);
-                if (edge == 1) head = 1 - head;
                 for (int layer = 2; layer >= 0; layer--) {
-                    float tail = mLength * 0.4f * (layer + 1) / 3;
-                    segment(measure, head - tail, head, mStrokes[layer], false);
+                    float start = head - mLength * 0.4f * (layer + 1) / 3;
+                    Path stroke = mStrokes[layer];
+                    if (start < 0) {
+                        // Carry the trailing part across the cycle boundary on this edge.
+                        stroke.moveTo(x, origin + (1 + start) * travel);
+                        stroke.lineTo(x, origin + travel);
+                    }
+                    stroke.moveTo(x, origin + Math.max(0, start) * travel);
+                    stroke.lineTo(x, origin + head * travel);
                 }
             }
         }
@@ -435,6 +479,7 @@ public final class EdgeLightRenderer {
         int edges = around ? 1 : 2;
         int samples = around ? 192 : 80;
         for (int edge = 0; edge < edges; edge++) {
+            if (!around && orientation != 0 && !includesSide(edge)) continue;
             PathMeasure measure = around ? mPerimeter
                     : orientation == 0 ? mFlats[edge] : mSides[edge];
             for (int layer = 2; layer >= 0; layer--) {
@@ -486,8 +531,13 @@ public final class EdgeLightRenderer {
     }
 
     private void addBase(boolean frame, int layer) {
-        if (frame) mStrokes[layer].addPath(mFrame);
-        else for (PathMeasure side : mSides) segment(side, 0, 1, mStrokes[layer], false);
+        if (frame) {
+            mStrokes[layer].addPath(mFrame);
+        } else {
+            for (int edge = 0; edge < mSidePaths.length; edge++) {
+                if (includesSide(edge)) mStrokes[layer].addPath(mSidePaths[edge]);
+            }
+        }
     }
 
     private void buildChase(float phase) {

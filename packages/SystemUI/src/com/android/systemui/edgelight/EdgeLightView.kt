@@ -36,6 +36,7 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
     var userSpread = EDGE_LIGHT_DEFAULT_SPREAD
     var userIntensity = EDGE_LIGHT_DEFAULT_INTENSITY
     var edgeStyle = STYLE_DEFAULT
+    var edgeSide = "both"
     var animationEffect = EFFECT_NONE
     var userPulseCount = 3
     var repeatPulseWhileRinging = false
@@ -113,6 +114,7 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
             designLength, designSize, designDensity, animationDirection,
             userSpread, userIntensity,
         )
+        renderer.setSide(edgeSide)
         renderer.setColor(paintColor, rainbow)
         renderer.setBounds(width.toFloat(), height.toFloat(), cornerRadii)
         val save = canvas.save()
