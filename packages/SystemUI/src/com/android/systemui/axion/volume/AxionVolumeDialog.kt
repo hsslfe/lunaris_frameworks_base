@@ -185,7 +185,7 @@ class AxionVolumeDialog @Inject constructor(
                             panel()
                         } else {
                             key(compactSession) {
-                                CompactVolumePill(viewModel, style, panel)
+                                CompactVolumePill(viewModel, style, panel = panel)
                             }
                         }
                     }

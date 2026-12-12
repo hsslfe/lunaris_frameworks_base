@@ -37,6 +37,7 @@ java_defaults {
     defaults: ["platform_app_defaults"],
 
     srcs: [
+        ":lunaris-preview-service-src",
         "src/**/*.java",
         "src/**/*.kt",
     ],

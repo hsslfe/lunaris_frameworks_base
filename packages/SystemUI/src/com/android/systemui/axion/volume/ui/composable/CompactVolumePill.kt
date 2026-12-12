@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 internal fun CompactVolumePill(
     viewModel: AxionVolumeDialogViewModel,
     style: VolumeStyle,
+    preview: Boolean = false,
     panel: @Composable () -> Unit,
 ) {
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
@@ -71,6 +72,10 @@ internal fun CompactVolumePill(
         level, spring(dampingRatio = 0.82f, stiffness = 800f), label = "Volume level"
     )
     var revealed by remember { mutableStateOf(false) }
+    if (preview) LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1450)
+        revealed = true
+    }
     val progress by animateFloatAsState(
         if (revealed) 1f else 0f, tween(320, easing = FastOutSlowInEasing), label = "Panel reveal"
     )

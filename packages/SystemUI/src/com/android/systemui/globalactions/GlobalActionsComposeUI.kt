@@ -164,7 +164,7 @@ private fun getActionLabel(
 }
 
 private fun isGridAction(action: Action): Boolean =
-    action is EmergencyAction || action is LockDownAction || action is LockAction ||
+    (action is PreviewAction && action.grid) || action is EmergencyAction || action is LockDownAction || action is LockAction ||
         action is ShutDownAction || action is RestartAction
 
 class GlobalActionsComposeUI(
@@ -925,7 +925,7 @@ private fun ActionMenu(
 }
 
 @Composable
-private fun PowerMenuCard(
+internal fun PowerMenuCard(
     actions: List<Action>,
     onActionClick: (Action) -> Unit,
     onActionLongClick: (Action) -> Unit,
@@ -1044,7 +1044,7 @@ private fun SquareActionTile(
         getActionLabel(action, context)
     }
     val iconBitmap = action.getIcon(context)?.toBitmap(96, 96)?.asImageBitmap()
-    val emergency = action is EmergencyAction
+    val emergency = action is EmergencyAction || (action is PreviewAction && action.emergency)
     val background = if (emergency) VividRed else menuRowColor(blurEnabled)
     val shape = RoundedCornerShape(28.dp)
 
@@ -1468,7 +1468,7 @@ private fun SliderDirectionLabel(label: String?, up: Boolean) {
 }
 
 @Composable
-private fun SliderPowerMenu(
+internal fun SliderPowerMenu(
     restart: Action?,
     shutdown: Action?,
     systemUi: Action?,

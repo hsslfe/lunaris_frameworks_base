@@ -56,7 +56,33 @@ import com.android.systemui.statusbar.notification.row.ExpandableView;
 
 import java.util.function.BooleanSupplier;
 
-final class MistDropHeadsUpAnimator {
+public final class MistDropHeadsUpAnimator {
+    /** Animate an inert notification inside a private host, without touching the shade. */
+    public static void preview(View host, View row) {
+        MistDropHeadsUpAnimator animator = new MistDropHeadsUpAnimator(
+                host.getContext(), host, () -> false);
+        Runnable exit = () -> {
+            if (!host.isAttachedToWindow()) return;
+            Run hide = animator.new Run(row, host, false);
+            hide.onEnd = () -> row.setVisibility(View.INVISIBLE);
+            if (hide.prepare()) hide.start(animator.getDisappearDuration(), null);
+        };
+        Run show = animator.new Run(row, host, true);
+        if (!show.prepare()) return;
+        show.onEnd = () -> {
+            if (animator.mExitEnabled && host.isAttachedToWindow()) host.postDelayed(exit, 1300);
+        };
+        host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) {
+                animator.finish(row);
+                host.removeCallbacks(exit);
+                host.removeOnAttachStateChangeListener(this);
+            }
+        });
+        show.start(Math.round(APPEAR_TOTAL / animator.mSpeed), null);
+    }
+
 
     private static final String TAG = "MistDropHeadsUp";
 
@@ -446,7 +472,7 @@ final class MistDropHeadsUpAnimator {
 
     private final class Run extends AnimatorListenerAdapter
             implements ValueAnimator.AnimatorUpdateListener {
-        final ExpandableView view;
+        final View view;
         final View root;
         final boolean appear;
         final int style;
@@ -472,7 +498,7 @@ final class MistDropHeadsUpAnimator {
         boolean endPending;
         boolean statusBarTouched;
 
-        Run(ExpandableView view, View root, boolean appear) {
+        Run(View view, View root, boolean appear) {
             this.view = view;
             this.root = root;
             this.appear = appear;
@@ -500,7 +526,7 @@ final class MistDropHeadsUpAnimator {
                 tint = ((ExpandableNotificationRow) view).getBackgroundColorWithoutTint();
             }
             bgColor = Color.alpha(tint) == 0 ? Color.DKGRAY : (tint | 0xFF000000);
-            rowRadius = Math.min(view.getTopCornerRadius(), rowBounds.height() / 2f);
+            rowRadius = Math.min(view instanceof ExpandableView row ? row.getTopCornerRadius() : dp(24f), rowBounds.height() / 2f);
             dropRadius = Math.max(Math.min(origin.halfW, origin.halfH) * 1.05f, dp(7f));
             capsuleH = Math.min(rowBounds.height() * 0.5f, dp(24f));
             capsuleW = Math.min(rowBounds.width(),
@@ -590,6 +616,7 @@ final class MistDropHeadsUpAnimator {
         }
 
         private void setStatusBarAlpha(float alpha) {
+            if (!(view instanceof ExpandableView)) return;
             statusBarTouched = true;
             MistDropStatusBar.setAlpha(alpha);
         }
@@ -826,8 +853,11 @@ final class MistDropHeadsUpAnimator {
                 y -= pv.getScrollY();
                 v = pv;
             }
-            int height = view.getActualHeight();
-            if (height <= 0 && view.getViewState() != null) height = view.getViewState().height;
+            int height = view.getHeight();
+            if (view instanceof ExpandableView row) {
+                height = row.getActualHeight();
+                if (height <= 0 && row.getViewState() != null) height = row.getViewState().height;
+            }
             if (view.getWidth() <= 0 || height <= 0) return false;
             out.set(x, y, x + view.getWidth(), y + height);
             return out.height() > 0f;

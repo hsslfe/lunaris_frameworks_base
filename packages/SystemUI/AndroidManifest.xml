@@ -1352,5 +1352,8 @@
         <receiver
             android:name="com.android.systemui.edgego.EdgeGoAlarmReceiver"
             android:exported="false" />
+        <service android:name="com.android.systemui.preview.SystemPreviewService"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS"
+            android:exported="true" />
     </application>
 </manifest>

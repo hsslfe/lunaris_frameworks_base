@@ -320,3 +320,12 @@ prebuilt_etc {
     name: "core.protolog.pb",
     src: ":gen-core.protolog.pb",
 }
+
+filegroup {
+    name: "lunaris-screen-preview-src",
+    srcs: [
+        "java/com/android/server/display/ElectronBeamRenderer.java",
+        "java/com/android/server/display/ScreenStateAnimator.java",
+    ],
+    visibility: ["//packages/apps/Settings:__pkg__"],
+}

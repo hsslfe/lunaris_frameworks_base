@@ -26,6 +26,7 @@ import com.android.systemui.doze.DozeService;
 import com.android.systemui.dreams.DreamOverlayService;
 import com.android.systemui.dump.SystemUIAuxiliaryDumpService;
 import com.android.systemui.keyguard.KeyguardService;
+import com.android.systemui.preview.SystemPreviewService;
 import com.android.systemui.recordissue.IssueRecordingService;
 import com.android.systemui.screenrecord.RecordingService;
 import com.android.systemui.statusbar.phone.NotificationListenerWithPlugins;
@@ -114,4 +115,9 @@ public abstract class DefaultServiceBinder {
     @IntoMap
     @ClassKey(CPUInfoService.class)
     public abstract Service bindCPUInfoService(CPUInfoService service);
+
+    @Binds
+    @IntoMap
+    @ClassKey(SystemPreviewService.class)
+    public abstract Service bindSystemPreviewService(SystemPreviewService service);
 }

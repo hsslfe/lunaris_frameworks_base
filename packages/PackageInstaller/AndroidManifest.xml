@@ -193,6 +193,9 @@
         <activity android:name=".v2.ui.UnarchiveLaunch"
             android:excludeFromRecents="true"
             android:exported="false"/>
+        <service android:name="com.android.packageinstaller.v2.ui.compose.InstallerPreviewService"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS"
+            android:exported="true" />
     </application>
 
 </manifest>

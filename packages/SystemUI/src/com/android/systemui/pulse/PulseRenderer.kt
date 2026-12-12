@@ -21,9 +21,10 @@ import android.content.Context
 import android.graphics.*
 import kotlin.math.max
 
-class PulseRenderer(
+class PulseRenderer @JvmOverloads constructor(
     context: Context,
-    private val settingsRepo: PulseSettingsRepository
+    private val settingsRepo: PulseSettingsRepository,
+    private val preview: Boolean = false
 ) {
 
     private val context = context.applicationContext
@@ -53,7 +54,7 @@ class PulseRenderer(
     }
 
     fun onDraw(canvas: Canvas, viewWidth: Int, viewHeight: Int) {
-        if (!settingsRepo.isPulseEnabled()) return
+        if (!preview && !settingsRepo.isPulseEnabled()) return
         if (lastViewW != viewWidth || lastViewH != viewHeight) {
             style.onSizeChanged(viewWidth, viewHeight)
             lastViewW = viewWidth
