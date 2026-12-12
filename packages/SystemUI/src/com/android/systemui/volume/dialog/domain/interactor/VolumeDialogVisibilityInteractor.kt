@@ -21,7 +21,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import com.android.systemui.accessibility.data.repository.AccessibilityRepository
 import com.android.systemui.plugins.VolumeDialogController
-import com.android.systemui.shade.domain.interactor.ShadeInteractor
+import com.android.systemui.volume.VolumePanelVisibilityPolicy
 import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
 import com.android.systemui.volume.Events
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogPlugin
@@ -71,14 +71,11 @@ constructor(
     private val accessibilityRepository: AccessibilityRepository,
     private val controller: VolumeDialogController,
     private val secureSettingsRepository: SecureSettingsRepository,
-    private val shadeInteractor: ShadeInteractor,
-    desktopAudioTileDetailsFeatureInteractor: DesktopAudioTileDetailsFeatureInteractor,
+    private val visibilityPolicy: VolumePanelVisibilityPolicy,
 ) {
 
     /** @see computeTimeout */
     private val defaultTimeout = 3.seconds
-
-    private val showVolumeSliderInQsShade = desktopAudioTileDetailsFeatureInteractor.isEnabled()
 
     @SuppressLint("SharedFlowCreation")
     private val mutableDismissDialogEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -96,24 +93,8 @@ constructor(
                 callbacksInteractor.event,
             )
             .mapNotNull { event ->
-                val visibilityModel = event.toVisibilityModel()
-
-                // If volume slider in QS is not supposed to be shown, or if the event doesn't map
-                // to a Visible state, then we don't need to check for QS visibility.
-                if (!showVolumeSliderInQsShade || visibilityModel !is Visible) {
-                    return@mapNotNull visibilityModel
-                }
-
-                // At this point, showVolumeSliderInQsShade is true AND visibilityModel is Visible.
-                // Now check if Quick Settings is expanded.
-                val isQsExpanded = shadeInteractor.isQsExpanded.first()
-
-                if (isQsExpanded) {
-                    // Suppress volume dialog
-                    null
-                } else {
-                    // Show volume dialog
-                    visibilityModel
+                event.toVisibilityModel()?.takeUnless {
+                    it is Visible && Events.isVisibilityPolicyDismissal(visibilityPolicy.dismissReason.value)
                 }
             }
             .onEach { model ->
@@ -124,19 +105,11 @@ constructor(
             }
             .launchIn(coroutineScope)
 
-        if (showVolumeSliderInQsShade) {
-            // Dismiss the volume dialog if QS becomes expanded while the dialog is visible
-            combine(shadeInteractor.isQsExpanded, dialogVisibility) {
-                    isQsExpandedNow,
-                    currentDialogVisibility ->
-                    when {
-                        isQsExpandedNow && currentDialogVisibility is Visible -> {
-                            dismissDialog(Events.DISMISS_REASON_QUICK_SETTINGS_EXPANDED)
-                        }
-                    }
-                }
-                .launchIn(coroutineScope)
-        }
+        combine(visibilityPolicy.dismissReason, dialogVisibility) { reason, visibility ->
+            if (visibility is Visible && Events.isVisibilityPolicyDismissal(reason)) {
+                dismissDialog(reason)
+            }
+        }.launchIn(coroutineScope)
     }
 
     /**

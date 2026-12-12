@@ -31,6 +31,7 @@ import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.plugins.fakeVolumeDialogController
 import com.android.systemui.res.R
+import com.android.systemui.shared.settings.data.repository.systemSettingsRepository
 import com.android.systemui.shade.shadeTestUtil
 import com.android.systemui.testKosmos
 import com.android.systemui.volume.Events
@@ -202,5 +203,22 @@ class VolumeDialogVisibilityInteractorTest : SysuiTestCase() {
                     )
                 )
         }
+    }
+
+    @Test
+    @EnableSceneContainer
+    fun changingQsPreferenceWhileExpandedUpdatesPanelVisibility() = kosmos.runTest {
+        val visibility by collectLastValue(underTest.dialogVisibility)
+        shadeTestUtil.setQsExpansion(1f)
+        systemSettingsRepository.setInt("volume_panel_show_in_qs", 1)
+        fakeVolumeDialogController.onShowRequested(
+            Events.SHOW_REASON_VOLUME_CHANGED, false, ActivityManager.LOCK_TASK_MODE_NONE
+        )
+        assertThat(visibility).isInstanceOf(VolumeDialogVisibilityModel.Visible::class.java)
+
+        systemSettingsRepository.setInt("volume_panel_show_in_qs", 0)
+        assertThat(visibility).isEqualTo(
+            VolumeDialogVisibilityModel.Dismissed(Events.DISMISS_REASON_QUICK_SETTINGS_EXPANDED)
+        )
     }
 }

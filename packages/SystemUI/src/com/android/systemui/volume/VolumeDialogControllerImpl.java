@@ -68,7 +68,6 @@ import com.android.systemui.keyguard.WakefulnessLifecycle;
 import com.android.systemui.plugins.VolumeDialogController;
 import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
-import com.android.systemui.shade.domain.interactor.ShadeInteractor;
 import com.android.systemui.statusbar.VibratorHelper;
 import com.android.systemui.util.RingerModeLiveData;
 import com.android.systemui.util.RingerModeTracker;
@@ -161,8 +160,8 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
     private final AudioSharingInteractor mAudioSharingInteractor;
     private final JavaAdapter mJavaAdapter;
     private final VolumeLogger mVolumeLogger;
-    private final Lazy<ShadeInteractor> mShadeInteractor;
-    private volatile StateFlow<Boolean> mQsExpanded;
+    private final Lazy<VolumePanelVisibilityPolicy> mVisibilityPolicy;
+    private volatile StateFlow<Integer> mDismissReason;
     private final boolean mHasVibrator;
     private boolean mShowA11yStream;
     private boolean mShowVolumeDialog;
@@ -214,7 +213,7 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
             AudioSharingInteractor audioSharingInteractor,
             JavaAdapter javaAdapter,
             VolumeLogger volumeLogger,
-            Lazy<ShadeInteractor> shadeInteractor
+            Lazy<VolumePanelVisibilityPolicy> visibilityPolicy
     ) {
         mContext = context.getApplicationContext();
         mPackageManager = packageManager;
@@ -228,7 +227,7 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
         mAudioSharingInteractor = audioSharingInteractor;
         mJavaAdapter = javaAdapter;
         mVolumeLogger = volumeLogger;
-        mShadeInteractor = shadeInteractor;
+        mVisibilityPolicy = visibilityPolicy;
         mAudio = audioManager;
         mNoMan = notificationManager;
         mObserver = new SettingObserver(mWorker);
@@ -294,8 +293,8 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
     }
 
     public void register() {
-        observeQsExpansion(mShadeInteractor.get().isQsExpanded());
         setVolumeController();
+        observePanelVisibility(mVisibilityPolicy.get().getDismissReason());
         setVolumePolicy(mVolumePolicy);
         try {
             mMediaSessions.init();
@@ -328,17 +327,14 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
 
     // StateFlow.value is safe to read from the volume worker and the UI
     // callback handler. No polling or per-frame shade callbacks are needed.
-    void observeQsExpansion(StateFlow<Boolean> expanded) {
-        if (mQsExpanded != null) return;
-        mQsExpanded = expanded;
-        mCallbacks.setQsExpandedSupplier(this::isQsExpanded);
-        mJavaAdapter.alwaysCollectFlow(expanded, isExpanded -> {
-            // AudioService normally waits for the floating UI before allowing
-            // some key adjustments. Tell it explicitly that QS hides that UI.
-            // Read the latest state on the worker to avoid stale QS callbacks.
+    void observePanelVisibility(StateFlow<Integer> dismissReason) {
+        if (mDismissReason != null) return;
+        mDismissReason = dismissReason;
+        mCallbacks.setSuppressedSupplier(this::isPanelSuppressed);
+        mJavaAdapter.alwaysCollectFlow(dismissReason, reason -> {
             mWorker.post(this::updateVolumeUiSuppressionW);
-            if (isExpanded && isQsExpanded()) {
-                mCallbacks.onDismissRequested(Events.DISMISS_REASON_QUICK_SETTINGS_EXPANDED);
+            if (Events.isVisibilityPolicyDismissal(reason)) {
+                mCallbacks.onDismissRequested(reason);
             }
         });
     }
@@ -349,16 +345,16 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
             // local callback. Use the actual controller identity.
             IVolumeController controller = mAudioService.getVolumeController();
             if (controller != null) {
-                mAudioService.setVolumeControllerUiSuppressed(controller, isQsExpanded());
+                mAudioService.setVolumeControllerUiSuppressed(controller, isPanelSuppressed());
             }
         } catch (RemoteException e) {
             Log.w(TAG, "Unable to update volume UI suppression", e);
         }
     }
 
-    private boolean isQsExpanded() {
-        StateFlow<Boolean> expanded = mQsExpanded;
-        return expanded != null && Boolean.TRUE.equals(expanded.getValue());
+    private boolean isPanelSuppressed() {
+        StateFlow<Integer> reason = mDismissReason;
+        return reason != null && Events.isVisibilityPolicyDismissal(reason.getValue());
     }
 
     public void setVolumePolicy(VolumePolicy policy) {
@@ -602,7 +598,7 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
         return wakefulness != WakefulnessLifecycle.WAKEFULNESS_ASLEEP
                 && wakefulness != WakefulnessLifecycle.WAKEFULNESS_GOING_TO_SLEEP
                 && mDeviceInteractive && (flags & AudioManager.FLAG_SHOW_UI) != 0
-                && mShowVolumeDialog && !isQsExpanded();
+                && mShowVolumeDialog && !isPanelSuppressed();
     }
 
     boolean onVolumeChangedW(int stream, int flags, boolean sendChanges) {
@@ -858,7 +854,7 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
     }
 
     private void onShowRequestedW(int reason) {
-        if (isQsExpanded()) return;
+        if (isPanelSuppressed()) return;
         mCallbacks.onShowRequested(reason, mKeyguardManager.isKeyguardLocked(),
                 mActivityManager.getLockTaskModeState());
     }
@@ -1093,10 +1089,10 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
 
     static class C implements Callbacks {
         private final Map<Callbacks, Handler> mCallbackMap = new ConcurrentHashMap<>();
-        private volatile BooleanSupplier mQsExpanded = () -> false;
+        private volatile BooleanSupplier mPanelSuppressed = () -> false;
 
-        void setQsExpandedSupplier(BooleanSupplier supplier) {
-            mQsExpanded = supplier;
+        void setSuppressedSupplier(BooleanSupplier supplier) {
+            mPanelSuppressed = supplier;
         }
 
         public void add(Callbacks callback, Handler handler) {
@@ -1117,8 +1113,8 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
                 entry.getValue().post(new Runnable() {
                     @Override
                     public void run() {
-                        // A queued volume event may reach the UI after QS opens.
-                        if (!mQsExpanded.getAsBoolean()) {
+                        // A queued volume event may reach the UI after the panel becomes suppressed.
+                        if (!mPanelSuppressed.getAsBoolean()) {
                             entry.getKey().onShowRequested(reason, keyguardLocked, lockTaskModeState);
                         }
                     }
@@ -1132,8 +1128,8 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
                 entry.getValue().post(new Runnable() {
                     @Override
                     public void run() {
-                        if (reason != Events.DISMISS_REASON_QUICK_SETTINGS_EXPANDED
-                                || mQsExpanded.getAsBoolean()) {
+                        if (!Events.isVisibilityPolicyDismissal(reason)
+                                || mPanelSuppressed.getAsBoolean()) {
                             entry.getKey().onDismissRequested(reason);
                         }
                     }
