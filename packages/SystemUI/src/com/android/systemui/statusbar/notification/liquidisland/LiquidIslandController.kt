@@ -185,7 +185,7 @@ constructor(
             if (cached != null && window.isAttached) {
                 cached
             } else {
-                LiquidIslandGeometry.compute(windowManager, context.resources)
+                computeGeometry()
             }
         this.geometry = geometry
         val view = view ?: inflateView() ?: return false
@@ -600,9 +600,12 @@ constructor(
             }
             .toBundle()
 
+    private fun computeGeometry() =
+        LiquidIslandGeometry.compute(windowManager, context.resources, config?.verticalOffsetDp ?: 0)
+
     private fun refreshGeometry() {
         val view = view ?: return
-        val geometry = LiquidIslandGeometry.compute(windowManager, context.resources)
+        val geometry = computeGeometry()
         if (geometry == this.geometry) return
         this.geometry = geometry
         view.setGeometry(geometry)
@@ -660,6 +663,7 @@ constructor(
                     hideImmediately()
                     return
                 }
+                refreshGeometry()
                 view?.setStyle(config.style)
                 if (current != null && !isBusy()) restartTimeout()
             }
@@ -779,6 +783,7 @@ constructor(
         val OBSERVED_SETTINGS =
             listOf(
                 Settings.System.HEADS_UP_LIQUID_ISLAND,
+                LiquidIslandConfig.VERTICAL_OFFSET,
                 Settings.System.HEADS_UP_LIQUID_ISLAND_STYLE,
                 Settings.System.HEADS_UP_LIQUID_ISLAND_TIMEOUT,
                 Settings.System.HEADS_UP_LIQUID_ISLAND_HIDE_GAMING,
