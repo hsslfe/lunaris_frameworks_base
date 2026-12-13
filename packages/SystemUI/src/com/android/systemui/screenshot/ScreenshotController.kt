@@ -53,6 +53,7 @@ import android.window.DesktopExperienceFlags
 import android.window.WindowContext
 import androidx.core.animation.doOnEnd
 import com.android.internal.logging.UiEventLogger
+import com.android.internal.util.lunaris.ScreenshotFrames
 import com.android.settingslib.applications.InterestingConfigChanges
 import com.android.systemui.Flags
 import com.android.systemui.Flags.screenshotAnnounceLiveRegion
@@ -613,8 +614,16 @@ internal constructor(
                     }
                     cacheDir.listFiles()?.forEach { it.delete() }
                     val file = File(cacheDir, "screenshot_${System.currentTimeMillis()}.png")
-                    FileOutputStream(file).use { out ->
-                        screenshot.bitmap?.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    val original = checkNotNull(screenshot.bitmap)
+                    val image = ScreenshotFrames.apply(
+                        context.contentResolver, screenshot.userHandle, original
+                    )
+                    try {
+                        FileOutputStream(file).use { out ->
+                            check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
+                        }
+                    } finally {
+                        if (image !== original) image.recycle()
                     }
                     val uri = androidx.core.content.FileProvider.getUriForFile(
                         context,
@@ -657,7 +666,7 @@ internal constructor(
         onResult: Consumer<ImageExporter.Result>,
     ) {
         val future =
-            imageExporter.export(
+            imageExporter.exportScreenshot(
                 bgExecutor,
                 requestId,
                 screenshot.bitmap,

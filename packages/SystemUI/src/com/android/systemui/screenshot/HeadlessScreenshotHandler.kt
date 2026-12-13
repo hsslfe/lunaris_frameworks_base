@@ -60,7 +60,7 @@ constructor(
         }
 
         val future: ListenableFuture<ImageExporter.Result> =
-            imageExporter.export(
+            imageExporter.exportScreenshot(
                 Executors.newSingleThreadExecutor(),
                 UUID.randomUUID(),
                 screenshot.bitmap,

@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.internal.util.lunaris;
+
+import android.content.ContentResolver;
+import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.UserHandle;
+import android.provider.Settings;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Shared offline frame renderer for Settings and SystemUI. Worker threads only. @hide */
+public final class ScreenshotFrames {
+    public static final String ENABLED = "lunaris_screenshot_frame_enabled";
+    public static final String MODEL = "lunaris_screenshot_frame_model";
+    public static final String REAR = "lunaris_screenshot_frame_rear";
+    public static final String LABEL = "lunaris_screenshot_frame_label";
+    public static final String MARGIN = "lunaris_screenshot_frame_margin";
+    public static final String BACKGROUND = "lunaris_screenshot_frame_background";
+    public static final String DEFAULT_ID = "9100000000000015";
+    private static final String DIR = "lunaris_frames/";
+    private static final String TAG = "ScreenshotFrames";
+
+    private ScreenshotFrames() {}
+
+    /** @hide */
+    public static final class Frame {
+        public final String id;
+        public final String name;
+        private final int left, top, width, height, radius;
+
+        private Frame(String[] fields) {
+            id = fields[0];
+            name = fields[1];
+            left = Integer.parseInt(fields[2]);
+            top = Integer.parseInt(fields[3]);
+            width = Integer.parseInt(fields[4]);
+            height = Integer.parseInt(fields[5]);
+            radius = Integer.parseInt(fields[6]);
+        }
+
+        public boolean hasRear() {
+            return id.startsWith("91");
+        }
+    }
+
+    public static List<Frame> catalog() throws IOException {
+        List<Frame> frames = new ArrayList<>();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(
+                Resources.getSystem().getAssets().open(DIR + "catalog.tsv"),
+                StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                frames.add(new Frame(line.split("\t")));
+            }
+        }
+        return frames;
+    }
+
+    // Callers own the returned bitmap only when it differs from the input.
+    public static Bitmap apply(ContentResolver resolver, UserHandle owner, Bitmap source) {
+        try {
+            int user = owner.getIdentifier();
+            if (Settings.Global.getInt(resolver, ENABLED, 0) != 1) return source;
+            String id = Settings.Secure.getStringForUser(resolver, MODEL, user);
+            if (id == null) id = DEFAULT_ID;
+            if (id.startsWith("91") && Settings.Secure.getIntForUser(resolver, REAR, 0, user) == 1) {
+                id = "92" + id.substring(2);
+            }
+            for (Frame frame : catalog()) {
+                if (frame.id.equals(id)) {
+                    return render(frame, source, Settings.Secure.getIntForUser(resolver, LABEL, 0, user) == 1,
+                            Settings.Secure.getIntForUser(resolver, MARGIN, 0, user) == 1,
+                            Settings.Secure.getIntForUser(resolver, BACKGROUND, 0, user));
+                }
+            }
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            Log.w(TAG, "Saving original screenshot after frame failure", e);
+        }
+        return source;
+    }
+
+    public static Bitmap preview(Frame frame, boolean label, boolean margin, int background)
+            throws IOException {
+        return render(frame, null, label, margin, background);
+    }
+
+    private static synchronized Bitmap render(Frame f, Bitmap source, boolean label, boolean margin,
+            int background) throws IOException {
+        boolean landscape = source != null && source.getWidth() > source.getHeight();
+        int w = source == null ? 360 : Math.min(source.getWidth(), source.getHeight());
+        int h = source == null ? 800 : Math.max(source.getWidth(), source.getHeight());
+        if (w < 100 || h > 3 * w) return source;
+        float sx = (float) w / f.width;
+        float sy = (float) h / f.height;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inScaled = false;
+        options.inSampleSize = source == null ? 4 : 1;
+        Bitmap shell = null;
+        Bitmap pixels = source;
+        Bitmap output = null;
+        boolean complete = false;
+        try (InputStream stream = Resources.getSystem().getAssets().open(DIR + f.id + ".png")) {
+            shell = BitmapFactory.decodeStream(stream, null, options);
+            if (shell == null) throw new IOException("Invalid shell");
+            int fw = Math.round(shell.getWidth() * options.inSampleSize * sx);
+            int fh = Math.round(shell.getHeight() * options.inSampleSize * sy);
+            int pad = margin ? w / 12 : 0;
+            int ow = (landscape ? fh : fw) + 2 * pad;
+            int oh = (landscape ? fw : fh) + 2 * pad + (label ? w / 8 : 0);
+            // Bound temporary allocations on high-resolution displays and multi-window captures.
+            if ((long) ow * oh > 10000000) return source;
+            if (source != null && source.getConfig() == Bitmap.Config.HARDWARE) {
+                pixels = source.copy(Bitmap.Config.ARGB_8888, false);
+                if (pixels == null) return source;
+            }
+            output = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(output);
+            if (background == 1) canvas.drawColor(Color.BLACK);
+            if (background == 2) canvas.drawColor(Color.WHITE);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            canvas.save();
+            canvas.translate(pad, pad);
+            if (landscape) {
+                canvas.translate(0, fw);
+                canvas.rotate(-90);
+            }
+            canvas.save();
+            canvas.translate(Math.round(f.left * sx), Math.round(f.top * sy));
+            Path aperture = new Path();
+            aperture.addRoundRect(new RectF(0, 0, w, h), (f.radius - 3) * sx,
+                    (f.radius - 3) * sy, Path.Direction.CW);
+            canvas.clipPath(aperture);
+            if (pixels == null) {
+                paint.setShader(new LinearGradient(0, 0, w, h,
+                        new int[]{0xff233d46, 0xff0a161a, 0xff49989e, 0xff0c2327},
+                        new float[]{0f, .46f, .73f, .731f}, Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, paint);
+                paint.setShader(null);
+            } else {
+                // Rotate the shell only. Preserve screenshot pixels at their captured resolution.
+                if (landscape) {
+                    canvas.translate(w, 0);
+                    canvas.rotate(90);
+                }
+                canvas.drawBitmap(pixels, null, new RectF(0, 0, pixels.getWidth(),
+                        pixels.getHeight()), paint);
+            }
+            canvas.restore();
+            canvas.drawBitmap(shell, null, new RectF(0, 0, fw, fh), paint);
+            canvas.restore();
+            if (label) {
+                paint.setTextAlign(Paint.Align.CENTER);
+                paint.setTextSize(w * .047f);
+                if (paint.measureText(f.name) > ow * .94f) {
+                    paint.setTextSize(paint.getTextSize() * ow * .94f / paint.measureText(f.name));
+                }
+                paint.setColor(background == 2 ? Color.BLACK : Color.WHITE);
+                if (background == 0) paint.setShadowLayer(w * .008f, 0, 1, Color.BLACK);
+                canvas.drawText(f.name, ow / 2f, oh - pad - w * .05f, paint);
+            }
+            complete = true;
+            return output;
+        } finally {
+            if (shell != null) shell.recycle();
+            if (pixels != null && pixels != source) pixels.recycle();
+            if (!complete && output != null) output.recycle();
+        }
+    }
+}
