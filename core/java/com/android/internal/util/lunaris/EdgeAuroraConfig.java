@@ -32,6 +32,8 @@ import java.util.Set;
 public final class EdgeAuroraConfig {
     public static final String ENABLED = "edge_aurora_enabled";
     public static final String PROFILES = "edge_aurora_profiles";
+    // Reserved profile ID. Never a package name or a user-created group.
+    public static final String ALL_APPS = "default:all";
     public static final String LOCK_SCREEN = "edge_aurora_lock_screen";
     public static final String WAKE = "edge_aurora_wake";
     public static final String BRIGHTNESS = "edge_aurora_brightness";
@@ -63,6 +65,7 @@ public final class EdgeAuroraConfig {
         public String id;
         public String name = "";
         public boolean enabled = true;
+        public boolean useAppColor;
         public int color = PALETTE[0];
         public Edge edge = Edge.RIGHT;
         public Motion motion = Motion.BREATHE;
@@ -72,14 +75,24 @@ public final class EdgeAuroraConfig {
         public float bloom = 22f;
         public final List<String> members = new ArrayList<>();
 
-        public Profile(String id) { this.id = id; }
+        public Profile(String id) {
+            this.id = id;
+            useAppColor = ALL_APPS.equals(id);
+        }
+        public boolean isAllApps() { return ALL_APPS.equals(id); }
         public boolean isGroup() { return id.startsWith("group:"); }
         public boolean matches(String pkg) { return isGroup() ? members.contains(pkg) : id.equals(pkg); }
         public Profile copy() {
+            Profile p = copyStyle();
+            p.members.addAll(members);
+            return p;
+        }
+        // Rendering never needs to duplicate the exclusion list for each active package.
+        public Profile copyStyle() {
             Profile p = new Profile(id);
+            p.useAppColor = useAppColor;
             p.name = name; p.enabled = enabled; p.color = color; p.edge = edge; p.motion = motion;
             p.position = position; p.length = length; p.thickness = thickness; p.bloom = bloom;
-            p.members.addAll(members);
             return p;
         }
         public Profile clamp() {
@@ -96,6 +109,7 @@ public final class EdgeAuroraConfig {
                     .put("color", color).put("edge", edge.name()).put("motion", motion.name())
                     .put("position", (double) position).put("length", (double) length)
                     .put("thickness", (double) thickness).put("bloom", (double) bloom)
+                    .put("useAppColor", useAppColor)
                     .put("members", new JSONArray(members));
         }
     }
@@ -126,9 +140,25 @@ public final class EdgeAuroraConfig {
     }
 
     public Profile profileFor(String pkg) {
-        for (Profile p : profiles) if (p.isGroup() && p.matches(pkg)) return p.enabled ? p : null;
-        for (Profile p : profiles) if (!p.isGroup() && p.matches(pkg)) return p.enabled ? p : null;
-        return null;
+        return resolveProfile(profiles, pkg);
+    }
+
+    static Profile resolveProfile(List<Profile> profiles, String pkg) {
+        Profile app = null;
+        Profile defaults = null;
+        for (Profile p : profiles) {
+            if (p.isAllApps()) {
+                defaults = p;
+            } else if (p.isGroup() && p.matches(pkg)) {
+                return p.enabled ? p : null;
+            } else if (p.id.equals(pkg)) {
+                app = p;
+            }
+        }
+        // A disabled explicit profile is a veto. Only unmatched packages reach the fallback.
+        if (app != null) return app.enabled ? app : null;
+        if (defaults == null || !defaults.enabled || defaults.members.contains(pkg)) return null;
+        return defaults;
     }
 
     public static List<Profile> readProfiles(String raw) {
@@ -149,6 +179,7 @@ public final class EdgeAuroraConfig {
                 p.name = o.optString("name", "");
                 if (p.name.length() > 80) p.name = p.name.substring(0, 80);
                 p.enabled = o.optBoolean("enabled", true);
+                p.useAppColor = p.isAllApps() && o.optBoolean("useAppColor", true);
                 p.color = o.optInt("color", PALETTE[i % PALETTE.length]);
                 try { p.edge = Edge.valueOf(o.optString("edge", "RIGHT")); }
                 catch (IllegalArgumentException ignored) { }
