@@ -1924,8 +1924,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     public void setTileBackgroundGradient(@Nullable LunarisQsTileBackgroundGradient gradient) {
         if (gradient == null && mTileBackgroundGradient == null) return;
+        // A row can remain heads-up or pinned while already visible in the shade.
+        // Use the same expansion boundary as the heads-up background effects.
         boolean inShade = gradient != null && mShadeExpanded && isShadeTileBackgroundAllowed()
-                && !isHeadsUpState() && !isPinned()
                 && (!isChildInGroup() || mNotificationParent.mTileGradientInShade);
         boolean updateChildren =
                 mTileBackgroundGradient != gradient || mTileGradientInShade != inShade;
