@@ -19,7 +19,6 @@ package com.android.systemui;
 import android.app.Service;
 import android.content.Intent;
 import android.os.Build;
-import android.os.Debug;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Process;
@@ -33,6 +32,7 @@ import com.android.systemui.application.impl.SystemUIApplicationImpl;
 import com.android.systemui.broadcast.BroadcastDispatcher;
 import com.android.systemui.dagger.qualifiers.Main;
 import com.android.systemui.dump.DumpHandler;
+import com.android.systemui.dump.HeapDumper;
 import com.android.systemui.dump.LogBufferEulogizer;
 import com.android.systemui.dump.LogBufferFreezer;
 import com.android.systemui.dump.SystemUIAuxiliaryDumpService;
@@ -150,18 +150,15 @@ public class SystemUIService extends Service {
     }
 
     private void dumpHeap(PrintWriter pw, String bitmapFormat) {
-        if (bitmapFormat != null && !bitmapFormat.matches("png|jpg|webp")) {
-            pw.println("Usage: dumpheap [png|jpg|webp]");
+        if (bitmapFormat != null && !HeapDumper.isValidBitmapFormat(bitmapFormat)) {
+            pw.println("Usage: dumpheap [png|jpg|jpeg|webp]");
             return;
         }
         File dir = getExternalFilesDir(null);
         if (dir == null) dir = getFilesDir();
         File out = new File(dir, "systemui-" + System.currentTimeMillis() + ".hprof");
         try {
-            Runtime.getRuntime().gc();
-            System.runFinalization();
-            Runtime.getRuntime().gc();
-            Debug.dumpHprofData(out.getAbsolutePath(), bitmapFormat);
+            HeapDumper.dump(out, bitmapFormat);
             out.setReadable(true, false);
             pw.println(out.getAbsolutePath());
         } catch (IOException | RuntimeException e) {
