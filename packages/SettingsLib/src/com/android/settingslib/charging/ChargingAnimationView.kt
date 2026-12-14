@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.systemui.charging
+package com.android.settingslib.charging
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
@@ -128,13 +128,25 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
 
     var animationStyle: Int = STYLE_BUBBLE_STREAM
         set(value) {
-            field = value.coerceIn(STYLE_BUBBLE_STREAM, STYLE_IMAGE_LINEAR)
+            val next = value.coerceIn(STYLE_BUBBLE_STREAM, STYLE_IMAGE_LINEAR)
+            if (field == next) return
+            field = next
+            if (visible && fadeAnimator == null) {
+                stopAllAnimations()
+                startAnimations()
+            }
             invalidate()
         }
 
     var colorMode: Int = COLOR_MODE_DEFAULT
         set(value) {
-            field = value.coerceIn(COLOR_MODE_DEFAULT, COLOR_MODE_RAINBOW)
+            val next = value.coerceIn(COLOR_MODE_DEFAULT, COLOR_MODE_RAINBOW)
+            if (field == next) return
+            field = next
+            if (visible && fadeAnimator == null) {
+                stopAllAnimations()
+                startAnimations()
+            }
             invalidate()
         }
 
@@ -701,6 +713,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
 
     fun show() {
         post {
+            if (!isAttachedToWindow) return@post
             visible = true
             fadeAnimator?.cancel()
             
