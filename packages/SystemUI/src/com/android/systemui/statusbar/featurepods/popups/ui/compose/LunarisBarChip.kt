@@ -450,10 +450,17 @@ private fun LunarisBarChipContent(
     val morphRotation = morphGlow?.let {
         rememberBarOutlineRotation(it, if (resting) settings.collapsedBorder.toFloat() else it.outlineWidth)
     }
-    val legacyBodyShape =
+    val bodyShape =
         if (companion) CircleShape else LunarisBarSquircle(settings.cornerRadius.dp)
+    // Clipping a full-width border loses both end caps as the pill contracts.
+    // Use the same moving contour for the surface, its effects and the window halo.
+    val morphShape = if (legacy != null) {
+        remember(legacy.widthFraction, legacy.heightFraction, legacy.restDiameterPx, bodyShape) {
+            barLegacyMorphShape(legacy, bodyShape)
+        }
+    } else bodyShape
     val legacyGlowModifier = if (legacy != null && chipGlow != null && morphGlow != null) {
-        barWindowOuterGlow(chipGlow, morphGlow, barLegacyGlowShape(legacy, legacyBodyShape),
+        barWindowOuterGlow(chipGlow, morphGlow, morphShape,
             morphRotation)
     } else Modifier
     val artwork = media?.artworkIcon ?: viewModel.icons.firstOrNull()?.icon
@@ -517,8 +524,7 @@ private fun LunarisBarChipContent(
                 LunarisBarSurface(
                     mini = true,
                     resting = resting,
-                    shape =
-                        if (companion) CircleShape else LunarisBarSquircle(settings.cornerRadius.dp),
+                    shape = if (companion) bodyShape else morphShape,
                     modifier = modifier,
                     drawOuterGlow = legacy == null,
                     outlineRotationOverride = morphRotation,
