@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.systemui.pulse
+package com.android.settingslib.pulse
 
 import android.content.Context
 import android.graphics.*
@@ -23,7 +23,7 @@ import kotlin.math.max
 
 class PulseRenderer(
     context: Context,
-    private val settingsRepo: PulseSettingsRepository
+    private val settingsRepo: PulseRenderSettings
 ) {
 
     private val context = context.applicationContext
@@ -79,7 +79,7 @@ class PulseRenderer(
             "dotwave" -> style !is DotWaveStyleRenderer
             else -> false
         }
-        
+
         if (needsSwap) {
             val prevW = lastViewW
             val prevH = lastViewH
