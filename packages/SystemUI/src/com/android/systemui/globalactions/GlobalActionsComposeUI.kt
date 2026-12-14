@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -686,7 +687,7 @@ private fun RestartChoiceMenu(
         color = menuCardColor(blurEnabled),
         tonalElevation = if (blurEnabled) 0.dp else 6.dp,
         shadowElevation = if (blurEnabled) 0.dp else 8.dp,
-        border = menuCardBorder(blurEnabled)
+        border = menuCardBorder()
     ) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
@@ -757,7 +758,7 @@ private fun RestartOptionsGrid(
         color = menuCardColor(blurEnabled),
         tonalElevation = if (blurEnabled) 0.dp else 6.dp,
         shadowElevation = if (blurEnabled) 0.dp else 8.dp,
-        border = menuCardBorder(blurEnabled)
+        border = menuCardBorder()
     ) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
@@ -904,7 +905,7 @@ private fun ActionMenu(
         color = menuCardColor(blurEnabled),
         tonalElevation = if (blurEnabled) 0.dp else 6.dp,
         shadowElevation = if (blurEnabled) 0.dp else 8.dp,
-        border = menuCardBorder(blurEnabled)
+        border = menuCardBorder()
     ) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
@@ -949,11 +950,7 @@ private fun PowerMenuCard(
         color = menuCardColor(blurEnabled),
         tonalElevation = if (blurEnabled) 0.dp else 6.dp,
         shadowElevation = if (blurEnabled) 0.dp else 10.dp,
-        border = if (blurEnabled) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
-        } else {
-            menuCardBorder(false)
-        }
+        border = menuCardBorder()
     ) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState())
@@ -1105,8 +1102,7 @@ private fun PillActionRow(
 
     Surface(
         shape = RoundedCornerShape(32.dp),
-        color = if (blurEnabled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.surfaceVariant,
+        color = menuRowColor(blurEnabled),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -1149,32 +1145,16 @@ private fun menuCardColor(blurEnabled: Boolean): Color =
     }
 
 @Composable
-private fun menuCardBorder(blurEnabled: Boolean) =
-    if (blurEnabled) {
-        BorderStroke(
-            1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.37f)
-        )
-    } else {
-        BorderStroke(
-            1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
-    }
+private fun menuCardBorder() =
+    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
 
 @Composable
-private fun menuRowColor(blurEnabled: Boolean): Color =
-    if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-
-@Composable
-private fun sliderTrackColor(blurEnabled: Boolean): Color =
-    if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-    }
+private fun menuRowColor(blurEnabled: Boolean): Color {
+    // Anchor the fill to the panel so near-black neutral palettes still separate the tiles.
+    val lift = if (isSystemInDarkTheme()) 0.09f else 0.60f
+    val fill = Color.White.copy(alpha = lift).compositeOver(MaterialTheme.colorScheme.surfaceDim)
+    return if (blurEnabled) fill.copy(alpha = 0.94f) else fill
+}
 
 @Composable
 private fun ConfirmationSliderView(
@@ -1219,16 +1199,8 @@ private fun ConfirmationSliderView(
                 .fillMaxWidth()
                 .height(72.dp)
                 .clip(RoundedCornerShape(36.dp))
-                .background(sliderTrackColor(blurEnabled))
-                .border(
-                    1.dp,
-                    if (blurEnabled) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-                    },
-                    RoundedCornerShape(36.dp)
-                )
+                .background(menuRowColor(blurEnabled))
+                .border(menuCardBorder(), RoundedCornerShape(36.dp))
                 .padding(thumbInset)
                 .onGloballyPositioned { coordinates ->
                     maxOffsetPx = (coordinates.size.width - with(density) { thumbSize.toPx() })
