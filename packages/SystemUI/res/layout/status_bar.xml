@@ -118,17 +118,29 @@
                         systemui:isStatusBar="true"
                     />
 
-                    <FrameLayout
+                    <!-- Share the visibility policy for notifications, heads-up and ongoing chips. -->
+                    <LinearLayout
                         android:id="@+id/network_speed_left_container"
                         android:layout_width="wrap_content"
                         android:layout_height="match_parent">
+                        <TextView
+                            android:id="@+id/status_bar_weather_start"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:drawablePadding="2dp"
+                            android:gravity="center_vertical"
+                            android:includeFontPadding="false"
+                            android:paddingEnd="4dp"
+                            android:singleLine="true"
+                            android:textAppearance="@style/TextAppearance.StatusBar.Default"
+                            android:visibility="gone" />
                         <include
                             layout="@layout/network_speed_view"
                             android:id="@+id/network_speed_left"
                             android:layout_width="wrap_content"
                             android:layout_height="match_parent"
                             android:visibility="gone" />
-                    </FrameLayout>
+                    </LinearLayout>
 
                     <include layout="@layout/ongoing_activity_chip_primary"
                         android:id="@+id/ongoing_activity_chip_primary"/>
@@ -177,6 +189,18 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical|end"
                 android:clipChildren="false">
+
+                <TextView
+                    android:id="@+id/status_bar_weather_end"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:drawablePadding="2dp"
+                    android:gravity="center_vertical"
+                    android:includeFontPadding="false"
+                    android:paddingEnd="4dp"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.StatusBar.Default"
+                    android:visibility="gone" />
 
                 <include
                     android:id="@+id/user_switcher_container"
