@@ -2325,4 +2325,7 @@
 
     <dimen name="wifi_standard_spacer_width">1sp</dimen>
 
+    <dimen name="toast_jelly_horizontal_padding">16dp</dimen>
+    <dimen name="toast_jelly_vertical_padding">12dp</dimen>
+
 </resources>
