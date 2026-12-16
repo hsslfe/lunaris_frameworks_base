@@ -326,12 +326,14 @@ public final class NotchStyleView extends View {
             c.restore();
         }
         if (mPreview) {
+            // Magnify the artwork, but keep the simulated camera at phone scale.
+            c.restore();
+            float radius = Math.min(mRadius, 5f) * d;
             mHole.setStyle(Paint.Style.FILL);
             mHole.setColor(0xff46484d);
-            c.drawCircle(cx, cy, (mRadius+1)*d, mHole);
+            c.drawCircle(cx, cy, radius + d, mHole);
             mHole.setColor(Color.BLACK);
-            c.drawCircle(cx, cy, mRadius*d, mHole);
-            c.restore();
+            c.drawCircle(cx, cy, radius, mHole);
         }
     }
 }
