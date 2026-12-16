@@ -33,7 +33,9 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.plugins.statusbar.StatusBarStateController
+import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.settings.UserTracker
+import com.android.systemui.shade.data.repository.ShadeRepository
 import com.android.systemui.shared.system.TaskStackChangeListener
 import com.android.systemui.shared.system.TaskStackChangeListeners
 import com.android.systemui.statusbar.CommandQueue
@@ -47,6 +49,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -90,6 +93,7 @@ class NotchStyleController @Inject constructor(
     private val context: Context,
     private val users: UserTracker,
     private val status: StatusBarStateController,
+    private val shadeRepository: dagger.Lazy<ShadeRepository>,
     private val commands: CommandQueue,
     private val configuration: ConfigurationController,
     private val islandProvider: dagger.Lazy<AxDynamicBarChipViewModel>,
@@ -107,6 +111,8 @@ class NotchStyleController @Inject constructor(
     private var attached = false
     private var watchingCamera = false
     private var watchingTasks = false
+    private var panelJob: Job? = null
+    private var panelExpanded = false
     private var visibilityJob: Job? = null
     private var watchedSources = 0
     private var islandOccupied = false
@@ -158,10 +164,22 @@ class NotchStyleController @Inject constructor(
             enabled = active
             if (enabled) {
                 locked = status.state != StatusBarState.SHADE
+                panelExpanded = currentPanelExpanded()
+                if (!SceneContainerFlag.isEnabled) {
+                    panelJob = scope.launch(Dispatchers.Main.immediate) {
+                        shadeRepository.get().legacyShadeExpansion
+                            .map { it > 0f }
+                            .distinctUntilChanged()
+                            .collect { if (!locked) handlePanelExpansion(it) }
+                    }
+                }
                 commands.addCallback(this)
                 status.addCallback(this)
                 configuration.addCallback(this)
             } else {
+                panelJob?.cancel()
+                panelJob = null
+                panelExpanded = false
                 commands.removeCallback(this)
                 fullscreen = false
                 tint = Color.WHITE
@@ -207,7 +225,7 @@ class NotchStyleController @Inject constructor(
         // host waits for detach and the next traversal draws it in the clear.
         NotchIslandVisibility.onChange = { source ->
             if (source and watchedSources != 0) {
-                if (status.isExpanded && source != NotchIslandVisibility.RING &&
+                if (panelExpanded && source != NotchIslandVisibility.RING &&
                     NotchIslandVisibility.claimed(source)) {
                     islandInShade = true
                 }
@@ -237,7 +255,7 @@ class NotchStyleController @Inject constructor(
 
     private fun syncOccupancy() {
         islandOccupied = islandClaimed()
-        if (status.isExpanded && islandOccupied) islandInShade = true
+        if (panelExpanded && islandOccupied) islandInShade = true
         val active = islandOccupied || ringClaimed()
         if (occupied == active) return
         occupied = active
@@ -278,6 +296,7 @@ class NotchStyleController @Inject constructor(
     override fun onStateChanged(newState: Int) {
         val wasLocked = locked
         locked = newState != StatusBarState.SHADE
+        if (wasLocked != locked) handlePanelExpansion(currentPanelExpanded())
         if (wasLocked && !locked && config.optBoolean("shuffle")) {
             val count = NotchStyleView.LAST - NotchStyleView.FIRST + 1
             style = NotchStyleView.FIRST + (style - NotchStyleView.FIRST +
@@ -286,7 +305,19 @@ class NotchStyleController @Inject constructor(
         update(true)
     }
 
+    // Legacy QS can keep the combined expansion nonzero after the physical panel
+    // closes. Use the same panel edge for both gestures on the unlocked shade.
+    private fun currentPanelExpanded(): Boolean =
+        if (locked || SceneContainerFlag.isEnabled) status.isExpanded
+        else shadeRepository.get().legacyShadeExpansion.value > 0f
+
     override fun onExpandedChanged(isExpanded: Boolean) {
+        if (locked || SceneContainerFlag.isEnabled) handlePanelExpansion(isExpanded)
+    }
+
+    private fun handlePanelExpansion(isExpanded: Boolean) {
+        if (panelExpanded == isExpanded) return
+        panelExpanded = isExpanded
         // Remember ownership even if the host is disposed while the shade is open.
         if (isExpanded) {
             islandInShade = islandInShade || islandOccupied || islandClaimed()
@@ -370,9 +401,9 @@ class NotchStyleController @Inject constructor(
         // Never fade over a camera, island or progress ring. Suppress short gaps
         // between host transitions and recheck every policy before revealing.
         val island = islandClaimed()
-        if (status.isExpanded && island) islandInShade = true
+        if (panelExpanded && island) islandInShade = true
         val claimed = island || ringClaimed()
-        if (watchedSources == 0 || !status.isExpanded) reservedInShade = false
+        if (watchedSources == 0 || !panelExpanded) reservedInShade = false
         else if (occupied || claimed) reservedInShade = true
         if (busy.isNotEmpty() || occupied || claimed || reservedInShade) {
             deferReveal(180L)
@@ -384,7 +415,7 @@ class NotchStyleController @Inject constructor(
         if (!enabled || status.isDozing || config.optInt("opacity", 100) == 0) {
             return hide(immediate = true)
         }
-        val shade = status.state == StatusBarState.SHADE_LOCKED || (!locked && status.isExpanded)
+        val shade = status.state == StatusBarState.SHADE_LOCKED || (!locked && panelExpanded)
         if (shade && !config.optBoolean("shade")) return hide()
         if (locked && !config.optBoolean("keyguard", true)) return hide()
         if (!locked && !shade && (!config.optBoolean(if (home) "home" else "apps", true) ||
