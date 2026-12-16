@@ -46,6 +46,7 @@ internal class StatusBarWeatherController(
     private var attached = false
     private var client: OmniJawsClient? = null
     private var mode = OFF
+    private var iconSize = 0
     private var target = start
     private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
         dispatcher.applyDark(this)
@@ -60,7 +61,7 @@ internal class StatusBarWeatherController(
     fun attach() {
         attached = true
         users.addCallback(this, start.context.mainExecutor)
-        for (key in listOf(MODE, POSITION)) {
+        for (key in listOf(MODE, POSITION, TEXT_SIZE, ICON_SIZE)) {
             resolver.registerContentObserver(
                 Settings.System.getUriFor(key), false, preferences, UserHandle.USER_ALL
             )
@@ -83,12 +84,22 @@ internal class StatusBarWeatherController(
 
     private fun configure() {
         if (!attached) return
+        val previousMode = mode
         mode = Settings.System.getIntForUser(resolver, MODE, OFF, users.userId)
         val side = Settings.System.getIntForUser(resolver, POSITION, 0, users.userId)
         val next = if (side == 1) end else start
         if (next !== target || mode !in BOTH..ICON) stop()
         if (mode !in BOTH..ICON) return
+        val resizeOnly = next === target && client != null && mode == previousMode
         target = next
+        val sp = Settings.System.getIntForUser(resolver, TEXT_SIZE, 14, users.userId)
+        target.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp.coerceIn(8, 20).toFloat())
+        val dp = Settings.System.getIntForUser(resolver, ICON_SIZE, 16, users.userId)
+        iconSize = (dp.coerceIn(10, 24) * target.resources.displayMetrics.density + .5f).toInt()
+        if (resizeOnly) {
+            setIcon(target.compoundDrawablesRelative[0])
+            return
+        }
         if (client == null) {
             // Keep the provider cache local to the current user and away from the QS tile.
             val context = users.createCurrentUserContext(start.context)
@@ -170,13 +181,16 @@ internal class StatusBarWeatherController(
         }
     }
 
+    private fun setIcon(icon: Drawable?) {
+        icon?.setBounds(0, 0, iconSize, iconSize)
+        target.setCompoundDrawablesRelative(icon, null, null, null)
+    }
+
     private fun render(data: Reading) {
         val text = if (mode == ICON) null else data.temperature
         val icon = data.icon
         if (text == null && icon == null) return clear()
-        val size = target.resources.getDimensionPixelSize(R.dimen.status_bar_icon_size_sp)
-        icon?.setBounds(0, 0, size, size)
-        target.setCompoundDrawablesRelative(icon, null, null, null)
+        setIcon(icon)
         target.text = text
         target.contentDescription = listOfNotNull(data.condition, data.temperature).joinToString(", ")
         target.visibility = View.VISIBLE
@@ -192,6 +206,8 @@ internal class StatusBarWeatherController(
         const val TAG = "StatusBarWeather"
         const val MODE = "status_bar_weather"
         const val POSITION = "status_bar_weather_position"
+        const val TEXT_SIZE = "status_bar_weather_text_size"
+        const val ICON_SIZE = "status_bar_weather_icon_size"
         const val OFF = 0
         const val BOTH = 1
         const val TEMPERATURE = 2
