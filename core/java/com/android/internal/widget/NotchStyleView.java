@@ -48,7 +48,7 @@ public final class NotchStyleView extends View {
     private boolean mScreenOn = true;
     private Bitmap mMask, mGlow;
     private int mBlurRadius;
-    private int mStyle, mTint, mEffect, mDuration, mOpacity, mGlowAlpha;
+    private int mMaskKey, mTint, mEffect, mDuration, mOpacity, mGlowAlpha;
     private float mX, mY, mScaleX, mScaleY, mPhase, mAngle, mRadius = 8;
     private boolean mVisible, mPreview, mThumbnail, mEnabled;
     private ValueAnimator mAnimator;
@@ -77,7 +77,7 @@ public final class NotchStyleView extends View {
 
     // Consecutive big-endian width, height, byte count, zlib-compressed alpha bytes.
     // Decode only the selected mask. The picker recycles the same view for each cell.
-    private Bitmap loadMask(int style) throws IOException {
+    private Bitmap loadMask(int style, RectF rim) throws IOException {
         try (DataInputStream in = new DataInputStream(getResources().openRawResource(
                 R.raw.lunaris_notch_masks))) {
             for (int i = FIRST; i <= LAST; i++) {
@@ -97,10 +97,54 @@ public final class NotchStyleView extends View {
                     if (x >= 140 && mirrorRight(style)) src = y * w + (w - 1 - x);
                     if (keep(style, x, y)) colors[j] = (alpha[src] << 24) | 0xffffff;
                 }
+                if (rim != null && w == 280 && h == 96) clearCameraRim(colors, w, rim);
                 return Bitmap.createBitmap(colors, w, h, Bitmap.Config.ARGB_8888).extractAlpha();
             }
         }
         throw new IOException("Missing notch style");
+    }
+
+    // The embedded camera rim varies by mask family. Coordinates are in the original
+    // 280 x 96 artwork, before user scaling. Standalone and double rings stay intact.
+    private static RectF cameraRim(int style) {
+        switch (style) {
+            case 12: case 24: case 33:
+                return new RectF(117.5f, 23f, 164.5f, 77f);
+            case 13: case 14: case 16: case 17: case 25:
+            case 26: case 28: case 29: case 31: case 35:
+                return new RectF(117.25f, 21.5f, 164.75f, 76.5f);
+            case 32: case 34:
+                return new RectF(118.25f, 23.25f, 163.75f, 74.75f);
+            case 49: case 50: case 52:
+                return new RectF(120f, 24.75f, 162f, 73.25f);
+            case 53:
+                return new RectF(120.5f, 26.5f, 161.5f, 73.5f);
+            case 54: case 55: case 56: case 58: case 63: case 64:
+                return new RectF(120.75f, 25.5f, 161.25f, 72.5f);
+            case 59: case 62:
+                return new RectF(119.5f, 25.5f, 160.5f, 74.5f);
+            case 60: case 61:
+                return new RectF(119f, 24f, 163f, 74f);
+            default: return null;
+        }
+    }
+
+    // Feather only the outer pixel of the rim. This runs once on a cache miss,
+    // before glow extraction, so the removed ring cannot cast a shadow.
+    private static void clearCameraRim(int[] colors, int width, RectF rim) {
+        float rx = rim.width() / 2f, ry = rim.height() / 2f;
+        for (int y = (int) rim.top - 1; y < rim.bottom + 1; y++) {
+            float dy = (y + .5f - rim.centerY()) / ry;
+            for (int x = (int) rim.left - 1; x < rim.right + 1; x++) {
+                float dx = (x + .5f - rim.centerX()) / rx;
+                float depth = .8f + (1f - dx * dx - dy * dy) * rx * .5f;
+                if (depth <= 0f) continue;
+                int index = y * width + x;
+                int alpha = colors[index] >>> 24;
+                colors[index] = depth >= 1f ? 0
+                        : (Math.round(alpha * (1f - depth)) << 24) | 0xffffff;
+            }
+        }
     }
 
     // A stray white side panel overlaps the right half of these paired designs.
@@ -141,26 +185,37 @@ public final class NotchStyleView extends View {
     }
 
     public void thumbnail(int style) {
+        thumbnail(style, true);
+    }
+
+    public void thumbnail(int style, boolean showCameraRing) {
         mThumbnail = true;
-        apply(new JSONObject(), style, Color.WHITE);
+        apply(new JSONObject(), style, Color.WHITE, showCameraRing);
     }
 
     public void apply(JSONObject config, int style, int iconTint) {
+        apply(config, style, iconTint, config.optBoolean("camera_ring", true));
+    }
+
+    private void apply(JSONObject config, int style, int iconTint, boolean showCameraRing) {
         mEnabled = mThumbnail || config.optBoolean("enabled");
         style = limit(style, FIRST, LAST);
-        if (mEnabled && style != mStyle) {
+        RectF rim = showCameraRing ? null : cameraRim(style);
+        int key = rim == null ? style : -style;
+        if (mEnabled && key != mMaskKey) {
             try {
-                mMask = sMasks.get(style);
+                mMask = sMasks.get(key);
                 if (mMask == null) {
-                    mMask = loadMask(style);
+                    mMask = loadMask(style, rim);
                     mMask.setDensity(Bitmap.DENSITY_NONE);
-                    sMasks.put(style, mMask);
+                    sMasks.put(key, mMask);
                 }
                 mGlow = null;
-                mStyle = style;
+                mMaskKey = key;
             } catch (IOException e) {
                 mMask = null;
-                mStyle = 0;
+                mGlow = null;
+                mMaskKey = 0;
             }
         }
         mX = limit(config.optInt("x"), -100, 100);
