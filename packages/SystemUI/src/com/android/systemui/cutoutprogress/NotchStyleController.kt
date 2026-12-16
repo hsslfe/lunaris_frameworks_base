@@ -54,7 +54,12 @@ import org.json.JSONObject
 internal object NotchIslandVisibility {
     val hosts = MutableStateFlow(0)
     val ring = MutableStateFlow(false)
-    @JvmStatic fun setRingVisible(visible: Boolean) { ring.value = visible }
+    // Each CutoutRingView reports only transitions and balances its claim on detach.
+    private var rings = 0
+    @JvmStatic fun setRingVisible(visible: Boolean) {
+        rings = if (visible) rings + 1 else (rings - 1).coerceAtLeast(0)
+        ring.value = rings > 0
+    }
     fun enter() { hosts.value++ }
     fun leave() { hosts.value = (hosts.value - 1).coerceAtLeast(0) }
 }
@@ -84,6 +89,7 @@ class NotchStyleController @Inject constructor(
     private var visibilityJob: Job? = null
     private var watchedSources = 0
     private var occupied = false
+    private var reservedInShade = false
     private var lastLayout: LayoutParams? = null
     private var home = false
     private var fullscreen = false
@@ -159,6 +165,7 @@ class NotchStyleController @Inject constructor(
         val sources = (if (lunaris) 1 else 0) or (if (dynamic) 2 else 0) or (if (ring) 4 else 0)
         if (sources == watchedSources) return
         watchedSources = sources
+        reservedInShade = false
         visibilityJob?.cancel()
         visibilityJob = null
         val bar = if (dynamic) islandProvider.get() else null
@@ -182,6 +189,7 @@ class NotchStyleController @Inject constructor(
                 active || hosts > 0 || showingRing
             }.distinctUntilChanged().collect { hidden ->
                 if (occupied != hidden) {
+                    if (!hidden) deferReveal(180L)
                     occupied = hidden
                     update()
                 }
@@ -230,7 +238,17 @@ class NotchStyleController @Inject constructor(
         update(true)
     }
 
-    override fun onExpandedChanged(isExpanded: Boolean) = update()
+    override fun onExpandedChanged(isExpanded: Boolean) {
+        // Shade and cutout hosts are updated by different callbacks. Give returning
+        // content a chance to claim the cutout before revealing a hidden decoration.
+        if (isExpanded) reservedInShade = occupied && watchedSources != 0
+        else reservedInShade = false
+        if (!isExpanded && watchedSources != 0 && (!attached || fadingOut)) {
+            deferReveal(350L)
+            if (fadingOut) hide(immediate = true)
+        }
+        update()
+    }
     override fun onDozingChanged(isDozing: Boolean) = update()
     override fun onConfigChanged(newConfig: Configuration) = update(true)
     override fun onThemeChanged() = update(true)
@@ -251,7 +269,31 @@ class NotchStyleController @Inject constructor(
         if (enabled) update(config.optInt("color") == 1)
     }
 
-    private fun hide() {
+    private var fadingOut = false
+    private var resumeAfter = 0L
+    private val reveal = Runnable { update(true) }
+
+    private fun deferReveal(delay: Long) {
+        resumeAfter = maxOf(resumeAfter, android.os.SystemClock.uptimeMillis() + delay)
+    }
+
+    private fun hide(immediate: Boolean = false) {
+        handler.removeCallbacks(reveal)
+        if (!attached) return
+        if (immediate) {
+            view.animate().cancel()
+            detach()
+        } else if (!fadingOut) {
+            fadingOut = true
+            view.animate().cancel()
+            view.animate().alpha(0f).setDuration(100L).withEndAction {
+                if (fadingOut) detach()
+            }.start()
+        }
+    }
+
+    private fun detach() {
+        fadingOut = false
         if (attached) {
             wm.removeViewImmediate(view)
             attached = false
@@ -260,13 +302,40 @@ class NotchStyleController @Inject constructor(
     }
 
     private fun update(refresh: Boolean = false) {
-        if (!enabled || status.isDozing || busy.isNotEmpty() || occupied ||
-            config.optInt("opacity", 100) == 0) return hide()
+        // Never fade over a camera, island or progress ring. Suppress short gaps
+        // between host transitions and recheck every policy before revealing.
+        val claimed = (watchedSources and 1 != 0 && NotchIslandVisibility.hosts.value > 0) ||
+            (watchedSources and 4 != 0 && NotchIslandVisibility.ring.value) ||
+            (watchedSources and 2 != 0 && islandProvider.get().let {
+                it.isExpanded.value || (it.isEnabled.value && it.chipState.value?.keyguardContext == false)
+            })
+        if (watchedSources == 0 || !status.isExpanded) reservedInShade = false
+        else if (occupied || claimed) reservedInShade = true
+        if (busy.isNotEmpty() || occupied || claimed || reservedInShade) {
+            deferReveal(180L)
+            hide(immediate = true)
+            // A short claim can end before the combined flow emits either edge.
+            if (claimed && !occupied && !reservedInShade) handler.postAtTime(reveal, resumeAfter)
+            return
+        }
+        if (!enabled || status.isDozing || config.optInt("opacity", 100) == 0) {
+            return hide(immediate = true)
+        }
         val shade = status.state == StatusBarState.SHADE_LOCKED || (!locked && status.isExpanded)
         if (shade && !config.optBoolean("shade")) return hide()
         if (locked && !config.optBoolean("keyguard", true)) return hide()
         if (!locked && !shade && (!config.optBoolean(if (home) "home" else "apps", true) ||
                 (fullscreen && !config.optBoolean("fullscreen")))) return hide()
+        if (android.os.SystemClock.uptimeMillis() < resumeAfter) {
+            handler.removeCallbacks(reveal)
+            handler.postAtTime(reveal, resumeAfter)
+            return
+        }
+        if (fadingOut) {
+            fadingOut = false
+            view.animate().cancel()
+            view.animate().alpha(1f).setDuration(160L).start()
+        }
         if (attached && !refresh) return
         val metrics = wm.maximumWindowMetrics
         val bounds = metrics.bounds
@@ -307,8 +376,10 @@ class NotchStyleController @Inject constructor(
             old.x == lp.x && old.y == lp.y) return
         try {
             if (attached) wm.updateViewLayout(view, lp) else {
+                view.alpha = 0f
                 wm.addView(view, lp)
                 attached = true
+                view.animate().alpha(1f).setDuration(160L).start()
             }
             lastLayout = lp
         } catch (e: WindowManager.BadTokenException) {

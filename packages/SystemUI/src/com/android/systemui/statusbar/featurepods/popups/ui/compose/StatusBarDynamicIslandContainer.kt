@@ -409,8 +409,10 @@ private fun LunarisBarContainer(
 
     val onSwipeUp by rememberUpdatedState(::minimizeOnSwipeUp)
 
-    // Track the lifetime of the rendered pill, including non-swipeable chips.
-    val occupiesCutout = visiblePillBounds != null && !collapseForShade
+    // The shade collapses the pill visually, but the chip still owns the cutout.
+    // Waiting for bounds would expose the decoration during the first layout frame.
+    val occupiesCutout = chips.isNotEmpty() || mediaTransitionChip != null ||
+        eventTransitionChip != null
     DisposableEffect(view, occupiesCutout) {
         val active = occupiesCutout && view.display?.displayId == android.view.Display.DEFAULT_DISPLAY
         if (active) com.android.systemui.cutoutprogress.NotchIslandVisibility.enter()

@@ -277,7 +277,7 @@ public final class NotchStyleView extends View {
         float d = getResources().getDisplayMetrics().density;
         float cx = getWidth() / 2f, cy = getHeight() / 2f;
         if (mPreview) {
-            mFrame.set(d, d, getWidth() - d, getHeight() + 32 * d);
+            mFrame.set(d, d, getWidth() - d, getHeight() - d);
             mHole.setStyle(Paint.Style.FILL);
             mHole.setColor(0xff101114);
             c.drawRoundRect(mFrame, 26*d, 26*d, mHole);
@@ -285,7 +285,11 @@ public final class NotchStyleView extends View {
             mHole.setStrokeWidth(1.5f*d);
             mHole.setColor(0xff64676b);
             c.drawRoundRect(mFrame, 26*d, 26*d, mHole);
-            cy = 25 * d;
+            // Fit decoration, glow and offsets as one unit around the simulated camera.
+            float zoom = Math.min(1.6f, Math.min(getWidth() * .92f / getArtworkWidth(),
+                    getHeight() * .84f / getArtworkHeight()));
+            c.save();
+            c.scale(zoom, zoom, cx, cy);
         }
         if (mEnabled && mMask != null) {
             c.save();
@@ -327,6 +331,7 @@ public final class NotchStyleView extends View {
             c.drawCircle(cx, cy, (mRadius+1)*d, mHole);
             mHole.setColor(Color.BLACK);
             c.drawCircle(cx, cy, mRadius*d, mHole);
+            c.restore();
         }
     }
 }
