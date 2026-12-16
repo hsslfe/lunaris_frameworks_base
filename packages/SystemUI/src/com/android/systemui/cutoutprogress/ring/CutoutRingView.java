@@ -38,6 +38,7 @@ import android.view.WindowInsets;
 import android.view.animation.LinearInterpolator;
 
 import com.android.systemui.cutoutprogress.CutoutProgressSettings;
+import com.android.systemui.cutoutprogress.NotchIslandVisibility;
 
 import java.util.Objects;
 
@@ -540,8 +541,24 @@ public final class CutoutRingView extends View {
         refreshDensity();
     }
 
+    private boolean mRingVisible;
+
+    private void reportRing(boolean visible) {
+        if (mRingVisible == visible) return;
+        mRingVisible = visible;
+        NotchIslandVisibility.setRingVisible(visible);
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        if (!visible) reportRing(false);
+        else invalidate();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
+        reportRing(false);
         super.onDetachedFromWindow();
         removeCallbacks(mBurnInHide);
         mAnim.cancelGeometryPreview();
@@ -625,9 +642,13 @@ public final class CutoutRingView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (!mHasCutout) return;
+        if (!mHasCutout) {
+            reportRing(false);
+            return;
+        }
 
         if (mAnim.isErrorAnimating) {
+            reportRing(true);
             computeArcBounds();
             mRenderer.updateBounds(mArcBounds);
             mErrorPaint.setAlpha((int)(mAnim.errorAlpha * 255));
@@ -659,7 +680,10 @@ public final class CutoutRingView extends View {
         boolean showMusicRing = mMusicPlaying && !shouldDraw
                 && !showCharging && !showBatteryIndicator;
 
-        if (!shouldDraw && !showCharging && !showBatteryIndicator && !showMusicRing) return;
+        boolean active = shouldDraw || showCharging || showBatteryIndicator || showMusicRing;
+        reportRing(active && ((sCfgBgRing && sCfgBgOpacity > 0)
+                || (showMusicRing ? sCfgMusicOpacity > 0 && mMusicFraction > 0 : sCfgOpacity > 0)));
+        if (!active) return;
 
         if (!shouldDraw) {
             if (showCharging) {

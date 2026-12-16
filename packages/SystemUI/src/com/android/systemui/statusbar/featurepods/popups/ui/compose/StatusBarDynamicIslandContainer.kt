@@ -409,6 +409,15 @@ private fun LunarisBarContainer(
 
     val onSwipeUp by rememberUpdatedState(::minimizeOnSwipeUp)
 
+    // Track the lifetime of the rendered pill, including non-swipeable chips.
+    val occupiesCutout = visiblePillBounds != null && !collapseForShade
+    DisposableEffect(view, occupiesCutout) {
+        val active = occupiesCutout && view.display?.displayId == android.view.Display.DEFAULT_DISPLAY
+        if (active) com.android.systemui.cutoutprogress.NotchIslandVisibility.enter()
+        onDispose {
+            if (active) com.android.systemui.cutoutprogress.NotchIslandVisibility.leave()
+        }
+    }
     val swipeBounds = visiblePillBounds?.takeIf {
         !minimized && !collapseForShade && (canMinimize || (camera != null && shownChip != null))
     }
