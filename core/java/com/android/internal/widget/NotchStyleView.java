@@ -276,6 +276,7 @@ public final class NotchStyleView extends View {
     @Override protected void onDraw(Canvas c) {
         float d = getResources().getDisplayMetrics().density;
         float cx = getWidth() / 2f, cy = getHeight() / 2f;
+        float previewZoom = 1f;
         if (mPreview) {
             mFrame.set(d, d, getWidth() - d, getHeight() - d);
             mHole.setStyle(Paint.Style.FILL);
@@ -286,10 +287,10 @@ public final class NotchStyleView extends View {
             mHole.setColor(0xff64676b);
             c.drawRoundRect(mFrame, 26*d, 26*d, mHole);
             // Fit decoration, glow and offsets as one unit around the simulated camera.
-            float zoom = Math.min(1.8f, Math.min(getWidth() * .92f / getArtworkWidth(),
+            previewZoom = Math.min(1.8f, Math.min(getWidth() * .92f / getArtworkWidth(),
                     getHeight() * .84f / getArtworkHeight()));
             c.save();
-            c.scale(zoom, zoom, cx, cy);
+            c.scale(previewZoom, previewZoom, cx, cy);
         }
         if (mEnabled && mMask != null) {
             c.save();
@@ -326,9 +327,9 @@ public final class NotchStyleView extends View {
             c.restore();
         }
         if (mPreview) {
-            // Magnify the artwork, but keep the simulated camera at phone scale.
             c.restore();
-            float radius = Math.min(mRadius, 6.5f) * d;
+            // Match the artwork's preview zoom without moving the camera with the decoration.
+            float radius = mRadius * d * previewZoom;
             mHole.setStyle(Paint.Style.FILL);
             mHole.setColor(0xff46484d);
             c.drawCircle(cx, cy, radius + d, mHole);
