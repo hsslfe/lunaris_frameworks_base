@@ -22,6 +22,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
+import androidx.compose.runtime.mutableStateOf
 import com.android.internal.statusbar.LetterboxDetails
 import com.android.internal.view.AppearanceRegion
 import com.android.internal.widget.NotchStyleView
@@ -42,26 +43,45 @@ import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 // The old and replacement Compose hosts may coexist briefly during reinflation.
 internal object NotchIslandVisibility {
-    val hosts = MutableStateFlow(0)
-    val ring = MutableStateFlow(false)
-    // Each CutoutRingView reports only transitions and balances its claim on detach.
+    const val ISLAND = 1
+    const val BAR = 2
+    const val RING = 4
+
+    private var islands = 0
+    private var bars = 0
     private var rings = 0
-    @JvmStatic fun setRingVisible(visible: Boolean) {
-        rings = if (visible) rings + 1 else (rings - 1).coerceAtLeast(0)
-        ring.value = rings > 0
+    private val blocked = mutableStateOf(0)
+    var onChange: ((Int) -> Unit)? = null
+
+    // All claims originate on the UI thread. Each host holds its own claim
+    // through reinflation and releases it on disposal or detach.
+    fun claimed(mask: Int) =
+        (islands > 0 && mask and ISLAND != 0) ||
+            (bars > 0 && mask and BAR != 0) ||
+            (rings > 0 && mask and RING != 0)
+
+    fun setOverlayMask(mask: Int) { blocked.value = mask }
+    @JvmStatic fun waitingForOverlay(source: Int) = blocked.value and source != 0
+
+    fun change(source: Int, visible: Boolean) {
+        val delta = if (visible) 1 else -1
+        when (source) {
+            ISLAND -> islands = (islands + delta).coerceAtLeast(0)
+            BAR -> bars = (bars + delta).coerceAtLeast(0)
+            RING -> rings = (rings + delta).coerceAtLeast(0)
+        }
+        onChange?.invoke(source)
     }
-    fun enter() { hosts.value++ }
-    fun leave() { hosts.value = (hosts.value - 1).coerceAtLeast(0) }
+
+    @JvmStatic fun setRingVisible(visible: Boolean) = change(RING, visible)
 }
 
 @SysUISingleton
@@ -89,6 +109,7 @@ class NotchStyleController @Inject constructor(
     private var visibilityJob: Job? = null
     private var watchedSources = 0
     private var occupied = false
+    private val refreshOccupancy = Runnable { syncOccupancy() }
     private var reservedInShade = false
     private var lastLayout: LayoutParams? = null
     private var home = false
@@ -162,39 +183,49 @@ class NotchStyleController @Inject constructor(
         val lunaris = enabled && config.optBoolean("island", true)
         val dynamic = enabled && config.optBoolean("dynamic", lunaris)
         val ring = enabled && config.optBoolean("ring", true)
-        val sources = (if (lunaris) 1 else 0) or (if (dynamic) 2 else 0) or (if (ring) 4 else 0)
+        val sources = (if (lunaris) NotchIslandVisibility.ISLAND else 0) or
+            (if (dynamic) NotchIslandVisibility.BAR else 0) or
+            (if (ring) NotchIslandVisibility.RING else 0)
         if (sources == watchedSources) return
         watchedSources = sources
+        NotchIslandVisibility.setOverlayMask(if (attached) sources else 0)
+        handler.removeCallbacks(refreshOccupancy)
+        NotchIslandVisibility.onChange = null
         reservedInShade = false
         visibilityJob?.cancel()
         visibilityJob = null
-        val bar = if (dynamic) islandProvider.get() else null
-        fun blockedByBar() = bar != null && (bar.isExpanded.value ||
-            (bar.isEnabled.value && bar.chipState.value?.keyguardContext == false))
-        occupied = (lunaris && NotchIslandVisibility.hosts.value > 0) ||
-            (ring && NotchIslandVisibility.ring.value) || blockedByBar()
+        occupied = claimed()
         if (sources == 0) return
 
-        // Dispatch outside the ring's draw pass. Only transitions change the overlay.
-        visibilityJob = scope.launch(Dispatchers.Main) {
-            val barActive = if (bar == null) flowOf(false) else {
-                combine(bar.chipState, bar.isExpanded, bar.isEnabled) { chip, open, on ->
-                    open || (on && chip?.keyguardContext == false)
-                }.distinctUntilChanged()
-            }
-            combine(barActive,
-                if (lunaris) NotchIslandVisibility.hosts else flowOf(0),
-                if (ring) NotchIslandVisibility.ring else flowOf(false)
-            ) { active, hosts, showingRing ->
-                active || hosts > 0 || showingRing
-            }.distinctUntilChanged().collect { hidden ->
-                if (occupied != hidden) {
-                    if (!hidden) deferReveal(180L)
-                    occupied = hidden
-                    update()
-                }
+        // Never remove a window inside Compose apply or a ring draw. The incoming
+        // host waits for detach and the next traversal draws it in the clear.
+        NotchIslandVisibility.onChange = { source ->
+            if (source and watchedSources != 0) {
+                handler.removeCallbacks(refreshOccupancy)
+                handler.post(refreshOccupancy)
             }
         }
+        if (dynamic) {
+            val bar = islandProvider.get()
+            visibilityJob = scope.launch(Dispatchers.Main.immediate) {
+                combine(bar.chipState, bar.isExpanded, bar.isEnabled) { chip, open, on ->
+                    open || (on && chip?.keyguardContext == false)
+                }.distinctUntilChanged().collect { syncOccupancy() }
+            }
+        }
+    }
+
+    private fun claimed() = NotchIslandVisibility.claimed(watchedSources) ||
+        (watchedSources and NotchIslandVisibility.BAR != 0 && islandProvider.get().let {
+            it.isExpanded.value || (it.isEnabled.value && it.chipState.value?.keyguardContext == false)
+        })
+
+    private fun syncOccupancy() {
+        val active = claimed()
+        if (occupied == active) return
+        occupied = active
+        if (!active) deferReveal(180L)
+        update()
     }
 
     private fun watchCamera(watch: Boolean) {
@@ -297,6 +328,7 @@ class NotchStyleController @Inject constructor(
         if (attached) {
             wm.removeViewImmediate(view)
             attached = false
+            NotchIslandVisibility.setOverlayMask(0)
             lastLayout = null
         }
     }
@@ -304,11 +336,7 @@ class NotchStyleController @Inject constructor(
     private fun update(refresh: Boolean = false) {
         // Never fade over a camera, island or progress ring. Suppress short gaps
         // between host transitions and recheck every policy before revealing.
-        val claimed = (watchedSources and 1 != 0 && NotchIslandVisibility.hosts.value > 0) ||
-            (watchedSources and 4 != 0 && NotchIslandVisibility.ring.value) ||
-            (watchedSources and 2 != 0 && islandProvider.get().let {
-                it.isExpanded.value || (it.isEnabled.value && it.chipState.value?.keyguardContext == false)
-            })
+        val claimed = claimed()
         if (watchedSources == 0 || !status.isExpanded) reservedInShade = false
         else if (occupied || claimed) reservedInShade = true
         if (busy.isNotEmpty() || occupied || claimed || reservedInShade) {
@@ -379,6 +407,7 @@ class NotchStyleController @Inject constructor(
                 view.alpha = 0f
                 wm.addView(view, lp)
                 attached = true
+                NotchIslandVisibility.setOverlayMask(watchedSources)
                 view.animate().alpha(1f).setDuration(160L).start()
             }
             lastLayout = lp

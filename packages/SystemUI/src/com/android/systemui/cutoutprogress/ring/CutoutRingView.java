@@ -543,6 +543,14 @@ public final class CutoutRingView extends View {
 
     private boolean mRingVisible;
 
+    private boolean waitForDecoration() {
+        if (!mRingVisible || !NotchIslandVisibility.waitingForOverlay(NotchIslandVisibility.RING)) {
+            return false;
+        }
+        postInvalidateOnAnimation();
+        return true;
+    }
+
     private void reportRing(boolean visible) {
         if (mRingVisible == visible) return;
         mRingVisible = visible;
@@ -649,6 +657,7 @@ public final class CutoutRingView extends View {
 
         if (mAnim.isErrorAnimating) {
             reportRing(true);
+            if (waitForDecoration()) return;
             computeArcBounds();
             mRenderer.updateBounds(mArcBounds);
             mErrorPaint.setAlpha((int)(mAnim.errorAlpha * 255));
@@ -683,7 +692,7 @@ public final class CutoutRingView extends View {
         boolean active = shouldDraw || showCharging || showBatteryIndicator || showMusicRing;
         reportRing(active && ((sCfgBgRing && sCfgBgOpacity > 0)
                 || (showMusicRing ? sCfgMusicOpacity > 0 && mMusicFraction > 0 : sCfgOpacity > 0)));
-        if (!active) return;
+        if (!active || waitForDecoration()) return;
 
         if (!shouldDraw) {
             if (showCharging) {
