@@ -31,7 +31,6 @@ abstract class RrChargingView(context: Context) : View(context) {
 
     protected abstract val durationMs: Long
 
-    var useExternalDim = false
     protected open val scrimAlpha = 0.6f
 
     private var animator: ValueAnimator? = null
@@ -114,10 +113,8 @@ abstract class RrChargingView(context: Context) : View(context) {
     }
 
     final override fun onDraw(canvas: Canvas) {
-        if (!useExternalDim) {
-            scrimPaint.color = Color.argb((scrimAlpha * 255 * ramp(0f, 400f)).roundToInt(), 0, 0, 0)
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
-        }
+        scrimPaint.color = Color.argb((scrimAlpha * 255 * ramp(0f, 400f)).roundToInt(), 0, 0, 0)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
         drawFrame(canvas)
     }
 

@@ -20,19 +20,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Resources
-import android.database.ContentObserver
 import android.graphics.drawable.Drawable
-import android.os.Handler
-import android.os.Looper
-import android.os.PowerManager
-import android.os.UserHandle
-import android.provider.Settings
-import android.view.View
-import com.android.internal.util.lunaris.ThemeUtils
-import com.android.settingslib.charging.RrChargingStyles
-import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.settings.UserTracker
-import java.util.concurrent.Executor
 import android.os.BatteryManager
 import android.util.Log
 import android.widget.FrameLayout
@@ -50,34 +38,9 @@ class ChargingAnimationViewController
 @Inject
 constructor(
     private val context: Context,
-    @Background loader: Executor,
-    private val users: UserTracker,
 ) : ScrimUtils.ScrimEventListener {
 
     private val chargingView = ChargingAnimationView(context)
-    private val main = Handler(Looper.getMainLooper())
-    private val animation = LockscreenChargingAnimation(context, loader)
-    private val host = FrameLayout(context).apply {
-        addView(chargingView)
-        addView(this@ChargingAnimationViewController.animation)
-    }
-    private var awake = context.getSystemService(PowerManager::class.java)?.isInteractive == true
-    private var bouncer = false
-    private var fading = false
-    private var dismissed = false
-    private var always = false
-    private var dim = RrChargingStyles.DEFAULT_DIM
-    private var style = RrChargingStyles.PIXEL
-    private var battery: Intent? = null
-    private val observer = object : ContentObserver(main) {
-        override fun onChange(selfChange: Boolean) = readLockSettings()
-    }
-    private val userCallback = object : UserTracker.Callback {
-        override fun onUserChanged(newUser: Int, userContext: Context) {
-            dismissed = false
-            readLockSettings()
-        }
-    }
     private val settingsRepo = ChargingAnimationSettingsRepository(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -89,9 +52,10 @@ constructor(
     private var isKeyguardShowing: Boolean = false
     private var isKeyguardGoingAway: Boolean = false
     private var isDozing: Boolean = false
+    private var wasCharging: Boolean = false
 
     private var shouldShowAnimation: Boolean = false
-    private var effectVisible: Boolean = false
+    private var animationShownThisChargingSession: Boolean = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -101,12 +65,14 @@ constructor(
                 }
                 Intent.ACTION_POWER_CONNECTED -> {
                     isCharging = true
+                    animationShownThisChargingSession = false
                     shouldShowAnimation = true
                     updateVisibility()
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
                     isCharging = false
                     shouldShowAnimation = false
+                    animationShownThisChargingSession = false
                     updateVisibility()
                 }
             }
@@ -115,26 +81,9 @@ constructor(
 
     init {
         INSTANCE = this
-        host.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = updateVisibility()
-            override fun onViewDetachedFromWindow(v: View) {
-                animation.stop()
-                effectVisible = false
-            }
-        })
-        users.addCallback(userCallback, context.mainExecutor)
-        for (key in listOf(Settings.System.CHARGING_ANIMATION, RrChargingStyles.SETTING,
-                RrChargingStyles.ALWAYS_ON_LOCKSCREEN, RrChargingStyles.LOCKSCREEN_DIM)) {
-            context.contentResolver.registerContentObserver(Settings.System.getUriFor(key),
-                false, observer, UserHandle.USER_ALL)
-        }
-        readLockSettings()
         
         try {
-            val scrim = ScrimUtils.get(context)
-            isKeyguardShowing = scrim.isKeyguardShowing()
-            isDozing = scrim.isDozing()
-            scrim.addListener(this)
+            ScrimUtils.get()?.addListener(this)
         } catch (e: Exception) {
             Log.e(TAG, "Error adding ScrimUtils listener", e)
         }
@@ -145,28 +94,7 @@ constructor(
         loadImageFlowDrawables()
     }
 
-    fun getChargingView(): FrameLayout = host
-
-    private fun readLockSettings() {
-        val cr = context.contentResolver
-        val user = users.userId
-        fun value(key: String, default: Int) = Settings.System.getIntForUser(cr, key, default, user)
-        val enabled = value(RrChargingStyles.ALWAYS_ON_LOCKSCREEN, 0) != 0 &&
-            value(Settings.System.CHARGING_ANIMATION, 1) != 0
-        if (enabled != always) dismissed = false
-        always = enabled
-        if (enabled) {
-            dim = value(RrChargingStyles.LOCKSCREEN_DIM, RrChargingStyles.DEFAULT_DIM).coerceIn(0, 100)
-            style = Settings.System.getStringForUser(cr, RrChargingStyles.SETTING, user)
-                ?.takeIf { it.isNotEmpty() } ?: run {
-                    val themes = ThemeUtils(context)
-                    RrChargingStyles.OVERLAYS.entries.firstOrNull {
-                        themes.isOverlayEnabled(it.value)
-                    }?.key ?: RrChargingStyles.PIXEL
-                }
-        }
-        updateVisibility()
-    }
+    fun getChargingView(): FrameLayout = chargingView
 
     private fun observeSettings() {
         settingsJob?.cancel()
@@ -242,7 +170,6 @@ constructor(
     }
 
     private fun updateBatteryStatus(intent: Intent) {
-        battery = intent
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
@@ -251,14 +178,18 @@ constructor(
         isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                      status == BatteryManager.BATTERY_STATUS_FULL
         
-        batteryLevel = (level * 100 / scale.coerceAtLeast(1)).coerceIn(0, 100)
+        batteryLevel = (level * 100 / scale).coerceIn(0, 100)
         chargingView.batteryLevel = batteryLevel
         
         if (!wasChargingBefore && isCharging) {
+            wasCharging = false
             shouldShowAnimation = true
+            animationShownThisChargingSession = false
             updateVisibility()
         } else if (wasChargingBefore && !isCharging) {
+            wasCharging = true
             shouldShowAnimation = false
+            animationShownThisChargingSession = false
             updateVisibility()
         } else if (isCharging && shouldShowAnimation) {
             updateVisibility()
@@ -266,47 +197,54 @@ constructor(
     }
 
     private fun updateVisibility() {
-        // Shade expansion may arrive on ScrimUtils' background executor.
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post { updateVisibility() }
+        if (!currentSettings.isEnabled) {
+            chargingView.hide()
             return
         }
-        if (!isCharging) dismissed = false
-        val available = host.isAttachedToWindow && isCharging && shouldShowAnimation &&
-            !isKeyguardGoingAway && !fading && !bouncer && ScrimUtils.get(context).isPanelFullyCollapsed()
-        val lockscreen = available && isKeyguardShowing && !isDozing
-        val persistent = always && lockscreen && awake && !dismissed
-        val showEffect = available && !persistent && (isDozing || awake) && currentSettings.isEnabled &&
-            (if (isDozing) currentSettings.showOnAod else lockscreen && currentSettings.showOnLockscreen)
-        // A normal effect fade may still be drawing when the lock screen wakes.
-        if (persistent) {
-            if (chargingView.visible || effectVisible) chargingView.hideImmediately()
-            effectVisible = false
-            animation.show(style, dim, batteryLevel, battery)
-        } else {
-            animation.stop()
-            if (showEffect != effectVisible) {
-                effectVisible = showEffect
-                if (showEffect) chargingView.show()
-                else if (always) chargingView.hideImmediately()
-                else chargingView.hide()
-            }
-        }
-    }
 
-    override fun onPrimaryBouncerShowingChanged(showing: Boolean) {
-        bouncer = showing
-        updateVisibility()
+        if (!isCharging || !shouldShowAnimation) {
+            chargingView.hide()
+            return
+        }
+
+        if (isKeyguardGoingAway) {
+            chargingView.hide()
+            return
+        }
+
+        val isPanelCollapsed = try {
+            ScrimUtils.get()?.isPanelFullyCollapsed() ?: true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error checking panel state", e)
+            true
+        }
+
+        val shouldShow = when {
+            !isPanelCollapsed -> false
+            isDozing -> currentSettings.showOnAod
+            isKeyguardShowing -> currentSettings.showOnLockscreen
+            else -> false
+        }
+
+        if (shouldShow && !animationShownThisChargingSession) {
+            chargingView.show()
+            animationShownThisChargingSession = true
+        } else if (shouldShow && animationShownThisChargingSession) {
+            if (!chargingView.visible) {
+                chargingView.show()
+            }
+        } else if (!shouldShow) {
+            chargingView.hide()
+        }
     }
 
     override fun onKeyguardShowingChanged(showing: Boolean) {
-        if (!showing) dismissed = false
         isKeyguardShowing = showing
         updateVisibility()
     }
 
     override fun onKeyguardFadingAwayChanged(fadingAway: Boolean) {
-        fading = fadingAway
+        isKeyguardGoingAway = fadingAway
         updateVisibility()
     }
 
@@ -339,21 +277,14 @@ constructor(
     }
 
     override fun onStartedWakingUp() {
-        awake = true
         updateVisibility()
     }
 
     override fun onScreenTurnedOff() {
-        awake = false
-        dismissed = false
         updateVisibility()
     }
 
     fun cleanup() {
-        users.removeCallback(userCallback)
-        context.contentResolver.unregisterContentObserver(observer)
-        animation.stop()
-        if (INSTANCE === this) INSTANCE = null
         try {
             context.unregisterReceiver(batteryReceiver)
             ScrimUtils.get()?.removeListener(this)
@@ -382,14 +313,6 @@ constructor(
         @Volatile
         private var INSTANCE: ChargingAnimationViewController? = null
         
-        @JvmStatic
-        fun dismissLockAnimation() {
-            val controller = INSTANCE ?: return
-            if (controller.animation.visibility != View.VISIBLE) return
-            controller.dismissed = true
-            controller.updateVisibility()
-        }
-
         @JvmStatic
         fun get(context: Context): ChargingAnimationViewController {
             return INSTANCE ?: throw IllegalStateException(

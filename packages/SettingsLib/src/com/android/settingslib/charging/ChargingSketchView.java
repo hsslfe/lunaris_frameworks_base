@@ -27,16 +27,7 @@ public final class ChargingSketchView extends View {
     private static final String OVERLAY_PREFIX = "com.android.systemui.charging_animation.";
 
     private final int mKind;
-    private int mLevel;
-    private boolean mUseExternalDim;
-
-    public void setUseExternalDim(boolean external) {
-        mUseExternalDim = external;
-    }
-
-    public void setBatteryLevel(int level) {
-        mLevel = level;
-    }
+    private final int mLevel;
     private final float mDensity;
     private long mStart = SystemClock.uptimeMillis();
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -121,7 +112,7 @@ public final class ChargingSketchView extends View {
             postInvalidateOnAnimation();
             return;
         }
-        if (!mUseExternalDim) canvas.drawColor(0x8C000000);
+        canvas.drawColor(0x8C000000);
         if (mKind == NOTHING) {
             drawNothing(canvas, t, w, h);
         } else {

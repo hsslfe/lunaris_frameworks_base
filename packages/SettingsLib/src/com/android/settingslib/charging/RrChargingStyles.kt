@@ -11,9 +11,6 @@ import com.android.settingslib.R
 import kotlin.math.roundToInt
 
 object RrChargingStyles {
-    const val ALWAYS_ON_LOCKSCREEN = "rr_charging_always_on_lockscreen"
-    const val LOCKSCREEN_DIM = "rr_charging_lockscreen_dim"
-    const val DEFAULT_DIM = 50
     const val SETTING = "rr_charging_animation"
     private const val MIN_WATTS = 5
     const val PREVIEW = "rr_charging_animation_preview"
