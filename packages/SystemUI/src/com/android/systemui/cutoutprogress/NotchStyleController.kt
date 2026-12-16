@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -111,6 +112,7 @@ class NotchStyleController @Inject constructor(
     private var occupied = false
     private val refreshOccupancy = Runnable { syncOccupancy() }
     private var reservedInShade = false
+    private var collapsePending = false
     private var lastLayout: LayoutParams? = null
     private var home = false
     private var fullscreen = false
@@ -270,16 +272,25 @@ class NotchStyleController @Inject constructor(
     }
 
     override fun onExpandedChanged(isExpanded: Boolean) {
-        // Shade and cutout hosts are updated by different callbacks. Give returning
-        // content a chance to claim the cutout before revealing a hidden decoration.
-        if (isExpanded) reservedInShade = occupied && watchedSources != 0
-        else reservedInShade = false
+        reservedInShade = isExpanded && occupied && watchedSources != 0
         if (!isExpanded && watchedSources != 0 && (!attached || fadingOut)) {
-            deferReveal(350L)
             if (fadingOut) hide(immediate = true)
+            // Let returning hosts publish their cutout claims during traversal.
+            // Recheck live state after the frame, including a possible shade reversal.
+            if (!collapsePending) {
+                collapsePending = true
+                Choreographer.getInstance().postFrameCallback {
+                    handler.post {
+                        collapsePending = false
+                        update()
+                    }
+                }
+            }
+            return
         }
         update()
     }
+
     override fun onDozingChanged(isDozing: Boolean) = update()
     override fun onConfigChanged(newConfig: Configuration) = update(true)
     override fun onThemeChanged() = update(true)
@@ -354,6 +365,7 @@ class NotchStyleController @Inject constructor(
         if (locked && !config.optBoolean("keyguard", true)) return hide()
         if (!locked && !shade && (!config.optBoolean(if (home) "home" else "apps", true) ||
                 (fullscreen && !config.optBoolean("fullscreen")))) return hide()
+        if (collapsePending && !attached) return
         if (android.os.SystemClock.uptimeMillis() < resumeAfter) {
             handler.removeCallbacks(reveal)
             handler.postAtTime(reveal, resumeAfter)
