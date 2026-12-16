@@ -29,6 +29,7 @@ public final class ScreenshotFrames {
     public static final String ENABLED = "lunaris_screenshot_frame_enabled";
     public static final String MODEL = "lunaris_screenshot_frame_model";
     public static final String REAR = "lunaris_screenshot_frame_rear";
+    public static final String HIDE_NOTCH = "lunaris_screenshot_frame_hide_notch";
     public static final String LABEL = "lunaris_screenshot_frame_label";
     public static final String MARGIN = "lunaris_screenshot_frame_margin";
     public static final String BACKGROUND = "lunaris_screenshot_frame_background";
@@ -86,7 +87,8 @@ public final class ScreenshotFrames {
                 if (frame.id.equals(id)) {
                     return render(frame, source, Settings.Secure.getIntForUser(resolver, LABEL, 0, user) == 1,
                             Settings.Secure.getIntForUser(resolver, MARGIN, 0, user) == 1,
-                            Settings.Secure.getIntForUser(resolver, BACKGROUND, 0, user));
+                            Settings.Secure.getIntForUser(resolver, BACKGROUND, 0, user),
+                            Settings.Secure.getIntForUser(resolver, HIDE_NOTCH, 0, user) == 1);
                 }
             }
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
@@ -97,11 +99,16 @@ public final class ScreenshotFrames {
 
     public static Bitmap preview(Frame frame, boolean label, boolean margin, int background)
             throws IOException {
-        return render(frame, null, label, margin, background);
+        return preview(frame, label, margin, background, false);
+    }
+
+    public static Bitmap preview(Frame frame, boolean label, boolean margin, int background,
+            boolean hideNotch) throws IOException {
+        return render(frame, null, label, margin, background, hideNotch);
     }
 
     private static synchronized Bitmap render(Frame f, Bitmap source, boolean label, boolean margin,
-            int background) throws IOException {
+            int background, boolean hideNotch) throws IOException {
         boolean landscape = source != null && source.getWidth() > source.getHeight();
         int w = source == null ? 360 : Math.min(source.getWidth(), source.getHeight());
         int h = source == null ? 800 : Math.max(source.getWidth(), source.getHeight());
@@ -162,6 +169,17 @@ public final class ScreenshotFrames {
                         pixels.getHeight()), paint);
             }
             canvas.restore();
+            if (hideNotch) {
+                // Exclude the top of the screen opening from the shell overlay. Keep the
+                // screenshot (including status icons), bezel and rounded corners intact.
+                Path top = new Path();
+                float x = Math.round(f.left * sx);
+                float y = Math.round(f.top * sy);
+                float r = f.radius * sy;
+                top.addRoundRect(new RectF(x, y, x + w, y + Math.max(2 * r, h * .12f)),
+                        f.radius * sx, r, Path.Direction.CW);
+                canvas.clipOutPath(top);
+            }
             canvas.drawBitmap(shell, null, new RectF(0, 0, fw, fh), paint);
             canvas.restore();
             if (label) {

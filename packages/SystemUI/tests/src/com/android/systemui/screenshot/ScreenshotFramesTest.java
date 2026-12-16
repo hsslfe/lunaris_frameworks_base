@@ -43,6 +43,33 @@ public class ScreenshotFramesTest extends SysuiTestCase {
     }
 
     @Test
+    public void hidingCameraOnlyChangesTheTopOfTheScreen() throws Exception {
+        Frame redmi = ScreenshotFrames.catalog().stream()
+                .filter(f -> f.id.equals("20208664284561632")).findFirst().get();
+        Bitmap original = ScreenshotFrames.preview(redmi, false, false, 0);
+        Bitmap clean = ScreenshotFrames.preview(redmi, false, false, 0, true);
+        try {
+            int center = original.getWidth() / 2;
+            boolean changed = false;
+            for (int y = 20; y < 50; y++) {
+                for (int x = center - 12; x <= center + 12; x++) {
+                    changed |= original.getPixel(x, y) != clean.getPixel(x, y);
+                }
+            }
+            assertTrue(changed);
+            for (int y = 0; y < original.getHeight(); y++) {
+                assertEquals(original.getPixel(4, y), clean.getPixel(4, y));
+                if (y < 12 || y > 220) {
+                    assertEquals(original.getPixel(center, y), clean.getPixel(center, y));
+                }
+            }
+        } finally {
+            original.recycle();
+            clean.recycle();
+        }
+    }
+
+    @Test
     public void previewUsesSelectedShellAndExportOptions() throws Exception {
         Frame selected = ScreenshotFrames.catalog().stream()
                 .filter(f -> f.id.equals(ScreenshotFrames.DEFAULT_ID)).findFirst().get();
