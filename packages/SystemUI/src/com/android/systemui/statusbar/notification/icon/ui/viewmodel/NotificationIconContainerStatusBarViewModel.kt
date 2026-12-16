@@ -24,6 +24,7 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.res.R
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
+import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
 import com.android.systemui.statusbar.headsup.shared.StatusBarNoHunBehavior
 import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationIconInteractor
 import com.android.systemui.statusbar.notification.icon.domain.interactor.StatusBarNotificationIconsInteractor
@@ -58,6 +59,7 @@ constructor(
     keyguardInteractor: KeyguardInteractor,
     @Main resources: Resources,
     shadeInteractor: ShadeInteractor,
+    secureSettings: SecureSettingsRepository,
 ) : FlowDumperImpl(dumpManager) {
 
     private val maxIcons = resources.getInteger(R.integer.max_notif_static_icons)
@@ -86,9 +88,11 @@ constructor(
     /** [NotificationIconsViewData] indicating which icons to display in the view. */
     val icons: Flow<NotificationIconsViewData> =
         iconsInteractor.statusBarNotifs
-            .map { entries ->
+            .combine(secureSettings.boolSetting("status_bar_hide_notification_icons")) { entries, hide ->
                 NotificationIconsViewData(
-                    visibleIcons = entries.mapNotNull { it.toIconInfo(it.statusBarIcon) },
+                    visibleIcons = if (hide) emptyList() else entries.mapNotNull {
+                        it.toIconInfo(it.statusBarIcon)
+                    },
                     iconLimit = maxIcons,
                 )
             }
