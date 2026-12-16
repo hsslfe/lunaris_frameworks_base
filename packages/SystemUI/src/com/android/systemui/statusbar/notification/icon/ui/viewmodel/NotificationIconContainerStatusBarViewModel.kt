@@ -90,10 +90,11 @@ constructor(
         iconsInteractor.statusBarNotifs
             .combine(secureSettings.boolSetting("status_bar_hide_notification_icons")) { entries, hide ->
                 NotificationIconsViewData(
-                    visibleIcons = if (hide) emptyList() else entries.mapNotNull {
+                    visibleIcons = entries.mapNotNull {
                         it.toIconInfo(it.statusBarIcon)
                     },
-                    iconLimit = maxIcons,
+                    // Keep the normal row and let its native overflow dot represent all icons.
+                    iconLimit = if (hide) 0 else maxIcons,
                 )
             }
             .flowOn(bgContext)
@@ -108,7 +109,7 @@ constructor(
         } else {
             headsUpIconInteractor.isolatedNotification
                 .combine(icons) { isolatedNotif, iconsViewData ->
-                    isolatedNotif?.let {
+                    isolatedNotif?.takeIf { iconsViewData.iconLimit > 0 }?.let {
                         iconsViewData.visibleIcons.firstOrNull { it.notifKey == isolatedNotif }
                     }
                 }

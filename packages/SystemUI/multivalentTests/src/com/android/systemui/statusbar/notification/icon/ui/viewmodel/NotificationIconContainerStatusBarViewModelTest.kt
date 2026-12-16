@@ -262,7 +262,8 @@ class NotificationIconContainerStatusBarViewModelTest(flags: FlagsParameterizati
         }
 
     @Test
-    fun hideNotificationIcons_restoresExistingNotificationsWhenDisabled() =
+    @DisableFlags(StatusBarNoHunBehavior.FLAG_NAME)
+    fun hideNotificationIcons_usesOneOverflowDotAndRestoresIcons() =
         testScope.runTest {
             val icon: Icon = mock()
             shadeTestUtil.setShadeExpansion(0f)
@@ -282,13 +283,43 @@ class NotificationIconContainerStatusBarViewModelTest(flags: FlagsParameterizati
             runCurrent()
             assertThat(icons?.visibleIcons?.single()?.notifKey).isEqualTo("notif1")
 
+            val normalLimit = icons?.iconLimit
+            val isolatedIcon by collectLastValue(underTest.isolatedIcon)
             kosmos.secureSettingsRepository.setBoolean("status_bar_hide_notification_icons", true)
+            headsUpViewStateRepository.isolatedNotification.value = "notif1"
             runCurrent()
-            assertThat(icons?.visibleIcons).isEmpty()
+            assertThat(icons?.iconLimit).isEqualTo(0)
+            assertThat(icons?.visibleIcons).hasSize(1)
+            assertThat(isolatedIcon?.value).isNull()
+
+            activeNotificationsRepository.activeNotifications.value =
+                ActiveNotificationsStore.Builder()
+                    .apply {
+                        for (key in listOf("notif1", "notif2")) {
+                            addIndividualNotif(
+                                activeNotificationModel(
+                                    key = key,
+                                    groupKey = key,
+                                    statusBarIcon = icon,
+                                )
+                            )
+                        }
+                    }
+                    .build()
+            runCurrent()
+            assertThat(icons?.iconLimit).isEqualTo(0)
+            assertThat(icons?.visibleIcons).hasSize(2)
 
             kosmos.secureSettingsRepository.setBoolean("status_bar_hide_notification_icons", false)
             runCurrent()
-            assertThat(icons?.visibleIcons?.single()?.notifKey).isEqualTo("notif1")
+            assertThat(icons?.iconLimit).isEqualTo(normalLimit)
+            assertThat(icons?.visibleIcons).hasSize(2)
+
+            kosmos.secureSettingsRepository.setBoolean("status_bar_hide_notification_icons", true)
+            activeNotificationsRepository.activeNotifications.value =
+                ActiveNotificationsStore.Builder().build()
+            runCurrent()
+            assertThat(icons?.visibleIcons).isEmpty()
         }
 
     @Test

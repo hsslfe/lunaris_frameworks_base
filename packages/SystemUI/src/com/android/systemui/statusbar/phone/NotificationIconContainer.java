@@ -741,7 +741,11 @@ public class NotificationIconContainer extends ViewGroup {
     }
 
     public void setMaxIconsAmount(int maxIcons) {
-        mMaxIcons = maxIcons;
+        if (mMaxIcons != maxIcons) {
+            mMaxIcons = maxIcons;
+            // The bound children can stay identical when switching to dot-only mode.
+            requestLayout();
+        }
     }
 
     public int getIconSize() {
