@@ -280,6 +280,15 @@ private fun LunarisBarChipContent(
                 settings.animationStyle == LunarisBarSettings.ANIMATION_STYLE_COLOR_OS &&
                 !settings.isReducedMotion &&
                 popupAttached)
+    // Replay the existing edge sweep when the main chip returns from its popup.
+    var wasHiddenForPopup by remember(viewModel.chipId) { mutableStateOf(false) }
+    var collapseGlowGeneration by remember(viewModel.chipId) { mutableIntStateOf(0) }
+    LaunchedEffect(hideForPopup, companion, measuring, viewModel.chipId) {
+        if (!companion && !measuring) {
+            if (wasHiddenForPopup && !hideForPopup) collapseGlowGeneration++
+            wasHiddenForPopup = hideForPopup
+        }
+    }
     val originalContentActive = !original || (!hideForPopup && !resting)
     val chipInteractive = !collapseForShade && (!original || !hideForPopup)
     val compactGlow = original && resting && originalExpansion != null
@@ -601,7 +610,8 @@ private fun LunarisBarChipContent(
                     else Modifier
                 )
                 .cosStatusGlow(
-                    trigger = viewModel.statusGlowKey(),
+                    trigger = if (companion) viewModel.statusGlowKey()
+                        else viewModel.statusGlowKey() to collapseGlowGeneration,
                     cornerRadius =
                         if (originalExpansion != null) {
                             val compactRadius =
