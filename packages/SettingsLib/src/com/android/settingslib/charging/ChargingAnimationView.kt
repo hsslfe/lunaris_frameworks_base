@@ -711,8 +711,23 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         imageLinearParticles.add(particle)
     }
 
+    private var visibilityRequest = 0
+
+    fun hideImmediately() {
+        visibilityRequest++
+        fadeAnimator?.removeAllListeners()
+        fadeAnimator?.cancel()
+        fadeAnimator = null
+        visible = false
+        stopAllAnimations()
+        currentAlpha = 0f
+        alpha = 0f
+    }
+
     fun show() {
+        val request = ++visibilityRequest
         post {
+            if (request != visibilityRequest) return@post
             if (!isAttachedToWindow) return@post
             visible = true
             fadeAnimator?.cancel()
@@ -725,6 +740,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
                 }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
+                        if (request != visibilityRequest) return
                         fadeAnimator = null
                         startAnimations()
                     }
@@ -735,7 +751,9 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
     }
 
     fun hide() {
+        val request = ++visibilityRequest
         post {
+            if (request != visibilityRequest) return@post
             fadeAnimator?.cancel()
             stopAllAnimations()
             
@@ -747,10 +765,9 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
                 }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
-                        post {
-                            visible = false
-                            fadeAnimator = null
-                        }
+                        if (request != visibilityRequest) return
+                        visible = false
+                        fadeAnimator = null
                     }
                 })
                 start()
@@ -1234,6 +1251,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        visibilityRequest++
         fadeAnimator?.cancel()
         fadeAnimator = null
         stopAllAnimations()

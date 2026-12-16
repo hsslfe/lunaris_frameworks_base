@@ -41,6 +41,7 @@ import com.android.systemui.animation.ActivityTransitionAnimator;
 import com.android.systemui.bouncer.domain.interactor.AlternateBouncerInteractor;
 import com.android.systemui.bouncer.domain.interactor.PrimaryBouncerInteractor;
 import com.android.systemui.bouncer.ui.binder.BouncerViewBinder;
+import com.android.systemui.charging.ChargingAnimationViewController;
 import com.android.systemui.classifier.FalsingCollector;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Main;
@@ -446,6 +447,8 @@ public class NotificationShadeWindowViewController implements Dumpable {
                     mTouchCancelled = false;
                     mDownEvent = ev;
                     mService.userActivity();
+                    // Keep dispatching the gesture to the original lock screen target.
+                    ChargingAnimationViewController.dismissLockAnimation();
                 } else if (ev.getActionMasked() == MotionEvent.ACTION_UP
                         || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                     mTouchActive = false;

@@ -177,6 +177,15 @@ class WiredChargingRippleController @Inject constructor(
                 }
 
                 if (!wasPluggedIn && nowPluggedIn &&
+                    Settings.System.getIntForUser(context.contentResolver,
+                        RrChargingStyles.ALWAYS_ON_LOCKSCREEN, 0, UserHandle.USER_CURRENT) != 0 &&
+                    context.getSystemService(android.app.KeyguardManager::class.java)
+                        ?.isKeyguardLocked == true
+                ) {
+                    // Keyguard owns playback until dismissal or unlock.
+                    return
+                }
+                if (!wasPluggedIn && nowPluggedIn &&
                     (selectedStyle().isNotEmpty() || isChargingOverlayActive())) {
                     startRippleWithDebounce()
                 }
