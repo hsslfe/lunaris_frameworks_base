@@ -109,7 +109,9 @@ class NotchStyleController @Inject constructor(
     private var watchingTasks = false
     private var visibilityJob: Job? = null
     private var watchedSources = 0
+    private var islandOccupied = false
     private var occupied = false
+    private var islandInShade = false
     private val refreshOccupancy = Runnable { syncOccupancy() }
     private var reservedInShade = false
     private var collapsePending = false
@@ -196,13 +198,19 @@ class NotchStyleController @Inject constructor(
         reservedInShade = false
         visibilityJob?.cancel()
         visibilityJob = null
-        occupied = claimed()
+        islandInShade = false
+        islandOccupied = islandClaimed()
+        occupied = islandOccupied || ringClaimed()
         if (sources == 0) return
 
         // Never remove a window inside Compose apply or a ring draw. The incoming
         // host waits for detach and the next traversal draws it in the clear.
         NotchIslandVisibility.onChange = { source ->
             if (source and watchedSources != 0) {
+                if (status.isExpanded && source != NotchIslandVisibility.RING &&
+                    NotchIslandVisibility.claimed(source)) {
+                    islandInShade = true
+                }
                 handler.removeCallbacks(refreshOccupancy)
                 handler.post(refreshOccupancy)
             }
@@ -217,13 +225,20 @@ class NotchStyleController @Inject constructor(
         }
     }
 
-    private fun claimed() = NotchIslandVisibility.claimed(watchedSources) ||
+    private fun ringClaimed() =
+        NotchIslandVisibility.claimed(watchedSources and NotchIslandVisibility.RING)
+
+    private fun islandClaimed() =
+        NotchIslandVisibility.claimed(watchedSources and
+            (NotchIslandVisibility.ISLAND or NotchIslandVisibility.BAR)) ||
         (watchedSources and NotchIslandVisibility.BAR != 0 && islandProvider.get().let {
             it.isExpanded.value || (it.isEnabled.value && it.chipState.value?.keyguardContext == false)
         })
 
     private fun syncOccupancy() {
-        val active = claimed()
+        islandOccupied = islandClaimed()
+        if (status.isExpanded && islandOccupied) islandInShade = true
+        val active = islandOccupied || ringClaimed()
         if (occupied == active) return
         occupied = active
         if (!active) deferReveal(180L)
@@ -272,6 +287,13 @@ class NotchStyleController @Inject constructor(
     }
 
     override fun onExpandedChanged(isExpanded: Boolean) {
+        // Remember ownership even if the host is disposed while the shade is open.
+        if (isExpanded) {
+            islandInShade = islandInShade || islandOccupied || islandClaimed()
+        } else {
+            if (islandInShade || islandOccupied || islandClaimed()) deferReveal(350L)
+            islandInShade = false
+        }
         reservedInShade = isExpanded && occupied && watchedSources != 0
         if (!isExpanded && watchedSources != 0 && (!attached || fadingOut)) {
             if (fadingOut) hide(immediate = true)
@@ -347,7 +369,9 @@ class NotchStyleController @Inject constructor(
     private fun update(refresh: Boolean = false) {
         // Never fade over a camera, island or progress ring. Suppress short gaps
         // between host transitions and recheck every policy before revealing.
-        val claimed = claimed()
+        val island = islandClaimed()
+        if (status.isExpanded && island) islandInShade = true
+        val claimed = island || ringClaimed()
         if (watchedSources == 0 || !status.isExpanded) reservedInShade = false
         else if (occupied || claimed) reservedInShade = true
         if (busy.isNotEmpty() || occupied || claimed || reservedInShade) {
