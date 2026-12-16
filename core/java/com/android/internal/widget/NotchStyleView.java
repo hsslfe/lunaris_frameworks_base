@@ -384,7 +384,7 @@ public final class NotchStyleView extends View {
         if (mPreview) {
             c.restore();
             // Match the artwork's preview zoom without moving the camera with the decoration.
-            float radius = mRadius * d * previewZoom;
+            float radius = mRadius * d * previewZoom * 0.85f;
             mHole.setStyle(Paint.Style.FILL);
             mHole.setColor(0xff46484d);
             c.drawCircle(cx, cy, radius + d, mHole);
