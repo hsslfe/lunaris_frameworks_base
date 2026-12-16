@@ -574,7 +574,7 @@ public class NotificationIconContainer extends ViewGroup {
         }
         // Dot-only mode: measure the leading gap to the visible circle, not its icon slot.
         if (maxVisibleIcons == 0 && mIsShowingOverflowDot) {
-            final float gap = 3f * getResources().getDisplayMetrics().density;
+            final float gap = 7f * getResources().getDisplayMetrics().density;
             final int center = getResources().getDimensionPixelSize(
                     R.dimen.status_bar_icon_size_sp) / 2;
             final float dotX = gap - center + mStaticDotDiameter / 2f;
