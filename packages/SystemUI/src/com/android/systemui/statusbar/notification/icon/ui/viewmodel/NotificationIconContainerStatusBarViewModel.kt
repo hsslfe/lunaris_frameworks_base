@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -87,15 +88,15 @@ constructor(
 
     /** [NotificationIconsViewData] indicating which icons to display in the view. */
     val icons: Flow<NotificationIconsViewData> =
-        iconsInteractor.statusBarNotifs
-            .combine(secureSettings.boolSetting("status_bar_hide_notification_icons")) { entries, hide ->
-                NotificationIconsViewData(
-                    visibleIcons = entries.mapNotNull {
-                        it.toIconInfo(it.statusBarIcon)
-                    },
-                    // Keep the normal row and let its native overflow dot represent all icons.
-                    iconLimit = if (hide) 0 else maxIcons,
-                )
+        secureSettings.boolSetting("status_bar_hide_notification_icons")
+            .flatMapLatest { hide ->
+                val entries = if (hide) iconsInteractor.dotNotifs else iconsInteractor.statusBarNotifs
+                entries.map { notifs ->
+                    NotificationIconsViewData(
+                        visibleIcons = notifs.mapNotNull { it.toIconInfo(it.statusBarIcon) },
+                        iconLimit = if (hide) 0 else maxIcons,
+                    )
+                }
             }
             .flowOn(bgContext)
             .conflate()

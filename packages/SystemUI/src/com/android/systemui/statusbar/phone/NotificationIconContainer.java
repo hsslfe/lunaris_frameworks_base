@@ -753,6 +753,10 @@ public class NotificationIconContainer extends ViewGroup {
         return mIconStates.get(icon);
     }
 
+    public boolean isDotOnlyMode() {
+        return !mUseVisibleIconCount && mMaxIcons == 0;
+    }
+
     public void setMaxIconsAmount(int maxIcons) {
         if (mMaxIcons != maxIcons) {
             mMaxIcons = maxIcons;
