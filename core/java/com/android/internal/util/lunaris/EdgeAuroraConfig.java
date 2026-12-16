@@ -147,17 +147,18 @@ public final class EdgeAuroraConfig {
         Profile app = null;
         Profile defaults = null;
         for (Profile p : profiles) {
+            if (!p.enabled) continue;
             if (p.isAllApps()) {
                 defaults = p;
             } else if (p.isGroup() && p.matches(pkg)) {
-                return p.enabled ? p : null;
+                return p;
             } else if (p.id.equals(pkg)) {
                 app = p;
             }
         }
-        // A disabled explicit profile is a veto. Only unmatched packages reach the fallback.
-        if (app != null) return app.enabled ? app : null;
-        if (defaults == null || !defaults.enabled || defaults.members.contains(pkg)) return null;
+        // Disabled profiles leave the all-apps glow available unless explicitly excluded.
+        if (app != null) return app;
+        if (defaults == null || defaults.members.contains(pkg)) return null;
         return defaults;
     }
 
