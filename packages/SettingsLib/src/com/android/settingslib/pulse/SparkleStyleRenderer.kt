@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.systemui.pulse
+package com.android.settingslib.pulse
 
 import android.graphics.Canvas
 import android.graphics.Color
@@ -24,7 +24,7 @@ import kotlin.math.max
 import kotlin.random.Random
 
 internal class SparkleStyleRenderer(
-    private val settings: PulseSettingsRepository
+    private val settings: PulseRenderSettings
 ) : PulseStyleRenderer {
 
     private val sparklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

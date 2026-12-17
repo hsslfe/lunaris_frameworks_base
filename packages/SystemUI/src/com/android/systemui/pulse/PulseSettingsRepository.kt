@@ -25,6 +25,7 @@ import android.os.Handler
 import android.os.UserHandle
 import android.os.Looper
 import android.provider.Settings
+import com.android.settingslib.pulse.PulseRenderSettings
 import com.android.systemui.dagger.SysUISingleton
 
 import javax.inject.Inject
@@ -32,7 +33,7 @@ import javax.inject.Inject
 @SysUISingleton
 class PulseSettingsRepository @Inject constructor(
     private val context: Context
-) {
+) : PulseRenderSettings {
 
     companion object {
         private const val PULSE_ENABLED = Settings.Secure.LOCKSCREEN_PULSE_ENABLED
@@ -128,35 +129,35 @@ class PulseSettingsRepository @Inject constructor(
         }
     }
 
-    fun isPulseEnabled(): Boolean {
+    override fun isPulseEnabled(): Boolean {
         if (cachedEnabled == null) {
             cachedEnabled = getSecureSetting(PULSE_ENABLED, DEFAULT_ENABLED)
         }
         return cachedEnabled!!
     }
 
-    fun getBarCount(): Int {
+    override fun getBarCount(): Int {
         if (cachedBarCount == null) {
             cachedBarCount = getSecureSetting(PULSE_BAR_COUNT, DEFAULT_BAR_COUNT).coerceIn(8, 64)
         }
         return cachedBarCount!!
     }
 
-    fun isRoundedBarsEnabled(): Boolean {
+    override fun isRoundedBarsEnabled(): Boolean {
         if (cachedRoundedBars == null) {
             cachedRoundedBars = getSecureSetting(PULSE_ROUNDED_BARS, DEFAULT_ROUNDED_BARS)
         }
         return cachedRoundedBars!!
     }
 
-    fun getColorMode(): String {
+    override fun getColorMode(): String {
         if (cachedColorMode == null) {
             cachedColorMode = getSecureStringSetting(PULSE_COLOR, DEFAULT_COLOR)
         }
         return cachedColorMode!!
     }
 
-    fun getCustomColor(): Int {
+    override fun getCustomColor(): Int {
         if (cachedCustomColor == null) {
             cachedCustomColor = getSecureSetting(PULSE_CUSTOM_COLOR, DEFAULT_CUSTOM_COLOR)
         }
@@ -193,7 +194,7 @@ class PulseSettingsRepository @Inject constructor(
         return cachedShowOnMediaPlayer!!
     }
 
-    fun getStyleMode(): String {
+    override fun getStyleMode(): String {
         // Valid values: "solid", "fading", "neon", "retro", "minimal",
         //               "sparkle", "matrix", "particle", "waveform"
         if (cachedRenderer == null) {
@@ -274,12 +275,12 @@ class PulseSettingsRepository @Inject constructor(
         }
     }
 
-    fun getBarGapPx(): Float = 2f * context.resources.displayMetrics.density
-    fun getDivisions(): Int = 16
+    override fun getBarGapPx(): Float = 2f * context.resources.displayMetrics.density
+    override fun getDivisions(): Int = 16
     fun getBlockStrokePx(): Float = 4f * context.resources.displayMetrics.density
-    fun getFilledBlockSizePx(): Float = 4f * context.resources.displayMetrics.density
-    fun getEmptyBlockSizePx(): Float = 1f * context.resources.displayMetrics.density
+    override fun getFilledBlockSizePx(): Float = 4f * context.resources.displayMetrics.density
+    override fun getEmptyBlockSizePx(): Float = 1f * context.resources.displayMetrics.density
 
     /** Raw screen density. Used by renderers that need DP-scaled physics or strokes. */
-    fun displayDensity(): Float = context.resources.displayMetrics.density
+    override fun displayDensity(): Float = context.resources.displayMetrics.density
 }

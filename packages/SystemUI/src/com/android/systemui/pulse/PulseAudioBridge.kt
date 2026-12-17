@@ -1,5 +1,7 @@
 package com.android.systemui.pulse
 
+import com.android.settingslib.pulse.PulseRenderer
+
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
