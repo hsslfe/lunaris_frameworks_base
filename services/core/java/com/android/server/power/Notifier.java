@@ -1241,7 +1241,11 @@ public class Notifier {
     }
 
     private void showWiredChargingStarted(int batteryLevel, @UserIdInt int userId) {
-        final boolean showAospAnimation = shouldShowAospChargingAnimation(userId);
+        // SystemUI owns explicit wired styles. Keep legacy and wireless routing intact.
+        final String style = Settings.System.getStringForUser(mContext.getContentResolver(),
+                "rr_charging_animation", userId);
+        final boolean showAospAnimation = (style == null || style.isEmpty())
+                && shouldShowAospChargingAnimation(userId);
 
         playChargingStartedFeedback(userId, false /* wireless */);
 
