@@ -70,6 +70,7 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,6 +87,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.internal.util.lunaris.LunarisBarSettings
+import com.android.systemui.cutoutprogress.NotchIslandVisibility
 import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.statusbar.featurepods.popups.data.repository.LunarisBarTransitionState
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
@@ -409,6 +411,17 @@ private fun LunarisBarContainer(
 
     val onSwipeUp by rememberUpdatedState(::minimizeOnSwipeUp)
 
+    // The shade collapses the pill visually, but the chip still owns the cutout.
+    // Waiting for bounds would expose the decoration during the first layout frame.
+    val occupiesCutout = (chips.isNotEmpty() || popupAnchorChip != null ||
+        mediaTransitionChip != null || eventTransitionChip != null) &&
+        view.display?.displayId == android.view.Display.DEFAULT_DISPLAY
+    DisposableEffect(view, occupiesCutout) {
+        if (occupiesCutout) NotchIslandVisibility.change(NotchIslandVisibility.ISLAND, true)
+        onDispose {
+            if (occupiesCutout) NotchIslandVisibility.change(NotchIslandVisibility.ISLAND, false)
+        }
+    }
     val swipeBounds = visiblePillBounds?.takeIf {
         !minimized && !collapseForShade && (canMinimize || (camera != null && shownChip != null))
     }
@@ -692,7 +705,12 @@ private fun LunarisBarContainer(
 
     Box(
         modifier =
-            modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
+            modifier.fillMaxWidth().drawWithContent {
+                if (!occupiesCutout ||
+                    !NotchIslandVisibility.waitingForOverlay(NotchIslandVisibility.ISLAND)) {
+                    drawContent()
+                }
+            }.onGloballyPositioned { coordinates ->
                 hostLeft = coordinates.positionInWindow().x
             },
         contentAlignment = Alignment.Center,
