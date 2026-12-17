@@ -109,9 +109,14 @@ class NotchStyleController @Inject constructor(
     private val cameras by lazy { context.getSystemService(CameraManager::class.java) }
     private val resolver = context.contentResolver
     private val view by lazy { NotchStyleView(context) }
-    private var config = JSONObject()
+    private var homeProfile = JSONObject()
+    private var lockProfile: JSONObject? = null
+    private val config get() = if (locked) lockProfile ?: homeProfile else homeProfile
+    private var watchingUnlock = false
     private var enabled = false
     private var attached = false
+    private var renderedLockProfile = false
+    private var needsRefresh = false
     private var watchingCamera = false
     private var watchingTasks = false
     private var panelJob: Job? = null
@@ -129,7 +134,9 @@ class NotchStyleController @Inject constructor(
     private var fullscreen = false
     private var tint = Color.WHITE
     private var locked = false
-    private var style = 29
+    private var homeStyle = 29
+    private var lockStyle = 29
+    private val style get() = if (locked && lockProfile != null) lockStyle else homeStyle
     private val front = mutableSetOf<String>()
     private val busy = mutableSetOf<String>()
     private val cameraCallback = object : CameraManager.AvailabilityCallback() {
@@ -187,17 +194,22 @@ class NotchStyleController @Inject constructor(
 
     override fun onUserChanged(newUser: Int, userContext: Context) {
         clearUnlockHandoff()
-        config = JSONObject()
+        homeProfile = JSONObject()
+        lockProfile = null
         reload()
     }
 
     private fun reload() {
         val next = NotchStyleView.parse(Settings.Secure.getStringForUser(
             resolver, NotchStyleView.KEY, users.userId))
-        if (next.optInt("style", 29) != config.optInt("style", -1) ||
-            !next.optBoolean("shuffle") || !enabled) style = next.optInt("style", 29)
-        config = next
-        val active = config.optBoolean("enabled")
+        val separate = if (next.optBoolean("followHome", true)) null
+            else next.optJSONObject("lockProfile")
+        homeStyle = selectedStyle(next, homeProfile, homeStyle)
+        lockStyle = separate?.let { selectedStyle(it, lockProfile, lockStyle) } ?: 29
+        homeProfile = next
+        lockProfile = separate
+        // Keep the state listener while either profile can become visible.
+        val active = next.optBoolean("enabled") || separate?.optBoolean("enabled") == true
         if (enabled != active) {
             enabled = active
             if (enabled) {
@@ -225,7 +237,8 @@ class NotchStyleController @Inject constructor(
                 configuration.removeCallback(this)
             }
         }
-        val tasks = enabled && config.optBoolean("home", true) != config.optBoolean("apps", true)
+        val tasks = homeProfile.optBoolean("enabled") &&
+            homeProfile.optBoolean("home", true) != homeProfile.optBoolean("apps", true)
         if (tasks != watchingTasks) {
             watchingTasks = tasks
             val listeners = TaskStackChangeListeners.getInstance()
@@ -234,27 +247,41 @@ class NotchStyleController @Inject constructor(
                 onTaskStackChanged()
             } else listeners.unregisterTaskStackListener(this)
         }
-        watchCamera(enabled && config.optBoolean("camera", true))
-        watchOccupancy()
-        update(true)
-    }
-
-    private fun watchOccupancy() {
-        val lunaris = enabled && config.optBoolean("island", true)
-        val dynamic = enabled && config.optBoolean("dynamic", lunaris)
-        val ring = enabled && config.optBoolean("ring", true)
-        val sources = (if (lunaris) NotchIslandVisibility.ISLAND else 0) or
-            (if (dynamic) NotchIslandVisibility.BAR else 0) or
-            (if (ring) NotchIslandVisibility.RING else 0)
-        if (sources == watchedSources) return
-        if (lunaris != (watchedSources and NotchIslandVisibility.ISLAND != 0)) {
-            if (lunaris) {
+        // Fingerprint events can arrive before the state switches to the home profile.
+        val unlock = homeProfile.optBoolean("enabled") && homeProfile.optBoolean("island", true)
+        if (unlock != watchingUnlock) {
+            watchingUnlock = unlock
+            if (unlock) {
                 biometricUnlock.get().addListener(unlockListener)
             } else {
                 biometricUnlock.get().removeListener(unlockListener)
                 clearUnlockHandoff()
             }
         }
+        applyProfile()
+    }
+
+    private fun selectedStyle(next: JSONObject, previous: JSONObject?, current: Int): Int {
+        val selected = next.optInt("style", 29)
+        return if (next.optBoolean("shuffle") && previous?.optBoolean("enabled") == true &&
+            previous.optInt("style", 29) == selected) current else selected
+    }
+
+    private fun applyProfile() {
+        watchCamera(config.optBoolean("enabled") && config.optBoolean("camera", true))
+        watchOccupancy()
+        update(true)
+    }
+
+    private fun watchOccupancy() {
+        val active = config.optBoolean("enabled")
+        val lunaris = active && config.optBoolean("island", true)
+        val dynamic = active && config.optBoolean("dynamic", lunaris)
+        val ring = active && config.optBoolean("ring", true)
+        val sources = (if (lunaris) NotchIslandVisibility.ISLAND else 0) or
+            (if (dynamic) NotchIslandVisibility.BAR else 0) or
+            (if (ring) NotchIslandVisibility.RING else 0)
+        if (sources == watchedSources) return
         watchedSources = sources
         NotchIslandVisibility.setOverlayMask(if (attached) sources else 0)
         handler.removeCallbacks(refreshOccupancy)
@@ -342,13 +369,22 @@ class NotchStyleController @Inject constructor(
     override fun onStateChanged(newState: Int) {
         val wasLocked = locked
         locked = newState != StatusBarState.SHADE
-        if (wasLocked != locked) handlePanelExpansion(currentPanelExpanded())
-        if (wasLocked && !locked && config.optBoolean("shuffle")) {
-            val count = NotchStyleView.LAST - NotchStyleView.FIRST + 1
-            style = NotchStyleView.FIRST + (style - NotchStyleView.FIRST +
-                Random.nextInt(1, count)) % count
+        if (wasLocked == locked) {
+            update(true)
+            return
         }
-        update(true)
+        if (config.optBoolean("enabled") && config.optBoolean("shuffle")) {
+            if (!locked) homeStyle = shuffled(homeStyle)
+            else if (lockProfile != null) lockStyle = shuffled(lockStyle)
+        }
+        applyProfile()
+        handlePanelExpansion(currentPanelExpanded())
+    }
+
+    private fun shuffled(current: Int): Int {
+        val count = NotchStyleView.LAST - NotchStyleView.FIRST + 1
+        return NotchStyleView.FIRST + (current - NotchStyleView.FIRST +
+            Random.nextInt(1, count)) % count
     }
 
     // Legacy QS can keep the combined expansion nonzero after the physical panel
@@ -447,6 +483,7 @@ class NotchStyleController @Inject constructor(
     }
 
     private fun update(refresh: Boolean = false) {
+        if (refresh) needsRefresh = true
         // Never fade over a camera, island or progress ring. Suppress short gaps
         // between host transitions and recheck every policy before revealing.
         val island = islandClaimed()
@@ -467,12 +504,14 @@ class NotchStyleController @Inject constructor(
             if (claimed && !occupied && !reservedInShade) handler.postAtTime(reveal, resumeAfter)
             return
         }
-        if (!enabled || status.isDozing || config.optInt("opacity", 100) == 0) {
+        if (!enabled || !config.optBoolean("enabled") || status.isDozing ||
+            config.optInt("opacity", 100) == 0) {
             return hide(immediate = true)
         }
         val shade = status.state == StatusBarState.SHADE_LOCKED || (!locked && panelExpanded)
         if (shade && !config.optBoolean("shade")) return hide()
-        if (locked && !config.optBoolean("keyguard", true)) return hide()
+        if (locked && !homeProfile.has("followHome") &&
+            !homeProfile.optBoolean("keyguard", true)) return hide()
         if (!locked && !shade && (!config.optBoolean(if (home) "home" else "apps", true) ||
                 (fullscreen && !config.optBoolean("fullscreen")))) return hide()
         if (collapsePending && !attached) return
@@ -486,7 +525,7 @@ class NotchStyleController @Inject constructor(
             view.animate().cancel()
             view.animate().alpha(1f).setDuration(160L).start()
         }
-        if (attached && !refresh) return
+        if (attached && !needsRefresh) return
         val metrics = wm.maximumWindowMetrics
         val bounds = metrics.bounds
         val landscape = bounds.width() > bounds.height()
@@ -504,6 +543,14 @@ class NotchStyleController @Inject constructor(
             cutout.boundingRectBottom -> 180f
             else -> 0f
         }
+        needsRefresh = false
+        val useLockProfile = locked && lockProfile != null
+        if (attached && renderedLockProfile != useLockProfile) {
+            view.animate().cancel()
+            view.alpha = 0f
+            view.animate().alpha(1f).setDuration(160L).start()
+        }
+        renderedLockProfile = useLockProfile
         view.setAnchor(diameter / (2f*d), rotation)
         view.apply(config, style, if (locked) Color.WHITE else tint)
         // Keep the composited surface close to the artwork, including glow and motion.
