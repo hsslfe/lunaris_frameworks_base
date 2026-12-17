@@ -41,6 +41,7 @@ import androidx.concurrent.futures.CallbackToFutureAdapter;
 import androidx.exifinterface.media.ExifInterface;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.util.lunaris.ScreenshotFrames;
 
 import com.google.common.util.concurrent.ListenableFuture;
 
@@ -166,6 +167,16 @@ public class ImageExporter {
                         foregroundAppName)));
     }
 
+    /** Only full captures opt in. Leave app clips, long crops and generic exports alone. */
+    public ListenableFuture<Result> exportScreenshot(Executor executor, UUID requestId,
+            Bitmap bitmap, UserHandle owner, int displayId, String foregroundAppName) {
+        ZonedDateTime now = ZonedDateTime.now(ZoneId.systemDefault());
+        Task task = new Task(mResolver, requestId, bitmap, now, mCompressFormat, mQuality,
+                owner, createFilename(now, mCompressFormat, displayId, foregroundAppName));
+        task.mApplyFrame = true;
+        return export(executor, task);
+    }
+
     /**
      * Export the image using the given executor with a specified file name.
      *
@@ -284,6 +295,7 @@ public class ImageExporter {
          * screenshot(1).png.
          */
         private final boolean mAllowOverwrite;
+        private boolean mApplyFrame;
 
         Task(ContentResolver resolver, UUID requestId, Bitmap bitmap, ZonedDateTime captureTime,
                 CompressFormat format, int quality, UserHandle owner, String fileName) {
@@ -310,6 +322,7 @@ public class ImageExporter {
             Uri uri = null;
             Instant start = null;
             Result result = new Result();
+            Bitmap image = mBitmap;
             try {
                 if (LogConfig.DEBUG_STORAGE) {
                     Log.d(TAG, "image export started");
@@ -320,11 +333,12 @@ public class ImageExporter {
                         mAllowOverwrite);
                 throwIfInterrupted();
 
-                writeImage(mResolver, mBitmap, mFormat, mQuality, uri);
+                if (mApplyFrame) image = ScreenshotFrames.apply(mResolver, mOwner, mBitmap);
+                writeImage(mResolver, image, mFormat, mQuality, uri);
                 throwIfInterrupted();
 
-                int width = mBitmap.getWidth();
-                int height = mBitmap.getHeight();
+                int width = image.getWidth();
+                int height = image.getHeight();
                 writeExif(mResolver, uri, mRequestId, width, height, mCaptureTime);
                 throwIfInterrupted();
 
@@ -346,6 +360,7 @@ public class ImageExporter {
                 }
                 throw e;
             } finally {
+                if (image != mBitmap) image.recycle();
                 Trace.endSection();
             }
             return result;
