@@ -375,8 +375,8 @@ private fun GlobalActionsScreen(
 ) {
     val blurEnabled = rememberWindowBlursEnabled(blurUtils)
     val rowColor = menuRowColor(blurEnabled)
-    // Scale only neutral grid button fills, preserving the blur-dependent base alpha.
-    val actionFill = if (sliderStyle) rowColor else rowColor.copy(alpha = rowColor.alpha * 0.50f)
+    // Scale only neutral grid buttons and confirmation tracks, preserving the blur-dependent base alpha.
+    val actionFill = if (sliderStyle) rowColor else rowColor.copy(alpha = rowColor.alpha * 0.40f)
     var currentView by remember { mutableStateOf(GlobalActionsView.MAIN) }
     var confirmation by remember { mutableStateOf<Action?>(null) }
     var exiting by remember { mutableStateOf(false) }
@@ -537,7 +537,7 @@ private fun GlobalActionsScreen(
                                     }
                                 },
                                 onCancel = dismissOrGoBack,
-                                blurEnabled = blurEnabled
+                                trackColor = actionFill
                             )
                         }
                         GlobalActionsView.RESTART_CHOICE -> {
@@ -1177,7 +1177,7 @@ private fun ConfirmationSliderView(
     color: Color,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
-    blurEnabled: Boolean = false
+    trackColor: Color
 ) {
     var offsetX by remember { mutableFloatStateOf(0f) }
     var maxOffsetPx by remember { mutableFloatStateOf(0f) }
@@ -1212,7 +1212,7 @@ private fun ConfirmationSliderView(
                 .fillMaxWidth()
                 .height(72.dp)
                 .clip(RoundedCornerShape(36.dp))
-                .background(menuRowColor(blurEnabled))
+                .background(trackColor)
                 .border(menuCardBorder(), RoundedCornerShape(36.dp))
                 .padding(thumbInset)
                 .onGloballyPositioned { coordinates ->
