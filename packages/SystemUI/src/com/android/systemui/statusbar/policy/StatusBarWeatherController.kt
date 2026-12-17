@@ -14,6 +14,7 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import com.android.internal.util.lunaris.OmniJawsClient
 import com.android.systemui.Dependency
@@ -54,6 +55,11 @@ internal class StatusBarWeatherController(
     private val preferences = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) = configure()
     }
+    private val marginObserver = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            if (attached && mode in BOTH..ICON) updateStartMargin()
+        }
+    }
     private val provider = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) = refresh()
     }
@@ -66,6 +72,9 @@ internal class StatusBarWeatherController(
                 Settings.System.getUriFor(key), false, preferences, UserHandle.USER_ALL
             )
         }
+        resolver.registerContentObserver(
+            Settings.System.getUriFor(START_MARGIN), false, marginObserver, UserHandle.USER_ALL
+        )
         configure()
     }
 
@@ -73,6 +82,7 @@ internal class StatusBarWeatherController(
         attached = false
         users.removeCallback(this)
         resolver.unregisterContentObserver(preferences)
+        resolver.unregisterContentObserver(marginObserver)
         stop()
         scope.cancel()
     }
@@ -92,6 +102,7 @@ internal class StatusBarWeatherController(
         if (mode !in BOTH..ICON) return
         val resizeOnly = next === target && client != null && mode == previousMode
         target = next
+        updateStartMargin()
         val sp = Settings.System.getIntForUser(resolver, TEXT_SIZE, 14, users.userId)
         target.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp.coerceIn(8, 20).toFloat())
         val dp = Settings.System.getIntForUser(resolver, ICON_SIZE, 16, users.userId)
@@ -117,6 +128,16 @@ internal class StatusBarWeatherController(
             target.addOnLayoutChangeListener(layoutListener)
         }
         refresh()
+    }
+
+    private fun updateStartMargin() {
+        val params = target.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val dp = Settings.System.getIntForUser(resolver, START_MARGIN, 0, users.userId)
+        val px = (dp.coerceIn(0, 30) * target.resources.displayMetrics.density + .5f).toInt()
+        if (params.marginStart != px) {
+            params.marginStart = px
+            target.layoutParams = params
+        }
     }
 
     private fun stop() {
@@ -206,6 +227,7 @@ internal class StatusBarWeatherController(
         const val TAG = "StatusBarWeather"
         const val MODE = "status_bar_weather"
         const val POSITION = "status_bar_weather_position"
+        const val START_MARGIN = "status_bar_weather_start_margin"
         const val TEXT_SIZE = "status_bar_weather_text_size"
         const val ICON_SIZE = "status_bar_weather_icon_size"
         const val OFF = 0
