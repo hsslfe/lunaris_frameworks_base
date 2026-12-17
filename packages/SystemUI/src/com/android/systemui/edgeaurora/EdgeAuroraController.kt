@@ -617,21 +617,20 @@ constructor(
                 .mapNotNull { entry ->
                     config.profileFor(entry.sbn.packageName)?.let { it to entry }
                 }
-                .groupBy { (profile, entry) ->
-                    val key =
-                        if (profile.isAllApps) "${profile.id}:${entry.sbn.packageName}"
-                        else profile.id
-                    "${entry.sbn.userId}:$key"
-                }
-        appColors.keys.retainAll(groups.keys)
+                // Like custom groups, All apps owns one glow per Android user.
+                .groupBy { (profile, entry) -> "${entry.sbn.userId}:${profile.id}" }
+        val activeColorKeys = mutableSetOf<String>()
         val payloads =
             groups.map { (id, items) ->
-                AuroraPayload(
-                    id,
-                    displayProfile(id, items.first().first, items.first().second),
-                    items.map { it.second }.sortedByDescending { it.sbn.postTime },
-                )
+                val profile = items.first().first
+                val entries = items.map { it.second }.sortedByDescending { it.sbn.postTime }
+                if (profile.isAllApps && profile.useAppColor) {
+                    // Keep cached colors for older entries in case the newest is dismissed.
+                    entries.mapTo(activeColorKeys) { appColorKey(it) }
+                }
+                AuroraPayload(id, displayProfile(profile, entries.first()), entries)
             }
+        appColors.keys.retainAll(activeColorKeys)
         if (payloads.isEmpty()) {
             window.hide()
             finishDarkSession(animate = true)
@@ -814,11 +813,15 @@ constructor(
         }
     }
 
-    private fun displayProfile(id: String, profile: Profile, entry: NotificationEntry): Profile {
+    private fun appColorKey(entry: NotificationEntry): String =
+        "${entry.sbn.userId}:${entry.sbn.packageName}"
+
+    private fun displayProfile(profile: Profile, entry: NotificationEntry): Profile {
         if (!profile.isAllApps) return profile
         if (!profile.useAppColor) return profile.copyStyle()
-        if (!appColors.containsKey(id)) {
-            appColors[id] = null
+        val colorKey = appColorKey(entry)
+        if (!appColors.containsKey(colorKey)) {
+            appColors[colorKey] = null
             val sbn = entry.sbn
             iconExecutor.execute {
                 val color = runCatching {
@@ -835,14 +838,14 @@ constructor(
                     }
                 }.getOrDefault(0)
                 handler.post {
-                    if (appColors.containsKey(id)) {
-                        appColors[id] = color
+                    if (appColors.containsKey(colorKey)) {
+                        appColors[colorKey] = color
                         if (color != 0 && config.enabled) scheduleRefresh()
                     }
                 }
             }
         }
-        val tint = appColors[id] ?: 0
+        val tint = appColors[colorKey] ?: 0
         return profile.copyStyle().apply { if (tint != 0) color = tint }
     }
 
