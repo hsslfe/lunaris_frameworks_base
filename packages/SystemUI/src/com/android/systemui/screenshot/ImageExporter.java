@@ -57,6 +57,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 import javax.inject.Inject;
 
@@ -170,10 +171,19 @@ public class ImageExporter {
     /** Only full captures opt in. Leave app clips, long crops and generic exports alone. */
     public ListenableFuture<Result> exportScreenshot(Executor executor, UUID requestId,
             Bitmap bitmap, UserHandle owner, int displayId, String foregroundAppName) {
+        return exportScreenshot(executor, requestId, bitmap, owner, displayId, foregroundAppName,
+                null);
+    }
+
+    /** The callback borrows the final bitmap (original on frame fallback) on the export thread until it returns. */
+    public ListenableFuture<Result> exportScreenshot(Executor executor, UUID requestId,
+            Bitmap bitmap, UserHandle owner, int displayId, String foregroundAppName,
+            Consumer<Bitmap> onFramed) {
         ZonedDateTime now = ZonedDateTime.now(ZoneId.systemDefault());
         Task task = new Task(mResolver, requestId, bitmap, now, mCompressFormat, mQuality,
                 owner, createFilename(now, mCompressFormat, displayId, foregroundAppName));
         task.mApplyFrame = true;
+        task.mOnFramed = onFramed;
         return export(executor, task);
     }
 
@@ -296,6 +306,7 @@ public class ImageExporter {
          */
         private final boolean mAllowOverwrite;
         private boolean mApplyFrame;
+        private Consumer<Bitmap> mOnFramed;
 
         Task(ContentResolver resolver, UUID requestId, Bitmap bitmap, ZonedDateTime captureTime,
                 CompressFormat format, int quality, UserHandle owner, String fileName) {
@@ -334,6 +345,7 @@ public class ImageExporter {
                 throwIfInterrupted();
 
                 if (mApplyFrame) image = ScreenshotFrames.apply(mResolver, mOwner, mBitmap);
+                if (mOnFramed != null) mOnFramed.accept(image);
                 writeImage(mResolver, image, mFormat, mQuality, uri);
                 throwIfInterrupted();
 
