@@ -70,6 +70,34 @@ public class ScreenshotFramesTest extends SysuiTestCase {
     }
 
     @Test
+    public void wallpaperIsCenterCroppedWithoutResizingPreview() throws Exception {
+        Frame frame = ScreenshotFrames.catalog().stream()
+                .filter(f -> f.id.equals(ScreenshotFrames.DEFAULT_ID)).findFirst().get();
+        Bitmap wallpaper = Bitmap.createBitmap(800, 200, Bitmap.Config.ARGB_8888);
+        wallpaper.eraseColor(Color.RED);
+        // A 360x800 center crop sees only the middle 90 pixels of this panorama.
+        android.graphics.Paint paint = new android.graphics.Paint();
+        paint.setColor(Color.GREEN);
+        new android.graphics.Canvas(wallpaper).drawRect(350, 0, 450, 200, paint);
+        Bitmap plain = ScreenshotFrames.preview(frame, false, true, 0);
+        Bitmap result = ScreenshotFrames.preview(frame, false, true, 0, false, wallpaper);
+        try {
+            assertEquals(plain.getWidth(), result.getWidth());
+            assertEquals(plain.getHeight(), result.getHeight());
+            assertEquals(Color.TRANSPARENT, result.getPixel(0, 0));
+            int centerX = result.getWidth() / 2;
+            int centerY = result.getHeight() / 2;
+            assertEquals(Color.GREEN, result.getPixel(centerX - 100, centerY));
+            assertEquals(Color.GREEN, result.getPixel(centerX + 100, centerY));
+            assertTrue(!wallpaper.isRecycled());
+        } finally {
+            result.recycle();
+            plain.recycle();
+            wallpaper.recycle();
+        }
+    }
+
+    @Test
     public void previewUsesSelectedShellAndExportOptions() throws Exception {
         Frame selected = ScreenshotFrames.catalog().stream()
                 .filter(f -> f.id.equals(ScreenshotFrames.DEFAULT_ID)).findFirst().get();

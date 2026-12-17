@@ -104,11 +104,22 @@ public final class ScreenshotFrames {
 
     public static Bitmap preview(Frame frame, boolean label, boolean margin, int background,
             boolean hideNotch) throws IOException {
-        return render(frame, null, label, margin, background, hideNotch);
+        return preview(frame, label, margin, background, hideNotch, null);
+    }
+
+    /** Draw a caller-owned software wallpaper only inside the preview's screen opening. */
+    public static Bitmap preview(Frame frame, boolean label, boolean margin, int background,
+            boolean hideNotch, Bitmap wallpaper) throws IOException {
+        return render(frame, null, label, margin, background, hideNotch, wallpaper);
+    }
+
+    private static Bitmap render(Frame f, Bitmap source, boolean label, boolean margin,
+            int background, boolean hideNotch) throws IOException {
+        return render(f, source, label, margin, background, hideNotch, null);
     }
 
     private static synchronized Bitmap render(Frame f, Bitmap source, boolean label, boolean margin,
-            int background, boolean hideNotch) throws IOException {
+            int background, boolean hideNotch, Bitmap wallpaper) throws IOException {
         boolean landscape = source != null && source.getWidth() > source.getHeight();
         int w = source == null ? 360 : Math.min(source.getWidth(), source.getHeight());
         int h = source == null ? 800 : Math.max(source.getWidth(), source.getHeight());
@@ -153,7 +164,13 @@ public final class ScreenshotFrames {
             aperture.addRoundRect(new RectF(0, 0, w, h), (f.radius - 3) * sx,
                     (f.radius - 3) * sy, Path.Direction.CW);
             canvas.clipPath(aperture);
-            if (pixels == null) {
+            if (pixels == null && wallpaper != null) {
+                float scale = Math.max((float) w / wallpaper.getWidth(),
+                        (float) h / wallpaper.getHeight());
+                float dx = (w - wallpaper.getWidth() * scale) / 2f;
+                float dy = (h - wallpaper.getHeight() * scale) / 2f;
+                canvas.drawBitmap(wallpaper, null, new RectF(dx, dy, w - dx, h - dy), paint);
+            } else if (pixels == null) {
                 paint.setShader(new LinearGradient(0, 0, w, h,
                         new int[]{0xff233d46, 0xff0a161a, 0xff49989e, 0xff0c2327},
                         new float[]{0f, .46f, .73f, .731f}, Shader.TileMode.CLAMP));
