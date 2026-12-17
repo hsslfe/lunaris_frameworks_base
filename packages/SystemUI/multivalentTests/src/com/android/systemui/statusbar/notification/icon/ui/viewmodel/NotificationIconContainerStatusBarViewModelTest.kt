@@ -38,6 +38,7 @@ import com.android.systemui.power.data.repository.fakePowerRepository
 import com.android.systemui.power.shared.model.WakeSleepReason
 import com.android.systemui.power.shared.model.WakefulnessState
 import com.android.systemui.shade.shadeTestUtil
+import com.android.systemui.shared.settings.data.repository.secureSettingsRepository
 import com.android.systemui.statusbar.headsup.shared.StatusBarNoHunBehavior
 import com.android.systemui.statusbar.notification.data.model.activeNotificationModel
 import com.android.systemui.statusbar.notification.data.repository.ActiveNotificationsStore
@@ -258,6 +259,67 @@ class NotificationIconContainerStatusBarViewModelTest(flags: FlagsParameterizati
             val iconColors by collectLastValue(underTest.iconColors(displayId)!!)
             assertThat(iconColors!!.staticDrawableColor(Rect(6, 6, 7, 7)))
                 .isEqualTo(DarkIconDispatcher.DEFAULT_ICON_TINT)
+        }
+
+    @Test
+    @DisableFlags(StatusBarNoHunBehavior.FLAG_NAME)
+    fun hideNotificationIcons_usesOneOverflowDotAndRestoresIcons() =
+        testScope.runTest {
+            val icon: Icon = mock()
+            shadeTestUtil.setShadeExpansion(0f)
+            activeNotificationsRepository.activeNotifications.value =
+                ActiveNotificationsStore.Builder()
+                    .apply {
+                        addIndividualNotif(
+                            activeNotificationModel(
+                                key = "notif1",
+                                groupKey = "group",
+                                statusBarIcon = icon,
+                            )
+                        )
+                    }
+                    .build()
+            val icons by collectLastValue(underTest.icons)
+            runCurrent()
+            assertThat(icons?.visibleIcons?.single()?.notifKey).isEqualTo("notif1")
+
+            val normalLimit = icons?.iconLimit
+            val isolatedIcon by collectLastValue(underTest.isolatedIcon)
+            kosmos.secureSettingsRepository.setBoolean("status_bar_hide_notification_icons", true)
+            headsUpViewStateRepository.isolatedNotification.value = "notif1"
+            runCurrent()
+            assertThat(icons?.iconLimit).isEqualTo(0)
+            assertThat(icons?.visibleIcons).hasSize(1)
+            assertThat(isolatedIcon?.value).isNull()
+
+            activeNotificationsRepository.activeNotifications.value =
+                ActiveNotificationsStore.Builder()
+                    .apply {
+                        for (key in listOf("notif1", "notif2")) {
+                            addIndividualNotif(
+                                activeNotificationModel(
+                                    key = key,
+                                    groupKey = key,
+                                    statusBarIcon = icon,
+                                )
+                            )
+                        }
+                    }
+                    .build()
+            runCurrent()
+            assertThat(icons?.iconLimit).isEqualTo(0)
+            assertThat(icons?.visibleIcons).hasSize(2)
+
+            kosmos.secureSettingsRepository.setBoolean("status_bar_hide_notification_icons", false)
+            runCurrent()
+            assertThat(icons?.iconLimit).isEqualTo(normalLimit)
+            assertThat(icons?.visibleIcons).hasSize(2)
+
+            kosmos.secureSettingsRepository.setBoolean("status_bar_hide_notification_icons", true)
+            activeNotificationsRepository.activeNotifications.value =
+                ActiveNotificationsStore.Builder().build()
+            runCurrent()
+            assertThat(icons?.visibleIcons).isEmpty()
         }
 
     @Test

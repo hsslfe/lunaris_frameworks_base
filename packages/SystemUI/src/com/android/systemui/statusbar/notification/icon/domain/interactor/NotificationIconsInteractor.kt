@@ -242,23 +242,27 @@ constructor(
 class StatusBarNotificationIconsInteractor
 @Inject
 constructor(
-    @Background bgContext: CoroutineContext,
+    @Background private val bgContext: CoroutineContext,
     iconsInteractor: NotificationIconsInteractor,
     settingsRepository: NotificationListenerSettingsRepository,
     edgeAuroraRepository: EdgeAuroraRepository = EdgeAuroraRepository(),
     dynamicIslandStateRepository: DynamicIslandStateRepository? = null,
 ) {
-    private val suppressedNotificationKeys: Flow<Set<String>> =
+    private val dotSuppressedKeys =
         combine(
             edgeAuroraRepository.suppressedStatusBarNotificationKeys,
-            dynamicIslandStateRepository?.states ?: flowOf(emptyMap()),
             dynamicIslandStateRepository?.dynamicBarCallKeys ?: flowOf(emptySet<String>()),
-        ) { hiddenKeys, states, dynamicBarCallKeys ->
-            hiddenKeys + states[Display.DEFAULT_DISPLAY]?.callNotificationKeys.orEmpty() +
-                dynamicBarCallKeys
+        ) { hiddenKeys, barKeys -> hiddenKeys + barKeys }
+
+    private val suppressedNotificationKeys =
+        combine(
+            dotSuppressedKeys,
+            dynamicIslandStateRepository?.states ?: flowOf(emptyMap()),
+        ) { hiddenKeys, states ->
+            hiddenKeys + states[Display.DEFAULT_DISPLAY]?.callNotificationKeys.orEmpty()
         }
 
-    val statusBarNotifs: Flow<Set<ActiveNotificationIconModel>> =
+    private val eligibleNotifs =
         settingsRepository.showSilentStatusIcons
             .flatMapLatest { showSilentIcons ->
                 iconsInteractor.filteredNotifSet(
@@ -269,7 +273,15 @@ constructor(
                     showRepliedMessages = false,
                 )
             }
-            .combine(suppressedNotificationKeys) { notifs, hiddenKeys ->
+
+    val statusBarNotifs = filteredIcons(suppressedNotificationKeys)
+
+    // Island calls still count toward the single notification indicator.
+    val dotNotifs = filteredIcons(dotSuppressedKeys)
+
+    private fun filteredIcons(keys: Flow<Set<String>>): Flow<Set<ActiveNotificationIconModel>> =
+        eligibleNotifs
+            .combine(keys) { notifs, hiddenKeys ->
                 notifs
                     .filter { it.statusBarIcon != null && it.notifKey !in hiddenKeys }
                     .distinctBy { it.statusBarIcon!!.toString() }
