@@ -191,9 +191,14 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                         it.showDuringEntrance)
             }
 
-        if (visibleActions.isNotEmpty()) {
-            view.requireViewById<View>(R.id.actions_container_background).visibility = View.VISIBLE
-        }
+        // Measure actions while the preview loads, but don't draw them until the entrance
+        // animator has positioned the container below the screen.
+        view.requireViewById<View>(R.id.actions_container_background).visibility =
+            when {
+                visibleActions.isEmpty() -> View.GONE
+                animationState == AnimationState.NOT_STARTED -> View.INVISIBLE
+                else -> View.VISIBLE
+            }
 
         // Remove any buttons not in the new list, then do another pass to add
         // any new actions and update any that are already there.
