@@ -376,7 +376,7 @@ private fun GlobalActionsScreen(
     val blurEnabled = rememberWindowBlursEnabled(blurUtils)
     val rowColor = menuRowColor(blurEnabled)
     // Scale only neutral grid button fills, preserving the blur-dependent base alpha.
-    val actionFill = if (sliderStyle) rowColor else rowColor.copy(alpha = rowColor.alpha * 0.30f)
+    val actionFill = if (sliderStyle) rowColor else rowColor.copy(alpha = rowColor.alpha * 0.50f)
     var currentView by remember { mutableStateOf(GlobalActionsView.MAIN) }
     var confirmation by remember { mutableStateOf<Action?>(null) }
     var exiting by remember { mutableStateOf(false) }
