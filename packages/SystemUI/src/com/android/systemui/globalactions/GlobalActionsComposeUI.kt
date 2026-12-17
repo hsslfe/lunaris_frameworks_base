@@ -374,6 +374,9 @@ private fun GlobalActionsScreen(
     realDismiss: () -> Unit
 ) {
     val blurEnabled = rememberWindowBlursEnabled(blurUtils)
+    val rowColor = menuRowColor(blurEnabled)
+    // Scale only neutral grid button fills, preserving the blur-dependent base alpha.
+    val actionFill = if (sliderStyle) rowColor else rowColor.copy(alpha = rowColor.alpha * 0.30f)
     var currentView by remember { mutableStateOf(GlobalActionsView.MAIN) }
     var confirmation by remember { mutableStateOf<Action?>(null) }
     var exiting by remember { mutableStateOf(false) }
@@ -552,6 +555,7 @@ private fun GlobalActionsScreen(
                                     }
                                 },
                                 onBack = dismissOrGoBack,
+                                actionFill = actionFill,
                                 blurEnabled = blurEnabled
                             )
                         }
@@ -565,6 +569,7 @@ private fun GlobalActionsScreen(
                                         }
                                     },
                                     onBack = dismissOrGoBack,
+                                    actionFill = actionFill,
                                     blurEnabled = blurEnabled
                                 )
                             } else {
@@ -577,6 +582,7 @@ private fun GlobalActionsScreen(
                                         }
                                     },
                                     onBack = dismissOrGoBack,
+                                    actionFill = actionFill,
                                     blurEnabled = blurEnabled
                                 )
                             }
@@ -586,6 +592,7 @@ private fun GlobalActionsScreen(
                             actions = userActions,
                             onActionClick = { if (isActive(screen)) performAction(it) },
                             onBack = dismissOrGoBack,
+                            actionFill = actionFill,
                             blurEnabled = blurEnabled
                         )
                         GlobalActionsView.EXTRA_ACTIONS -> PowerMenuCard(
@@ -594,6 +601,7 @@ private fun GlobalActionsScreen(
                             onActionLongClick = { longPressAction(it, screen) },
                             onRingerModeChanged = { if (isActive(screen)) startExit() },
                             onBack = dismissOrGoBack,
+                            actionFill = actionFill,
                             blurEnabled = blurEnabled
                         )
                         GlobalActionsView.MAIN -> if (sliderStyle) {
@@ -630,6 +638,7 @@ private fun GlobalActionsScreen(
                                 onActionClick = { selectAction(it, screen) },
                                 onActionLongClick = { longPressAction(it, screen) },
                                 onRingerModeChanged = { if (isActive(screen)) startExit() },
+                                actionFill = actionFill,
                                 blurEnabled = blurEnabled
                             )
                         }
@@ -674,6 +683,7 @@ private fun RestartChoiceMenu(
     actions: List<Action>,
     onActionClick: (Action) -> Unit,
     onBack: () -> Unit,
+    actionFill: Color,
     blurEnabled: Boolean = false,
     systemSubmenuAction: Action? = null
 ) {
@@ -719,7 +729,7 @@ private fun RestartChoiceMenu(
                     description = stringResource(choice.description),
                     enabled = action.isEnabled(),
                     onClick = { onActionClick(action) },
-                    blurEnabled = blurEnabled
+                    actionFill = actionFill
                 )
             }
 
@@ -729,7 +739,7 @@ private fun RestartChoiceMenu(
                 onClick = onBack,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.textButtonColors(
-                    containerColor = menuRowColor(blurEnabled)
+                    containerColor = actionFill
                 ),
                 modifier = Modifier.height(44.dp)
             ) {
@@ -744,6 +754,7 @@ private fun RestartOptionsGrid(
     actions: List<Action>,
     onActionClick: (Action) -> Unit,
     onBack: () -> Unit,
+    actionFill: Color,
     blurEnabled: Boolean
 ) {
     val context = LocalContext.current
@@ -788,7 +799,7 @@ private fun RestartOptionsGrid(
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 100.dp),
                             shape = RoundedCornerShape(24.dp),
-                            color = menuRowColor(blurEnabled)
+                            color = actionFill
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -825,7 +836,7 @@ private fun RestartOptionsGrid(
                 },
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.textButtonColors(
-                    containerColor = menuRowColor(blurEnabled)
+                    containerColor = actionFill
                 ),
                 modifier = Modifier.height(44.dp)
             ) {
@@ -842,7 +853,7 @@ private fun RestartChoiceRow(
     description: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    blurEnabled: Boolean = false
+    actionFill: Color
 ) {
     val haptic = rememberHapticClick()
     Surface(
@@ -855,7 +866,7 @@ private fun RestartChoiceRow(
             .fillMaxWidth()
             .height(72.dp),
         shape = RoundedCornerShape(24.dp),
-        color = menuRowColor(blurEnabled)
+        color = actionFill
     ) {
         Row(
             modifier = Modifier
@@ -893,6 +904,7 @@ private fun ActionMenu(
     actions: List<Action>,
     onActionClick: (Action) -> Unit,
     onBack: () -> Unit,
+    actionFill: Color,
     blurEnabled: Boolean
 ) {
     Surface(
@@ -918,7 +930,7 @@ private fun ActionMenu(
                 fontWeight = FontWeight.Bold
             )
             actions.forEach { action ->
-                PillActionRow(action, { onActionClick(action) }, blurEnabled = blurEnabled)
+                PillActionRow(action, { onActionClick(action) }, actionFill = actionFill)
             }
             TextButton(onClick = onBack) { Text(stringResource(R.string.cancel)) }
         }
@@ -931,6 +943,7 @@ private fun PowerMenuCard(
     onActionClick: (Action) -> Unit,
     onActionLongClick: (Action) -> Unit,
     onRingerModeChanged: () -> Unit,
+    actionFill: Color,
     blurEnabled: Boolean,
     showRestartOptions: Boolean = false,
     onBack: (() -> Unit)? = null
@@ -977,7 +990,7 @@ private fun PowerMenuCard(
                                 null
                             },
                             modifier = Modifier.weight(1f),
-                            blurEnabled = blurEnabled
+                            actionFill = actionFill
                         )
                     }
                     repeat(columns - gridRow.size) {
@@ -1010,7 +1023,7 @@ private fun PowerMenuCard(
                         } else {
                             null
                         },
-                        blurEnabled = blurEnabled
+                        actionFill = actionFill
                     )
                 }
             }
@@ -1029,7 +1042,7 @@ private fun SquareActionTile(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    blurEnabled: Boolean = false
+    actionFill: Color
 ) {
     val context = LocalContext.current
     val label = if (action is RestartAction) {
@@ -1042,7 +1055,7 @@ private fun SquareActionTile(
     }
     val iconBitmap = action.getIcon(context)?.toBitmap(96, 96)?.asImageBitmap()
     val emergency = action is EmergencyAction
-    val background = if (emergency) VividRed else menuRowColor(blurEnabled)
+    val background = if (emergency) VividRed else actionFill
     val shape = RoundedCornerShape(28.dp)
 
     Column(
@@ -1093,7 +1106,7 @@ private fun PillActionRow(
     action: Action,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
-    blurEnabled: Boolean = false
+    actionFill: Color
 ) {
     val context = LocalContext.current
     val label = getActionLabel(action, context, confirmation = true)
@@ -1102,7 +1115,7 @@ private fun PillActionRow(
 
     Surface(
         shape = RoundedCornerShape(32.dp),
-        color = menuRowColor(blurEnabled),
+        color = actionFill,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
