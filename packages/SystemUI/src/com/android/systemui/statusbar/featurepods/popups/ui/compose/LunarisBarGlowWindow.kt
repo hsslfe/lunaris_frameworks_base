@@ -64,7 +64,7 @@ private fun Outline.toGlowPath(): Path = Path().apply {
 }
 
 /** Use the intersection of the real body shape and the legacy compact morph clip. */
-internal fun barLegacyGlowShape(state: DynamicIslandCollapseState, body: Shape): Shape =
+internal fun barLegacyMorphShape(state: DynamicIslandCollapseState, body: Shape): Shape =
     object : Shape {
         override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
             val rest = (state.restDiameterPx ?: size.height * 0.45f).coerceAtMost(size.minDimension)

@@ -280,6 +280,15 @@ private fun LunarisBarChipContent(
                 settings.animationStyle == LunarisBarSettings.ANIMATION_STYLE_COLOR_OS &&
                 !settings.isReducedMotion &&
                 popupAttached)
+    // Replay the existing edge sweep when the main chip returns from its popup.
+    var wasHiddenForPopup by remember(viewModel.chipId) { mutableStateOf(false) }
+    var collapseGlowGeneration by remember(viewModel.chipId) { mutableIntStateOf(0) }
+    LaunchedEffect(hideForPopup, companion, measuring, viewModel.chipId) {
+        if (!companion && !measuring) {
+            if (wasHiddenForPopup && !hideForPopup) collapseGlowGeneration++
+            wasHiddenForPopup = hideForPopup
+        }
+    }
     val originalContentActive = !original || (!hideForPopup && !resting)
     val chipInteractive = !collapseForShade && (!original || !hideForPopup)
     val compactGlow = original && resting && originalExpansion != null
@@ -450,10 +459,17 @@ private fun LunarisBarChipContent(
     val morphRotation = morphGlow?.let {
         rememberBarOutlineRotation(it, if (resting) settings.collapsedBorder.toFloat() else it.outlineWidth)
     }
-    val legacyBodyShape =
+    val bodyShape =
         if (companion) CircleShape else LunarisBarSquircle(settings.cornerRadius.dp)
+    // Clipping a full-width border loses both end caps as the pill contracts.
+    // Use the same moving contour for the surface, its effects and the window halo.
+    val morphShape = if (legacy != null) {
+        remember(legacy.widthFraction, legacy.heightFraction, legacy.restDiameterPx, bodyShape) {
+            barLegacyMorphShape(legacy, bodyShape)
+        }
+    } else bodyShape
     val legacyGlowModifier = if (legacy != null && chipGlow != null && morphGlow != null) {
-        barWindowOuterGlow(chipGlow, morphGlow, barLegacyGlowShape(legacy, legacyBodyShape),
+        barWindowOuterGlow(chipGlow, morphGlow, morphShape,
             morphRotation)
     } else Modifier
     val artwork = media?.artworkIcon ?: viewModel.icons.firstOrNull()?.icon
@@ -517,8 +533,7 @@ private fun LunarisBarChipContent(
                 LunarisBarSurface(
                     mini = true,
                     resting = resting,
-                    shape =
-                        if (companion) CircleShape else LunarisBarSquircle(settings.cornerRadius.dp),
+                    shape = if (companion) bodyShape else morphShape,
                     modifier = modifier,
                     drawOuterGlow = legacy == null,
                     outlineRotationOverride = morphRotation,
@@ -595,7 +610,8 @@ private fun LunarisBarChipContent(
                     else Modifier
                 )
                 .cosStatusGlow(
-                    trigger = viewModel.statusGlowKey(),
+                    trigger = if (companion) viewModel.statusGlowKey()
+                        else viewModel.statusGlowKey() to collapseGlowGeneration,
                     cornerRadius =
                         if (originalExpansion != null) {
                             val compactRadius =
