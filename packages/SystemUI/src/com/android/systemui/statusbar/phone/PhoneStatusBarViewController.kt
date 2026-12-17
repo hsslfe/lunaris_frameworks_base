@@ -54,6 +54,7 @@ import com.android.systemui.statusbar.data.repository.StatusBarContentInsetsProv
 import com.android.systemui.statusbar.policy.Clock
 import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.statusbar.policy.NetworkSpeedController
+import com.android.systemui.statusbar.policy.StatusBarWeatherController
 import com.android.systemui.statusbar.policy.networkspeed.NetworkSpeedView
 import com.android.systemui.statusbar.window.StatusBarWindowControllerStore
 import com.android.systemui.statusbar.window.StatusBarWindowStateController
@@ -100,6 +101,7 @@ private constructor(
 ) : ViewController<PhoneStatusBarView>(view), TunerService.Tunable {
 
     private lateinit var battery: BatteryMeterView
+    private var weather: StatusBarWeatherController? = null
     private lateinit var networkSpeedLeft: NetworkSpeedView
     private lateinit var clock: Clock
     private lateinit var clockCenter: Clock
@@ -214,6 +216,7 @@ private constructor(
         battery = mView.requireViewById(R.id.battery)
 
         addDarkReceivers()
+        weather = StatusBarWeatherController(mView, darkIconDispatcher).also { it.attach() }
 
         if (
             StatusBarConnectedDisplays.isEnabled && mView.context.getDisplayId() != DEFAULT_DISPLAY
@@ -355,6 +358,8 @@ private constructor(
         systemIconsPopupController?.destroy()
         systemIconsPopupController = null
         tunerService.removeTunable(this)
+        weather?.detach()
+        weather = null
         removeDarkReceivers()
         NetworkSpeedController.get().removeLeftView(networkSpeedLeft)
         startSideContainer.setOnHoverListener(null)
