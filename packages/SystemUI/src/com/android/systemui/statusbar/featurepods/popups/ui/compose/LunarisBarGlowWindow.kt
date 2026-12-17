@@ -17,6 +17,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -24,6 +25,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -44,6 +47,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.android.systemui.statusbar.notification.stack.MistDropStatusBar
 import kotlin.math.ceil
+import kotlinx.coroutines.flow.collect
 
 internal val LocalBarGlowHost = compositionLocalOf<BarWindowGlowHost?> { null }
 internal val LocalBarGlowTargetsEnabled = compositionLocalOf { false }
@@ -103,6 +107,12 @@ internal fun barWindowOuterGlow(
     DisposableEffect(host, entry) {
         host.add(entry)
         onDispose { host.remove(entry) }
+    }
+    // The halo is drawn by another ViewRoot. A layer-only fade can finish without
+    // another layout or pre-draw on the chip, especially after shade or recents.
+    val currentOpacity by rememberUpdatedState(scope.opacity)
+    LaunchedEffect(host, entry) {
+        snapshotFlow { currentOpacity() }.collect { host.requestRefresh() }
     }
     SideEffect {
         entry.configure(shape, effects, rotation, scope.opacity, density, direction)
@@ -188,7 +198,7 @@ internal class BarWindowGlowHost(private val source: View) {
                 (config.outlineAngle + (rotation?.value?.toInt() ?: 0)) % 360 else 0
             val key = RecordKey(contour, w, h, config, angle, density, direction)
             var changed = !active || pose != newPose
-            if (recordKey != key) {
+            if (recordKey != key || node?.hasDisplayList() != true) {
                 record(key)
                 recordKey = key
                 changed = true
@@ -240,6 +250,9 @@ internal class BarWindowGlowHost(private val source: View) {
 
         fun draw(canvas: Canvas, left: Int, top: Int) {
             if (!active || !canvas.isHardwareAccelerated) return
+            // Window teardown can discard the list after update() but before the
+            // replacement surface draws. The chip bounds and style can be identical.
+            if (node?.hasDisplayList() != true) record(recordKey ?: return)
             val contour = path ?: return
             val renderNode = node ?: return
             val p = pose ?: return
@@ -291,6 +304,7 @@ internal class BarWindowGlowHost(private val source: View) {
             requestRefresh()
         }
         override fun onViewDetachedFromWindow(v: View) {
+            cancelPendingTasks()
             unlisten()
             wantedHeight = 0
             removeWindow()
@@ -298,6 +312,13 @@ internal class BarWindowGlowHost(private val source: View) {
     }
     private val refreshTask = Runnable { pending = false; refresh() }
     private val windowTask = Runnable { windowPending = false; updateWindow() }
+
+    private fun cancelPendingTasks() {
+        source.removeCallbacks(refreshTask)
+        source.removeCallbacks(windowTask)
+        pending = false
+        windowPending = false
+    }
 
     fun add(entry: Entry) {
         if (disposed || !entries.add(entry)) return
@@ -312,15 +333,16 @@ internal class BarWindowGlowHost(private val source: View) {
         if (!entries.remove(entry)) return
         entry.release()
         if (entries.isEmpty()) {
-            source.removeCallbacks(refreshTask)
-            source.removeCallbacks(windowTask)
-            pending = false
-            windowPending = false
+            cancelPendingTasks()
             unlisten()
             source.removeOnAttachStateChangeListener(attach)
             wantedHeight = 0
             removeWindow()
-        } else requestRefresh()
+        } else {
+            // The remaining chips may be stationary, so clear the removed halo now.
+            overlay?.invalidate()
+            requestRefresh()
+        }
     }
 
     private fun listen() {
@@ -351,7 +373,7 @@ internal class BarWindowGlowHost(private val source: View) {
     }
 
     fun requestRefresh() {
-        if (disposed || pending || entries.isEmpty()) return
+        if (disposed || pending || entries.isEmpty() || !source.isAttachedToWindow) return
         pending = true
         source.post(refreshTask)
     }
@@ -363,6 +385,7 @@ internal class BarWindowGlowHost(private val source: View) {
             scheduleWindow()
             return
         }
+        syncStatusBarAlpha()
         source.getLocationOnScreen(screen)
         source.getLocationInWindow(window)
         val dx = screen[0] - window[0]
@@ -391,7 +414,8 @@ internal class BarWindowGlowHost(private val source: View) {
     }
 
     private fun updateWindow() {
-        if (disposed || wantedHeight <= 0 || !source.isAttachedToWindow || !source.isShown) {
+        if (disposed || wantedHeight <= 0 || !source.isAttachedToWindow ||
+            !source.isShown || source.windowVisibility != View.VISIBLE) {
             removeWindow()
             return
         }
@@ -427,6 +451,14 @@ internal class BarWindowGlowHost(private val source: View) {
             setTitle("LunarisBarOuterGlow")
         }
         val view = object : View(source.context) {
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(visibility)
+                if (visibility == View.VISIBLE) {
+                    requestRefresh()
+                    invalidate()
+                }
+            }
+
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 getLocationOnScreen(overlayLocation)
@@ -460,8 +492,7 @@ internal class BarWindowGlowHost(private val source: View) {
     fun dispose() {
         if (disposed) return
         disposed = true
-        source.removeCallbacks(refreshTask)
-        source.removeCallbacks(windowTask)
+        cancelPendingTasks()
         unlisten()
         source.removeOnAttachStateChangeListener(attach)
         entries.forEach { it.release() }

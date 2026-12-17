@@ -855,6 +855,7 @@ private fun LunarisBarContainer(
                             popupAnchorChip?.chipId == chip.chipId || stackedModeActive,
                         collapseForShade = collapseForShade || minimized,
                         shadeReveal = shadeReveal,
+                        glowReveal = pillReveal,
                         originalExpansion = expansion,
                         glowRole = if (chip.chipId == selectedChip.chipId) 1 else if (peek) 2 else 0,
                         originalHidden =
@@ -895,6 +896,7 @@ private fun LunarisBarContainer(
                             viewModel = launchableCompanion,
                             collapseForShade = collapseForShade || minimized,
                             shadeReveal = shadeReveal,
+                            glowReveal = pillReveal,
                             popupAttached = popupAnchorChip?.chipId == companionChip.chipId,
                             pageCount = 1,
                             cutoutSpec = cutoutSpec,
@@ -1020,6 +1022,7 @@ private fun LunarisBarContainer(
                         glowRole = if (chipId == selectedChip.chipId) 1 else 0,
                         collapseForShade = collapseForShade || minimized,
                         shadeReveal = shadeReveal,
+                        glowReveal = pillReveal,
                         popupAttached =
                             popupAnchorChip?.chipId == chip.chipId || stackedModeActive,
                         pageCount = effectivePageCount,
@@ -1161,6 +1164,7 @@ private fun LunarisBarContainer(
                                 viewModel = launchableCompanion,
                                 collapseForShade = collapseForShade || minimized,
                                 shadeReveal = shadeReveal,
+                                glowReveal = pillReveal,
                                 popupAttached = popupAnchorChip?.chipId == companionChip.chipId,
                                 pageCount = 1,
                                 cutoutSpec = cutoutSpec,

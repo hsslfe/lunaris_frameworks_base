@@ -116,6 +116,7 @@ internal fun LunarisBarChip(
     originalHidden: Boolean = false,
     onMainSizeChanged: (IntSize) -> Unit = {},
     glowRole: Int = if (companion) 2 else 1,
+    glowReveal: State<Float>? = shadeReveal,
 ) {
     LunarisBarContentTheme(viewModel.popupContent, viewModel.chipId) {
         LunarisBarChipContent(
@@ -136,6 +137,7 @@ internal fun LunarisBarChip(
             originalHidden,
             onMainSizeChanged,
             glowRole,
+            glowReveal,
         )
     }
 }
@@ -159,6 +161,7 @@ private fun LunarisBarChipContent(
     originalHidden: Boolean,
     onMainSizeChanged: (IntSize) -> Unit,
     glowRole: Int,
+    glowReveal: State<Float>?,
 ) {
     val state = LocalLunarisBarState.current
     val settings = state.settings
@@ -450,7 +453,8 @@ private fun LunarisBarChipContent(
                 hideForPopup -> 0f
                 else -> 1f
             }
-            opacity * (shadeReveal?.value ?: 1f)
+            // The separate halo window does not inherit the pill layer's minimize fade.
+            opacity * (glowReveal?.value ?: 1f)
         }
     } else null
     val morphGlow = if (legacy != null && !measuring)
