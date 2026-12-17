@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.biometrics.BiometricSourceType
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Handler
@@ -40,6 +41,7 @@ import com.android.systemui.shared.system.TaskStackChangeListener
 import com.android.systemui.shared.system.TaskStackChangeListeners
 import com.android.systemui.statusbar.CommandQueue
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.statusbar.policy.ConfigurationController
 import javax.inject.Inject
 import kotlin.random.Random
@@ -96,6 +98,7 @@ class NotchStyleController @Inject constructor(
     private val shadeRepository: dagger.Lazy<ShadeRepository>,
     private val commands: CommandQueue,
     private val configuration: ConfigurationController,
+    private val biometricUnlock: dagger.Lazy<BiometricUnlockController>,
     private val islandProvider: dagger.Lazy<AxDynamicBarChipViewModel>,
     @Application private val scope: CoroutineScope,
     @Main private val handler: Handler,
@@ -137,6 +140,40 @@ class NotchStyleController @Inject constructor(
             if (busy.remove(id)) update()
         }
     }
+    private var awaitingUnlockIsland = false
+    private val unlockTimeout = Runnable {
+        awaitingUnlockIsland = false
+        update()
+    }
+
+    private fun clearUnlockHandoff() {
+        if (!awaitingUnlockIsland) return
+        awaitingUnlockIsland = false
+        handler.removeCallbacks(unlockTimeout)
+    }
+
+    private val unlockListener = object : BiometricUnlockController.BiometricUnlockEventsListener {
+        override fun onModeChanged(mode: Int) {
+            if (mode != BiometricUnlockController.MODE_UNLOCK_COLLAPSING ||
+                biometricUnlock.get().biometricType != BiometricSourceType.FINGERPRINT) return
+
+            val user = users.userId
+            fun active(key: String) = Settings.System.getIntForUser(resolver, key, 0, user) != 0
+            if (!active(Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND) ||
+                !active("status_bar_dynamic_island_unlock")) return
+            if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                active(Settings.System.STATUS_BAR_DYNAMIC_ISLAND_DISABLE_IN_LANDSCAPE)) return
+
+            // Keyguard can disappear before Compose publishes the unlock chip. Keep the
+            // overlay detached across that gap, even if a panel or task callback refreshes it.
+            clearUnlockHandoff()
+            awaitingUnlockIsland = true
+            // A filtered or cancelled event may never acquire the cutout.
+            handler.postDelayed(unlockTimeout, 1000L)
+            update()
+        }
+    }
+
     private val observer = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) = reload()
     }
@@ -149,6 +186,7 @@ class NotchStyleController @Inject constructor(
     }
 
     override fun onUserChanged(newUser: Int, userContext: Context) {
+        clearUnlockHandoff()
         config = JSONObject()
         reload()
     }
@@ -209,6 +247,14 @@ class NotchStyleController @Inject constructor(
             (if (dynamic) NotchIslandVisibility.BAR else 0) or
             (if (ring) NotchIslandVisibility.RING else 0)
         if (sources == watchedSources) return
+        if (lunaris != (watchedSources and NotchIslandVisibility.ISLAND != 0)) {
+            if (lunaris) {
+                biometricUnlock.get().addListener(unlockListener)
+            } else {
+                biometricUnlock.get().removeListener(unlockListener)
+                clearUnlockHandoff()
+            }
+        }
         watchedSources = sources
         NotchIslandVisibility.setOverlayMask(if (attached) sources else 0)
         handler.removeCallbacks(refreshOccupancy)
@@ -344,7 +390,10 @@ class NotchStyleController @Inject constructor(
         update()
     }
 
-    override fun onDozingChanged(isDozing: Boolean) = update()
+    override fun onDozingChanged(isDozing: Boolean) {
+        if (isDozing) clearUnlockHandoff()
+        update()
+    }
     override fun onConfigChanged(newConfig: Configuration) = update(true)
     override fun onThemeChanged() = update(true)
 
@@ -405,6 +454,12 @@ class NotchStyleController @Inject constructor(
         val claimed = island || ringClaimed()
         if (watchedSources == 0 || !panelExpanded) reservedInShade = false
         else if (occupied || claimed) reservedInShade = true
+        if (awaitingUnlockIsland) {
+            if (!NotchIslandVisibility.claimed(NotchIslandVisibility.ISLAND)) {
+                return hide(immediate = true)
+            }
+            clearUnlockHandoff()
+        }
         if (busy.isNotEmpty() || occupied || claimed || reservedInShade) {
             deferReveal(180L)
             hide(immediate = true)
