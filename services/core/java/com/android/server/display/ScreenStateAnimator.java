@@ -19,6 +19,8 @@ package com.android.server.display;
 
 import android.content.Context;
 
+import com.android.internal.lunaris.ScreenOffRenderer;
+
 import java.io.PrintWriter;
 
 /**
@@ -33,46 +35,46 @@ import java.io.PrintWriter;
  */
 interface ScreenStateAnimator {
     /** Turning on: the content appears. */
-    int MODE_WARM_UP = 0;
+    int MODE_WARM_UP = ScreenOffRenderer.MODE_WARM_UP;
 
     /** Turning off: the "signature" effect (gamma fade for ColorFade, CRT for ElectronBeam). */
-    int MODE_COOL_DOWN = 1;
+    int MODE_COOL_DOWN = ScreenOffRenderer.MODE_COOL_DOWN;
 
     /** A plain black colour layer whose alpha follows the level. */
-    int MODE_FADE = 2;
+    int MODE_FADE = ScreenOffRenderer.MODE_FADE;
 
     /** Turning off: the content shrinks into the centre while dimming (ElectronBeam only). */
-    int MODE_SCALE_DOWN = 3;
+    int MODE_SCALE_DOWN = ScreenOffRenderer.MODE_SCALE_DOWN;
 
     /** Turning off: a soft-edged circle closes onto the centre (ElectronBeam only). */
-    int MODE_IRIS = 4;
+    int MODE_IRIS = ScreenOffRenderer.MODE_IRIS;
 
     /** Turning off: colour drains to grey, then the picture fades out (ElectronBeam only). */
-    int MODE_DESATURATE = 5;
+    int MODE_DESATURATE = ScreenOffRenderer.MODE_DESATURATE;
 
     /** Turning off: black shutters slide in from both edges (ElectronBeam only). */
-    int MODE_SHUTTER = 6;
+    int MODE_SHUTTER = ScreenOffRenderer.MODE_SHUTTER;
 
     /** Turning off: the screen is sucked into the physical power button edge (ElectronBeam only). */
-    int MODE_BLACKHOLE = 7;
+    int MODE_BLACKHOLE = ScreenOffRenderer.MODE_BLACKHOLE;
 
-    int MODE_BURN = 8;
+    int MODE_BURN = ScreenOffRenderer.MODE_BURN;
 
-    int MODE_PARTICLE = 9;
+    int MODE_PARTICLE = ScreenOffRenderer.MODE_PARTICLE;
 
-    int MODE_SHATTER = 10;
+    int MODE_SHATTER = ScreenOffRenderer.MODE_SHATTER;
 
-    int MODE_NEON = 11;
+    int MODE_NEON = ScreenOffRenderer.MODE_NEON;
 
-    int MODE_HALFTONE = 12;
+    int MODE_HALFTONE = ScreenOffRenderer.MODE_HALFTONE;
 
-    int MODE_FLASH = 13;
+    int MODE_FLASH = ScreenOffRenderer.MODE_FLASH;
 
-    int MODE_THERMAL = 14;
+    int MODE_THERMAL = ScreenOffRenderer.MODE_THERMAL;
 
-    int MODE_PEEL = 15;
+    int MODE_PEEL = ScreenOffRenderer.MODE_PEEL;
 
-    int MODE_RIPPLE = 16;
+    int MODE_RIPPLE = ScreenOffRenderer.MODE_RIPPLE;
 
     boolean prepare(Context context, int mode);
 
