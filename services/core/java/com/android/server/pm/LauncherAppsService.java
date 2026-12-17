@@ -1011,11 +1011,9 @@ public class LauncherAppsService extends SystemService {
             boolean isCallerSandboxApp =
                     AxSandboxService.SANDBOX_PACKAGE.equals(callingPackage);
 
-            List<String> hiddenPkgs = Collections.emptyList();
             List<String> launcherHiddenPkgs = Collections.emptyList();
             if (!isCallerSandboxApp) {
                 try {
-                    hiddenPkgs = AxSandboxService.get().getHiddenPackages(user.getIdentifier());
                     launcherHiddenPkgs = AxSandboxService.get().getHiddenFromLauncherPackages(user.getIdentifier());
                 } catch (Exception e) {
                     Slog.e(TAG, "Failed to retrieve hidden package lists from AxSandboxService", e);
@@ -1030,8 +1028,7 @@ public class LauncherAppsService extends SystemService {
                     continue;
                 }
 
-                if (!isCallerSandboxApp && (hiddenPkgs.contains(packageName)
-                        || launcherHiddenPkgs.contains(packageName))) {
+                if (!isCallerSandboxApp && launcherHiddenPkgs.contains(packageName)) {
                     continue;
                 }
 

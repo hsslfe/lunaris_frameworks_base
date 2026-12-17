@@ -534,7 +534,7 @@ public class ComputerEngine implements Computer {
 
         if (targetPackage == null) return false;
 
-        if (!AxSandboxService.get().isPackageHidden(targetPackage, targetUserId)) return false;
+        if (!AxSandboxService.get().hidesFromApps(targetPackage, targetUserId)) return false;
 
         if (PACKAGES_SHOULD_NOT_HIDE.contains(targetPackage)) return false;
 
@@ -576,7 +576,7 @@ public class ComputerEngine implements Computer {
         if (!isSystemReady() || targetPackage == null) {
             return SPOOF_INSTALL_DISABLED;
         }
-        if (!AxSandboxService.get().isPackageHidden(targetPackage, targetUserId)) {
+        if (!AxSandboxService.get().hidesInstallSource(targetPackage, targetUserId)) {
             return SPOOF_INSTALL_DISABLED;
         }
         if (callingUid == Process.SYSTEM_UID || callingUid == Process.ROOT_UID) {
@@ -1482,7 +1482,8 @@ public class ComputerEngine implements Computer {
         final boolean blockInstant = intent.isWebIntent() && areWebInstantAppsDisabled(userId);
         for (int i = resolveInfos.size() - 1; i >= 0; i--) {
             final ResolveInfo info = resolveInfos.get(i);
-            if (info.activityInfo != null
+            // Filtering an installed-app query must not veto a direct start.
+            if (!resolveForStart && info.activityInfo != null
                     && shouldHideFromCaller(filterCallingUid, info.activityInfo.packageName, userId)) {
                 resolveInfos.remove(i);
                 continue;
