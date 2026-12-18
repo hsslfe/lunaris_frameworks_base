@@ -90,6 +90,24 @@ internal object NotchIslandVisibility {
     @JvmStatic fun setRingVisible(visible: Boolean) = change(RING, visible)
 }
 
+/** Main-thread mirror of the decoration window. Null restores normal weather policy. */
+internal object NotchDecorationVisibility {
+    private val listeners = mutableSetOf<() -> Unit>()
+    private var displayId = -1
+    private var opacity: Float? = null
+
+    fun alpha(display: Int) = opacity.takeIf { display == displayId }
+    fun observe(listener: () -> Unit) { listeners.add(listener) }
+    fun remove(listener: () -> Unit) { listeners.remove(listener) }
+
+    fun publish(display: Int, value: Float?) {
+        if (displayId == display && opacity == value) return
+        displayId = display
+        opacity = value
+        listeners.forEach { it() }
+    }
+}
+
 @SysUISingleton
 class NotchStyleController @Inject constructor(
     private val context: Context,
@@ -108,7 +126,20 @@ class NotchStyleController @Inject constructor(
     private val wm = context.getSystemService(WindowManager::class.java)!!
     private val cameras by lazy { context.getSystemService(CameraManager::class.java) }
     private val resolver = context.contentResolver
-    private val view by lazy { NotchStyleView(context) }
+    private val view by lazy {
+        NotchStyleView(context).also {
+            it.animate().setUpdateListener { publishVisibility() }
+        }
+    }
+
+    private fun publishVisibility() {
+        val alpha = when {
+            !enabled -> null
+            attached -> view.alpha
+            else -> 0f
+        }
+        NotchDecorationVisibility.publish(context.displayId, alpha)
+    }
     private var homeProfile = JSONObject()
     private var lockProfile: JSONObject? = null
     private val config get() = if (locked) lockProfile ?: homeProfile else homeProfile
@@ -477,12 +508,21 @@ class NotchStyleController @Inject constructor(
         if (attached) {
             wm.removeViewImmediate(view)
             attached = false
+            publishVisibility()
             NotchIslandVisibility.setOverlayMask(0)
             lastLayout = null
         }
     }
 
     private fun update(refresh: Boolean = false) {
+        try {
+            updateDecoration(refresh)
+        } finally {
+            publishVisibility()
+        }
+    }
+
+    private fun updateDecoration(refresh: Boolean) {
         if (refresh) needsRefresh = true
         // Never fade over a camera, island or progress ring. Suppress short gaps
         // between host transitions and recheck every policy before revealing.

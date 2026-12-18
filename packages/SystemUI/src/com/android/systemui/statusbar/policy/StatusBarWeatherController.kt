@@ -231,7 +231,6 @@ internal class StatusBarWeatherController(
         setIcon(icon?.mutate())
         target.text = text
         target.contentDescription = listOfNotNull(data.condition, data.temperature).joinToString(", ")
-        if (target === center.view) center.show()
         target.visibility = View.VISIBLE
         visibility.bind(target)
         dispatcher.applyDark(this)

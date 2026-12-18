@@ -50,6 +50,10 @@ internal class WeatherVisibility(private val root: View, private val panel: Cent
         if (target !== view) {
             unbind()
             target = view
+            if (view === panel.view) panel.show {
+                trackLayout()
+                update()
+            }
             weatherIcon = view.compoundDrawablesRelative[0]
             WeatherIslandRegion.observe(changed)
         } else {
@@ -71,7 +75,8 @@ internal class WeatherVisibility(private val root: View, private val panel: Cent
     }
 
     private fun trackLayout() {
-        val needed = target != null && (target === panel.view ||
+        val needed = target != null && !(target === panel.view && panel.followsDecoration) &&
+            (target === panel.view ||
             WeatherIslandRegion.active(root.display?.displayId ?: -1))
         if (needed && observer?.isAlive != true) {
             observer = root.viewTreeObserver.also { it.addOnPreDrawListener(preDraw) }
@@ -84,6 +89,12 @@ internal class WeatherVisibility(private val root: View, private val panel: Cent
     fun update() {
         val view = target ?: return
         val display = root.display?.displayId ?: -1
+        if (view === panel.view && panel.followsDecoration) {
+            // The decoration already accounts for Island, ring and shade handoffs.
+            if (!icon.atRest) icon.reset()
+            if (!temperature.atRest) temperature.reset()
+            return
+        }
         if (!WeatherIslandRegion.active(display) || !view.isShown || view.width <= 0) {
             icon.show(true)
             temperature.show(true)
@@ -117,6 +128,8 @@ internal class WeatherVisibility(private val root: View, private val panel: Cent
         private var opacity = 1f
         private var visible = true
         private var animator: ValueAnimator? = null
+
+        val atRest get() = visible && opacity == 1f
 
         fun applyOpacity() = draw(opacity)
 
