@@ -217,12 +217,12 @@ constructor(
                         ),
                     )
                 logger.showingUnlockRippleAt(it.x, it.y, "Face unlock ripple")
-                showUnlockedRipple()
+                showUnlockedRipple(face = true)
             }
         }
     }
 
-    private fun showUnlockedRipple(animation: Int = 0, preview: Boolean = false) {
+    private fun showUnlockedRipple(animation: Int = 0, preview: Boolean = false, face: Boolean = false) {
         if (!isRippleEnabled) return
 
         // Complete the previous owner before acquiring the shade for this animation.
@@ -244,17 +244,11 @@ constructor(
         val onEnd = Runnable {
             notificationShadeWindowController.setForcePluginOpen(false, this)
         }
-        if (animation == WaterRippleView.EFFECT_WATER ||
-                animation == WaterRippleView.EFFECT_WATERCOLOR) {
-            mView.startWaterUnlockedRipple(onEnd, animation,
-                isUnlockEffectHfr, isWaterRippleFullscreen)
-        } else if (animation == GlowRippleShader.EFFECT_GLOW ||
-                animation == GlowRippleShader.EFFECT_RAINBOW_GLOW) {
-            mView.startGlowUnlockedRipple(onEnd,
-                rainbow = animation == GlowRippleShader.EFFECT_RAINBOW_GLOW,
-                highFrameRate = isUnlockEffectHfr)
-        } else {
+        if (face) {
             mView.startUnlockedRipple(onEnd)
+        } else {
+            mView.playUnlockEffect(animation, isUnlockEffectHfr,
+                animation == WaterRippleView.EFFECT_WATER && isWaterRippleFullscreen, onEnd)
         }
     }
 
@@ -532,7 +526,7 @@ constructor(
     }
 
     companion object {
-        const val RIPPLE_ANIMATION_DURATION: Long = 800
+        const val RIPPLE_ANIMATION_DURATION: Long = UNLOCK_RIPPLE_DURATION
         const val TAG = "AuthRippleController"
     }
 }
