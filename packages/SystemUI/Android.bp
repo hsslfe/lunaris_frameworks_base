@@ -35,13 +35,21 @@ license {
     ],
 }
 
-// Settings previews the same view without linking the SystemUI controller or shade.
+// Settings shares the preview views without linking the SystemUI controllers or shade.
 filegroup {
     name: "lunaris-unlock-preview-srcs",
     visibility: ["//packages/apps/Settings:__pkg__"],
     srcs: [
         "src/com/android/systemui/biometrics/AuthRippleView.kt",
         "src/com/android/systemui/biometrics/DwellRippleShader.kt",
+        "src/com/android/systemui/media/controls/shared/MediaSeekBarStyle.kt",
+        "src/com/android/systemui/media/controls/ui/drawable/SquigglyProgress.kt",
+        "src/com/android/systemui/media/controls/ui/view/ArtworkStyleSeekBar.kt",
+        "src/com/android/systemui/media/controls/ui/view/CometTrailSeekBar.kt",
+        "src/com/android/systemui/media/controls/ui/view/CosSeekBar.kt",
+        "src/com/android/systemui/media/controls/ui/view/GlowingSeekBar.kt",
+        "src/com/android/systemui/media/controls/ui/view/GradientWaveSeekBar.kt",
+        "src/com/android/systemui/media/controls/ui/view/WaveformTrack.kt",
     ],
 }
 
