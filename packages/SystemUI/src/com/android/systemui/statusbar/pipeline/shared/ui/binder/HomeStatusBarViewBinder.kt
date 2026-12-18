@@ -110,6 +110,20 @@ constructor(
         private const val CLOCK_POSITION_LEFT = 2
         const val CHIP_STYLE_CUSTOM_GRADIENT = 13
         const val GRADIENT_TEXT_STYLE_MASK = 1
+        val clockBackgrounds = listOf(
+            R.drawable.sb_date_bg1,
+            R.drawable.sb_date_bg2,
+            R.drawable.sb_date_bg3,
+            R.drawable.sb_date_bg4,
+            R.drawable.sb_date_bg5,
+            R.drawable.sb_date_bg6,
+            R.drawable.sb_date_bg7,
+            R.drawable.sb_date_bg8,
+            R.drawable.sb_date_bg9,
+            R.drawable.sb_date_bg10,
+            R.drawable.sb_date_bg11,
+            R.drawable.sb_date_bg12
+        )
     }
 
     private data class ClockState(
@@ -125,6 +139,7 @@ constructor(
         val gradientAngle: Float = 0f,
         val gradientMaskText: Boolean = false,
         val appearance: ClockChipAppearance = ClockChipAppearance(),
+        val grouping: ClockChipGrouping = ClockChipGrouping(),
     )
 
     private data class Padding(
@@ -146,6 +161,8 @@ constructor(
         val centerClock: Clock = view.findViewById(R.id.clock_center)
         val rightClock: Clock = view.findViewById(R.id.clock_right)
         val notificationIconsArea = view.requireViewById<View>(R.id.notificationIcons)
+        val chipRow = view.requireViewById<ClockChipRow>(R.id.clock_chip_row)
+        val weatherContainer = view.requireViewById<View>(R.id.status_bar_weather_container)
         val networkSpeedLeftContainer = view.requireViewById<View>(R.id.network_speed_left_container)
         val networkSpeedLeft = view.requireViewById<NetworkSpeedView>(R.id.network_speed_left)
 
@@ -171,6 +188,7 @@ constructor(
             leftLogo.hideInitially()
             notificationIconsArea.hideInitially()
             networkSpeedLeftContainer.hideInitially()
+            weatherContainer.hideInitially()
             lyricContainer?.hideInitially()
         }
 
@@ -225,6 +243,7 @@ constructor(
                 val gradientMaskTextUri: Uri =
                     Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_MASK_TEXT)
 
+                val groupingUris = ClockChipGrouping.keys.map { Settings.System.getUriFor(it) }
                 val appearanceUris = ClockChipAppearance.uris().toSet()
                 val taskStackListener =
                     object : TaskStackChangeListener {
@@ -306,6 +325,7 @@ constructor(
                                            gradientMaskText =
                                                context.contentResolver.readGradientMaskText()
                                        )
+                                    in groupingUris -> current.copy(grouping = ClockChipGrouping.read(context))
                                     else -> if (uri != null && uri in appearanceUris &&
                                         ClockChipAppearance.matchesProfile(uri, current.chipStyle)) {
                                         current.copy(appearance = ClockChipAppearance.read(context, current.chipStyle))
@@ -317,7 +337,7 @@ constructor(
 
                 val urisToObserve = listOf(clockAutoHideUri, iconHideListUri, statusBarClockUri,
                     statusBarClockChipUri, gradientStartColorUri, gradientEndColorUri, gradientAngleUri,
-                    gradientMaskTextUri) + appearanceUris
+                    gradientMaskTextUri) + appearanceUris + groupingUris
                 urisToObserve.forEach { uri ->
                     context.contentResolver.registerContentObserver(
                         uri,
@@ -326,8 +346,10 @@ constructor(
                         UserHandle.USER_ALL,
                     )
                     // The existing style observer initializes the entire active profile once.
-                    if (uri !in appearanceUris) contentObserver.onChange(false, uri)
+                    if (uri !in appearanceUris && uri !in groupingUris) contentObserver.onChange(false, uri)
                 }
+
+                contentObserver.onChange(false, groupingUris.first())
 
                 launch {
                     observeDynamicIslandEnabled(context).collect { enabled ->
@@ -530,6 +552,7 @@ constructor(
                     }
 
                     launch {
+                        var lastGrouping: ClockChipGrouping? = null
                         var lastChipStyle: Int? = null
                         var lastClockPosition: Int? = null
                         var lastGradientStartColor: Int? = null
@@ -587,6 +610,7 @@ constructor(
                                         || (lastClockPosition != state.position)
                                         || gradientParamsChanged
                                         || lastAppearance != state.appearance
+                                        || lastGrouping != state.grouping
                             if (chipNeedsUpdate) {
                                 applyClockChip(
                                     context = context,
@@ -604,6 +628,20 @@ constructor(
                                     gradientMaskText = state.gradientMaskText,
                                     appearance = state.appearance,
                                 )
+                                chipRow.configure(state.grouping) {
+                                    val radius = context.resources.getDimension(R.dimen.chip_corner_radius)
+                                    val base = if (state.chipStyle == CHIP_STYLE_CUSTOM_GRADIENT) {
+                                        ClockChipGradientDrawable(state.gradientStartColor,
+                                            state.gradientEndColor, state.gradientAngle, radius)
+                                    } else {
+                                        clockBackgrounds.getOrNull(state.chipStyle - 1)?.let {
+                                            context.getDrawable(it)?.mutate()
+                                        }
+                                    }
+                                    state.appearance.wrap(context, base, state.chipStyle, radius,
+                                        state.gradientStartColor, state.gradientEndColor, state.gradientAngle)
+                                }
+                                lastGrouping = state.grouping
                                 lastChipStyle = state.chipStyle
                                 lastClockPosition = state.position
                                 lastGradientStartColor = state.gradientStartColor
@@ -643,6 +681,7 @@ constructor(
                         viewModel.isNotificationIconContainerVisible.collect {
                             notificationIconsArea.adjustVisibility(it)
                             networkSpeedLeftContainer.adjustVisibility(it)
+                            weatherContainer.adjustVisibility(it)
                             batteryBar.adjustVisibility(it)
                             leftLogo.adjustVisibility(it)
                         }
@@ -892,21 +931,6 @@ constructor(
         }
 
         fun apply(clock: Clock, style: Int) {
-            val clockBackgrounds = listOf(
-                R.drawable.sb_date_bg1,
-                R.drawable.sb_date_bg2,
-                R.drawable.sb_date_bg3,
-                R.drawable.sb_date_bg4,
-                R.drawable.sb_date_bg5,
-                R.drawable.sb_date_bg6,
-                R.drawable.sb_date_bg7,
-                R.drawable.sb_date_bg8,
-                R.drawable.sb_date_bg9,
-                R.drawable.sb_date_bg10,
-                R.drawable.sb_date_bg11,
-                R.drawable.sb_date_bg12
-            )
-            
             if (style < 1 || style > clockBackgrounds.size) {
                 clock.setStaticColor(false)
                 return
