@@ -125,6 +125,9 @@ class ClockChipRow(context: Context, attrs: AttributeSet) : LinearLayout(context
         else -> false
     }
 
+    private fun joined(first: View, second: View) =
+        included(first) && included(second) && !detached(first) && !detached(second)
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val active = backgrounds[0] != null && clock.visibility == VISIBLE
         for (index in 0 until childCount) {
@@ -136,6 +139,29 @@ class ClockChipRow(context: Context, attrs: AttributeSet) : LinearLayout(context
             } else 0
             params.leftMargin = pad
             params.rightMargin = pad
+        }
+        if (active && grouping.layout != 1) {
+            // Only the outside edges need full pill padding. Count the clock's
+            // own text insets once and preserve any user-set weather offset.
+            var previous: View? = null
+            for (index in 0 until childCount) {
+                val child = getChildAt(index)
+                if (!present(child)) continue
+                val before = previous
+                if (before != null && joined(before, child)) {
+                    val right = if (layoutDirection == LAYOUT_DIRECTION_RTL) before else child
+                    val left = if (right === before) child else before
+                    if (left !== clock) {
+                        (left.layoutParams as LayoutParams).rightMargin =
+                            if (right === clock) gap - clock.paddingLeft else gap / 2
+                    }
+                    if (right !== clock) {
+                        (right.layoutParams as LayoutParams).leftMargin =
+                            if (left === clock) gap - clock.paddingRight else gap - gap / 2
+                    }
+                }
+                previous = child
+            }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -175,9 +201,9 @@ class ClockChipRow(context: Context, attrs: AttributeSet) : LinearLayout(context
             }
             var last = first
             // Never paint across a visible item excluded by the user or detached by the layout.
-            while (last + 1 < count && !detached(start)) {
+            while (last + 1 < count) {
                 val next = checkNotNull(members[last + 1])
-                if (!included(next) || detached(next)) break
+                if (!joined(checkNotNull(members[last]), next)) break
                 last++
             }
             val end = checkNotNull(members[last])
@@ -198,9 +224,8 @@ class ClockChipRow(context: Context, attrs: AttributeSet) : LinearLayout(context
                 divider.strokeWidth = resources.displayMetrics.density
                 for (i in first until last) {
                     val child = checkNotNull(members[i])
-                    val x = if (rtl) child.left else child.right
-                    val offset = if (child === clock) 0 else inset
-                    val line = (x + if (rtl) -offset else offset).toFloat()
+                    val line = if (rtl) child.left + child.paddingLeft - gap / 2f
+                        else child.right - child.paddingRight + gap / 2f
                     canvas.drawLine(line, clock.top + clock.height * .23f,
                         line, clock.bottom - clock.height * .23f, divider)
                 }
