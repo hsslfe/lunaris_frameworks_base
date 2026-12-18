@@ -144,8 +144,13 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                         }
                     }
                     launch {
-                        viewModel.isAnimating.collect { isAnimating ->
-                            previewView.isClickable = !isAnimating
+                        kotlinx.coroutines.flow.combine(viewModel.isAnimating, viewModel.animationState) {
+                            running, phase -> running to phase
+                        }.collect { (isAnimating, phase) ->
+                            // The thumbnail settles before the action buttons finish fading.
+                            // Keep taps deferrable while the image is still being written.
+                            previewView.isClickable = !isAnimating ||
+                                phase == AnimationState.ENTRANCE_REVEAL
                             for (child in actionsContainer.children) {
                                 child.isClickable = !isAnimating
                             }
