@@ -38,6 +38,7 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.media.NotificationMediaManager
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.shared.MediaSeekBarSettings
 import com.android.systemui.statusbar.phone.LyricsFetcher
 import com.android.systemui.statusbar.phone.StatusBarLyricFetcher
 import com.android.systemui.media.controls.shared.model.MediaAction
@@ -202,11 +203,11 @@ constructor(
             }
 
     val mediaSeekBarStyle: StateFlow<MediaSeekBarStyle> =
-        MediaSeekBarStyle.observe(context, MediaSeekBarStyle.ISLAND_SETTING)
+        MediaSeekBarSettings.observe(context, MediaSeekBarStyle.ISLAND_SETTING)
             .stateIn(
                 backgroundScope,
                 SharingStarted.WhileSubscribed(),
-                MediaSeekBarStyle.read(context, MediaSeekBarStyle.ISLAND_SETTING),
+                MediaSeekBarSettings.read(context, MediaSeekBarStyle.ISLAND_SETTING),
             )
 
     val useRedesignedMedia: StateFlow<Boolean> =

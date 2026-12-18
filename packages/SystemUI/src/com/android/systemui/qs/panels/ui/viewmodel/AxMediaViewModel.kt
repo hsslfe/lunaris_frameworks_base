@@ -122,6 +122,7 @@ constructor(
     val qsMediaPlayerAppearance = qsSettingsRepository.mediaPlayerAppearance
     val notificationMediaStatusGlow = qsSettingsRepository.notificationMediaStatusGlow
     val mediaTileStatusGlow = qsSettingsRepository.mediaTileStatusGlow
+    val qsSeekBarStyle = mediaSettingsRepository.qsSeekBarStyle
     val seekBarStyle = mediaSettingsRepository.seekBarStyle
     val lockscreenSeekBarStyle = mediaSettingsRepository.lockscreenSeekBarStyle
     val isBluetoothConnected: StateFlow<Boolean> =

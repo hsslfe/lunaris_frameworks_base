@@ -160,7 +160,7 @@ fun RedesignedMediaPopup(
                     }
                 }
                 (bar.progressDrawable as? SquigglyProgress)?.animate =
-                    playing && !scrubbing && bar.isEnabled
+                    seekBarStyle != MediaSeekBarStyle.PLAIN && playing && !scrubbing && bar.isEnabled
             }
             view.bind(state, reveal)
         },
@@ -208,7 +208,7 @@ private fun createSeekBar(context: Context, style: MediaSeekBarStyle): SeekBar =
             WaveformSeekBar(context).apply {
                 followsMediaColors = false
             }
-        MediaSeekBarStyle.DEFAULT ->
+        MediaSeekBarStyle.PLAIN, MediaSeekBarStyle.DEFAULT ->
             SeekBar(context, null, 0, R.style.MediaPlayer_ProgressBar).apply {
                 (progressDrawable as? SquigglyProgress)?.apply {
                     waveLength =

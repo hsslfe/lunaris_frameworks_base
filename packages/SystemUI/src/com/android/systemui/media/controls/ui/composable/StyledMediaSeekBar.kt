@@ -78,7 +78,7 @@ fun StyledMediaSeekBar(
                                 setThumbColor(Color.WHITE)
                                 setPadding(0, 0, 0, 0)
                             }
-                        MediaSeekBarStyle.DEFAULT ->
+                        MediaSeekBarStyle.PLAIN, MediaSeekBarStyle.DEFAULT ->
                             SeekBar(context, null, 0, R.style.MediaPlayer_ProgressBar).apply {
                                 (progressDrawable as? SquigglyProgress)?.apply {
                                     waveLength =
@@ -181,7 +181,7 @@ fun StyledMediaSeekBar(
                     }
                 }
                 (bar.progressDrawable as? SquigglyProgress)?.animate =
-                    isPlaying && !isScrubbing && !isTrackingTouch
+                    style != MediaSeekBarStyle.PLAIN && isPlaying && !isScrubbing && !isTrackingTouch
             },
             onRelease = { bar ->
                 bar.setOnSeekBarChangeListener(null)

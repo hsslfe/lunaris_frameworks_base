@@ -510,6 +510,9 @@ public class MediaControlPanel {
         mContext.getContentResolver().registerContentObserver(
                 Settings.System.getUriFor(Settings.System.MEDIA_WAVEFORM_SEEKBAR),
                 false, mSeekBarStyleObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.MEDIA_SQUIGGLE_ANIMATION),
+                false, mSeekBarStyleObserver, UserHandle.USER_ALL);
         mContext.getContentResolver().unregisterContentObserver(mQsAppearanceObserver);
         mContext.getContentResolver().registerContentObserver(
                 Settings.System.getUriFor(STOCK_QS_APPEARANCE),

@@ -625,108 +625,112 @@ private fun AxMediaCard(
                         label = "AxMediaLayout",
                         modifier = Modifier.fillMaxSize(),
                     ) { mediaLayout ->
-                        when (mediaLayout) {
-                            AxMediaLayout.Notification ->
-                                NotificationMediaContent(
-                                    session = session,
-                                    viewModel = viewModel,
-                                    colors = colors,
-                                    interactive = interactive,
-                                    hasMultipleSessions = hasMultipleSessions,
-                                    fitToTile = surface == AxMediaSurface.CONTROL,
-                                )
-                            AxMediaLayout.OneUiCompact ->
-                                LunarisOneUiMediaPlayer(
-                                    session = session,
-                                    viewModel = viewModel,
-                                    colors = colors,
-                                    interactive = interactive,
-                                    hasMultipleSessions = hasMultipleSessions,
-                                )
-                            AxMediaLayout.SingleTile ->
-                                SingleTileMediaContent(
-                                    session = session,
-                                    viewModel = viewModel,
-                                    colors = colors,
-                                    interactive = interactive,
-                                )
-                            AxMediaLayout.Wide ->
-                                LunarisWideMediaPlayer(
-                                    session = session,
-                                    viewModel = viewModel,
-                                    interactive = interactive,
-                                    hasMultipleSessions = hasMultipleSessions,
-                                    motionArt = motionArt,
-                                    motionArtPlaying = motionArtPlaying,
-                                    foreground = if (useCustomAppearance) Color.White else tileForeground,
-                                    secondaryForeground =
-                                        if (useCustomAppearance) Color.White.copy(alpha = 0.7f) else if (tileBgGradient?.enabled == true) {
-                                            tileForeground.copy(alpha = 0.72f)
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                )
-                            AxMediaLayout.Box ->
-                                LunarisBoxMediaPlayer(
-                                    showArtworkBackground = !useCustomAppearance,
-                                    session = session,
-                                    viewModel = viewModel,
-                                    interactive = interactive,
-                                    hasMultipleSessions = hasMultipleSessions,
-                                    motionArt = motionArt,
-                                    motionArtPlaying = motionArtPlaying,
-                                    tileForeground = tileForeground,
-                                    tileSecondaryForeground =
-                                        if (tileBgGradient?.enabled == true) {
-                                            tileForeground.copy(alpha = 0.72f)
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                )
-                            AxMediaLayout.AlbumCover ->
-                                LunarisAlbumCoverMediaPlayer(
-                                    glassColors = if (useCustomAppearance) colors.copy(foreground = Color.White) else null,
-                                    session = session,
-                                    viewModel = viewModel,
-                                    interactive = interactive,
-                                    hasMultipleSessions = hasMultipleSessions,
-                                    motionArt = motionArt,
-                                    motionArtPlaying = motionArtPlaying,
-                                    tileForeground = tileForeground,
-                                    tileSecondaryForeground =
-                                        if (tileBgGradient?.enabled == true) {
-                                            tileForeground.copy(alpha = 0.72f)
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                )
-                            AxMediaLayout.OneRow ->
-                                OneRowMediaContent(
-                                    session = session,
-                                    viewModel = viewModel,
-                                    colors = colors,
-                                    interactive = interactive,
-                                    maxActions = mediaActionLimit(span.columns),
-                                    hasMultipleSessions = hasMultipleSessions,
-                                )
-                            AxMediaLayout.Compact ->
-                                CompactMediaContent(
-                                    session = session,
-                                    viewModel = viewModel,
-                                    colors = colors,
-                                    interactive = interactive,
-                                    hasMultipleSessions = hasMultipleSessions,
-                                )
-                            AxMediaLayout.Expanded ->
-                                ExpandedMediaContent(
-                                    session = session,
-                                    viewModel = viewModel,
-                                    span = span,
-                                    colors = colors,
-                                    interactive = interactive,
-                                    hasMultipleSessions = hasMultipleSessions,
-                                    fitToNotification = surface == AxMediaSurface.SEPARATE_QQS,
-                                )
+                        CompositionLocalProvider(
+                            LocalNotificationSeekBar provides (surface == AxMediaSurface.SEPARATE_QQS)
+                        ) {
+                            when (mediaLayout) {
+                                AxMediaLayout.Notification ->
+                                    NotificationMediaContent(
+                                        session = session,
+                                        viewModel = viewModel,
+                                        colors = colors,
+                                        interactive = interactive,
+                                        hasMultipleSessions = hasMultipleSessions,
+                                        fitToTile = surface == AxMediaSurface.CONTROL,
+                                    )
+                                AxMediaLayout.OneUiCompact ->
+                                    LunarisOneUiMediaPlayer(
+                                        session = session,
+                                        viewModel = viewModel,
+                                        colors = colors,
+                                        interactive = interactive,
+                                        hasMultipleSessions = hasMultipleSessions,
+                                    )
+                                AxMediaLayout.SingleTile ->
+                                    SingleTileMediaContent(
+                                        session = session,
+                                        viewModel = viewModel,
+                                        colors = colors,
+                                        interactive = interactive,
+                                    )
+                                AxMediaLayout.Wide ->
+                                    LunarisWideMediaPlayer(
+                                        session = session,
+                                        viewModel = viewModel,
+                                        interactive = interactive,
+                                        hasMultipleSessions = hasMultipleSessions,
+                                        motionArt = motionArt,
+                                        motionArtPlaying = motionArtPlaying,
+                                        foreground = if (useCustomAppearance) Color.White else tileForeground,
+                                        secondaryForeground =
+                                            if (useCustomAppearance) Color.White.copy(alpha = 0.7f) else if (tileBgGradient?.enabled == true) {
+                                                tileForeground.copy(alpha = 0.72f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                    )
+                                AxMediaLayout.Box ->
+                                    LunarisBoxMediaPlayer(
+                                        showArtworkBackground = !useCustomAppearance,
+                                        session = session,
+                                        viewModel = viewModel,
+                                        interactive = interactive,
+                                        hasMultipleSessions = hasMultipleSessions,
+                                        motionArt = motionArt,
+                                        motionArtPlaying = motionArtPlaying,
+                                        tileForeground = tileForeground,
+                                        tileSecondaryForeground =
+                                            if (tileBgGradient?.enabled == true) {
+                                                tileForeground.copy(alpha = 0.72f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                    )
+                                AxMediaLayout.AlbumCover ->
+                                    LunarisAlbumCoverMediaPlayer(
+                                        glassColors = if (useCustomAppearance) colors.copy(foreground = Color.White) else null,
+                                        session = session,
+                                        viewModel = viewModel,
+                                        interactive = interactive,
+                                        hasMultipleSessions = hasMultipleSessions,
+                                        motionArt = motionArt,
+                                        motionArtPlaying = motionArtPlaying,
+                                        tileForeground = tileForeground,
+                                        tileSecondaryForeground =
+                                            if (tileBgGradient?.enabled == true) {
+                                                tileForeground.copy(alpha = 0.72f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                    )
+                                AxMediaLayout.OneRow ->
+                                    OneRowMediaContent(
+                                        session = session,
+                                        viewModel = viewModel,
+                                        colors = colors,
+                                        interactive = interactive,
+                                        maxActions = mediaActionLimit(span.columns),
+                                        hasMultipleSessions = hasMultipleSessions,
+                                    )
+                                AxMediaLayout.Compact ->
+                                    CompactMediaContent(
+                                        session = session,
+                                        viewModel = viewModel,
+                                        colors = colors,
+                                        interactive = interactive,
+                                        hasMultipleSessions = hasMultipleSessions,
+                                    )
+                                AxMediaLayout.Expanded ->
+                                    ExpandedMediaContent(
+                                        session = session,
+                                        viewModel = viewModel,
+                                        span = span,
+                                        colors = colors,
+                                        interactive = interactive,
+                                        hasMultipleSessions = hasMultipleSessions,
+                                        fitToNotification = surface == AxMediaSurface.SEPARATE_QQS,
+                                    )
+                            }
                         }
                     }
                 }

@@ -49,6 +49,8 @@ import com.android.systemui.media.remedia.ui.compose.LocalMediaAnimationsEnabled
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
 
+internal val LocalNotificationSeekBar = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 internal fun mediaSeekBarHeight(style: MediaSeekBarStyle, dense: Boolean): Dp =
     when (style) {
         MediaSeekBarStyle.GLOWING -> if (dense) 34.dp else 40.dp
@@ -72,7 +74,8 @@ internal fun MediaSeekBar(
 ) {
     val isShadeInteracting by viewModel.isShadeInteracting.collectAsStateWithLifecycle()
     val seekBarStyle = styleOverride ?: LocalLockscreenSeekBarStyle.current
-        ?: viewModel.seekBarStyle.collectAsStateWithLifecycle().value
+        ?: (if (LocalNotificationSeekBar.current) viewModel.seekBarStyle else viewModel.qsSeekBarStyle)
+            .collectAsStateWithLifecycle().value
     val height = mediaSeekBarHeight(seekBarStyle, dense)
     DisposableEffect(
         viewModel,

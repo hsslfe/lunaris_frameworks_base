@@ -93,7 +93,7 @@ internal fun AndroidMediaSeekBar(
                                 setWaveformColor(tint.defaultColor)
                                 setThumbColor(tint.defaultColor)
                             }
-                        MediaSeekBarStyle.DEFAULT ->
+                        MediaSeekBarStyle.PLAIN, MediaSeekBarStyle.DEFAULT ->
                             SeekBar(context).apply {
                                 thumb = context.getDrawable(R.drawable.media_seekbar_thumb)
                                 progressDrawable =
@@ -125,7 +125,7 @@ internal fun AndroidMediaSeekBar(
                     splitTrack = false
                     setPadding(0, 0, 0, 0)
                     thumbOffset =
-                        if (style == MediaSeekBarStyle.DEFAULT) (thumb?.intrinsicWidth ?: 0) / 2
+                        if (style == MediaSeekBarStyle.DEFAULT || style == MediaSeekBarStyle.PLAIN) (thumb?.intrinsicWidth ?: 0) / 2
                         else 0
                     setOnTouchListener { view, event ->
                         val position = Offset(event.x, event.y)
@@ -201,7 +201,7 @@ internal fun AndroidMediaSeekBar(
                     seekBar.progressBackgroundTintList = backgroundTint
                 }
                 val scrubbing = isScrubbing || isTrackingTouch
-                val animate = isPlaying && !scrubbing && animationsAllowed
+                val animate = style != MediaSeekBarStyle.PLAIN && isPlaying && !scrubbing && animationsAllowed
                 val artworkChanged = !artworkApplied[0] || lastArtwork[0] !== artwork
                 if (artworkChanged) {
                     artworkApplied[0] = true

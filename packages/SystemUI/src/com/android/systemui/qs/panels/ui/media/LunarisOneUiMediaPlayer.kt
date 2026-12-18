@@ -36,7 +36,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
@@ -63,8 +62,8 @@ internal fun LunarisOneUiMediaPlayer(
         val preferredTopPadding = (maxHeight * 0.04f).coerceIn(4.dp, 10.dp)
         val preferredBottomPadding = if (hasMultipleSessions) 16.dp else 10.dp
         val metadataHeight = with(LocalDensity.current) { 20.sp.toDp().coerceAtLeast(20.dp) }
-        val configuredSeekBarStyle by viewModel.lockscreenSeekBarStyle.collectAsStateWithLifecycle()
-        val seekBarStyle = if (lockscreen) configuredSeekBarStyle else MediaSeekBarStyle.GLOWING
+        val seekBarStyle by (if (lockscreen) viewModel.lockscreenSeekBarStyle else viewModel.qsSeekBarStyle)
+            .collectAsStateWithLifecycle()
         val seekBarHeight =
             mediaSeekBarHeight(seekBarStyle, dense = true) +
                 if (lockscreen) with(LocalDensity.current) { 12.sp.toDp() } else 0.dp

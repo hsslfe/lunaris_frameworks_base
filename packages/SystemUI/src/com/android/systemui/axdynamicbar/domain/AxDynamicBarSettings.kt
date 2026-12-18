@@ -13,6 +13,7 @@ import com.android.systemui.axdynamicbar.shared.EVENT_TYPE_IDS
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.shared.MediaSeekBarSettings
 import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
 import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
 import com.android.systemui.plugins.statusbar.StatusBarStateController
@@ -55,7 +56,7 @@ class AxDynamicBarSettings @Inject constructor(
         private const val DEFAULT_COLOROS_DIM_AMOUNT = 75
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
-        private const val KEY_MEDIA_SEEKBAR_STYLE = "ax_dynamic_bar_media_seekbar_style"
+        private const val KEY_MEDIA_SEEKBAR_STYLE = MediaSeekBarStyle.DYNAMIC_SETTING
         private const val KEY_MEDIA_PLAYER_STYLE = "ax_dynamic_bar_media_player_style"
         private const val KEY_MEDIA_PLAYER_APPEARANCE = "ax_dynamic_bar_media_player_appearance"
         const val KEY_STATUS_BAR_BLUR = "ax_dynamic_bar_status_bar_blur"
@@ -214,6 +215,10 @@ class AxDynamicBarSettings @Inject constructor(
             settingsObserver,
             UserHandle.USER_ALL,
         )
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(MediaSeekBarStyle.animationKey(KEY_MEDIA_SEEKBAR_STYLE)),
+            false, settingsObserver, UserHandle.USER_ALL,
+        )
         for (key in listOf(KEY_MEDIA_PLAYER_STYLE, KEY_MEDIA_PLAYER_APPEARANCE,
             KEY_HIDE_DUPLICATE_MEDIA)) {
             contentResolver.registerContentObserver(
@@ -293,7 +298,7 @@ class AxDynamicBarSettings @Inject constructor(
             secureSettings.getIntForUser(KEY_STATUS_BAR_BLUR, 1, UserHandle.USER_CURRENT) == 1
         _chipStyle.value =
             secureSettings.getIntForUser(KEY_CHIP_STYLE, 0, UserHandle.USER_CURRENT)
-        _seekBarStyle.value = MediaSeekBarStyle.read(context, KEY_MEDIA_SEEKBAR_STYLE, userTracker.userId)
+        _seekBarStyle.value = MediaSeekBarSettings.read(context, KEY_MEDIA_SEEKBAR_STYLE, userTracker.userId)
         _mediaPlayerStyle.value = LockscreenMediaStyle.fromSetting(Settings.System.getIntForUser(
             contentResolver, KEY_MEDIA_PLAYER_STYLE, 0, userTracker.userId,
         ))

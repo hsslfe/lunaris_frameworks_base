@@ -36,6 +36,7 @@ import com.android.systemui.FontStyles.GSF_LABEL_MEDIUM
 import com.android.systemui.FontStyles.GSF_TITLE_MEDIUM
 import com.android.systemui.FontStyles.GSF_TITLE_MEDIUM_EMPHASIZED
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.shared.MediaSeekBarSettings
 import com.android.systemui.res.R
 import com.android.systemui.surfaceeffects.loadingeffect.LoadingEffectView
 import com.android.systemui.surfaceeffects.ripple.MultiRippleView
@@ -118,7 +119,9 @@ class MediaViewHolder constructor(itemView: View) {
     }
 
     fun refreshSeekBarStyle(): Boolean {
-        val style = MediaSeekBarStyle.read(player.context)
+        val style = MediaSeekBarSettings.read(player.context).let {
+            if (it == MediaSeekBarStyle.PLAIN) MediaSeekBarStyle.DEFAULT else it
+        }
         val currentStyle = when (seekBar) {
             is WaveformSeekBar -> MediaSeekBarStyle.WAVEFORM
             is GradientWaveSeekBar -> MediaSeekBarStyle.GRADIENT_WAVE
@@ -141,7 +144,7 @@ class MediaViewHolder constructor(itemView: View) {
             MediaSeekBarStyle.DUAL_TONE_GLASS,
             MediaSeekBarStyle.SOFT_GRADIENT,
             MediaSeekBarStyle.SEGMENTED_BARS -> ArtworkStyleSeekBar(player.context, style)
-            MediaSeekBarStyle.DEFAULT -> SeekBar(player.context, null, 0, R.style.MediaPlayer_ProgressBar)
+            MediaSeekBarStyle.PLAIN, MediaSeekBarStyle.DEFAULT -> SeekBar(player.context, null, 0, R.style.MediaPlayer_ProgressBar)
         }.apply {
             id = oldBar.id
             layoutParams = oldBar.layoutParams

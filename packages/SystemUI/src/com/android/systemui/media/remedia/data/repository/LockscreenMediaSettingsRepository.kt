@@ -5,7 +5,7 @@
 
 package com.android.systemui.media.remedia.data.repository
 
-import android.provider.Settings
+import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
@@ -23,8 +23,9 @@ import kotlinx.coroutines.flow.stateIn
 class LockscreenMediaSettingsRepository
 @Inject
 constructor(
-    systemSettingsRepository: SystemSettingsRepository,
-    @Application applicationScope: CoroutineScope,
+    private val systemSettingsRepository: SystemSettingsRepository,
+    @Application private val applicationScope: CoroutineScope,
+    private val secureSettingsRepository: SecureSettingsRepository,
 ) {
     val style =
         systemSettingsRepository
@@ -51,16 +52,15 @@ constructor(
         .map(MediaPlayerAppearance::fromSetting)
         .stateIn(applicationScope, SharingStarted.Eagerly, MediaPlayerAppearance.ALBUM_IMAGE)
 
-    // Keep notification/QS media on the existing key; the lockscreen owns its selection.
-    val seekBarStyle =
-        systemSettingsRepository
-            .intSetting(Settings.System.MEDIA_WAVEFORM_SEEKBAR, MediaSeekBarStyle.DEFAULT.value)
-            .map(MediaSeekBarStyle::fromValue)
-            .stateIn(applicationScope, SharingStarted.Eagerly, MediaSeekBarStyle.DEFAULT)
+    private fun styleFlow(key: String) =
+        combine(
+            systemSettingsRepository.intSetting(key, MediaSeekBarStyle.DEFAULT.value),
+            secureSettingsRepository.boolSetting(MediaSeekBarStyle.animationKey(key), true),
+        ) { style, enabled ->
+            if (enabled) MediaSeekBarStyle.fromValue(style) else MediaSeekBarStyle.PLAIN
+        }.stateIn(applicationScope, SharingStarted.Eagerly, MediaSeekBarStyle.DEFAULT)
 
-    val lockscreenSeekBarStyle =
-        systemSettingsRepository
-            .intSetting(MediaSeekBarStyle.LOCKSCREEN_SETTING, MediaSeekBarStyle.DEFAULT.value)
-            .map(MediaSeekBarStyle::fromValue)
-            .stateIn(applicationScope, SharingStarted.Eagerly, MediaSeekBarStyle.DEFAULT)
+    val seekBarStyle = styleFlow(MediaSeekBarStyle.NOTIFICATION_SETTING)
+    val qsSeekBarStyle = styleFlow(MediaSeekBarStyle.QS_SETTING)
+    val lockscreenSeekBarStyle = styleFlow(MediaSeekBarStyle.LOCKSCREEN_SETTING)
 }

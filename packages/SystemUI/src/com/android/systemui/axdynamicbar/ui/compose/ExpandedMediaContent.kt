@@ -749,7 +749,7 @@ private fun MediaSeekBar(
                         squiggle?.apply {
                             setTint(accentArgb)
                             setAlpha(alpha)
-                            animate = isPlaying && durationMs > 0L && !isScrubbing
+                            animate = seekBarStyle != MediaSeekBarStyle.PLAIN && isPlaying && durationMs > 0L && !isScrubbing
                         }
                         layer?.alpha = alpha
                     },
