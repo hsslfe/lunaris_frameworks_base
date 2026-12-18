@@ -138,6 +138,14 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         LiquidDropRenderer(resources.getDimension(R.dimen.liquid_island_highlight_band))
     private val shape = LiquidShape()
     private val blur = AxBlurBackgroundRenderer(this)
+    private val glassMode = IslandGlassMode(context) {
+        if (style == LiquidIslandStyle.AX_BLUR) {
+            applyStyle()
+            updateFrame()
+        }
+    }
+    private val simulatedGlass: Boolean
+        get() = style == LiquidIslandStyle.AX_BLUR && glassMode.blurDisabled
     private var blurActive = false
     private var blurAlpha = 0f
     private val bodyRect = RectF()
@@ -742,7 +750,11 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
                     content?.iconColor?.let { ColorUtils.setAlphaComponent(it, 0xFF) }
                         ?: surfaceColor
             }
-        if (style == LiquidIslandStyle.APP_ICON) {
+        if (simulatedGlass) {
+            primaryTextColor = Color.WHITE
+            secondaryTextColor = 0xffedf3ff.toInt()
+            tonalButtonColor = GLASS_BUTTON_COLOR
+        } else if (style == LiquidIslandStyle.APP_ICON) {
             val light =
                 ColorUtils.calculateContrast(DARK_TEXT, fill) >
                     ColorUtils.calculateContrast(Color.WHITE, fill)
@@ -946,33 +958,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         }
 
         val e = drop
-        if (e >= 1f) {
-            setBody(cx, top + h / 2f, w, h, radius)
-            shape.sourceRadius = 0f
-            shape.smoothing = 0f
-        } else {
-            val source = g.sourceRadius
-            val grow = smooth(0f, 0.42f, e)
-            val travel = smooth(0.2f, 0.78f, e)
-            val spread = smooth(0.56f, 1f, e)
-            val dropRadius = lerp(source * 0.55f, pillH * 0.5f, grow) * smooth(0f, 0.08f, e)
-            val stretch = sin(PI.toFloat() * travel) * 0.45f * (1f - spread)
-            val bodyW = lerp(2f * dropRadius * (1f - 0.3f * stretch), w, spread)
-            val bodyH = lerp(2f * dropRadius * (1f + stretch), h, spread)
-            val bodyRadius = lerp(min(bodyW, bodyH) / 2f, radius, spread)
-            val startY = g.sourceY + source * 0.2f
-            setBody(
-                lerp(g.sourceX, cx, travel),
-                lerp(startY, top + bodyH / 2f, travel),
-                bodyW,
-                bodyH,
-                bodyRadius,
-            )
-            shape.sourceX = g.sourceX
-            shape.sourceY = g.sourceY
-            shape.sourceRadius = source * 0.95f * smooth(0f, 0.1f, e) * (1f - smooth(0.5f, 0.86f, e))
-            shape.smoothing = (source * 2.6f + dropRadius) * (1f - smooth(0.4f, 0.7f, e))
-        }
+        shape.updateDrop(e, g.sourceX, g.sourceY, g.sourceRadius, cx, top, w, h, radius, pillH)
         if (pull > 0f && shape.hasBody) {
             val p = pull * smooth(0f, 0.15f, e)
             shape.bodyCenterY -= p * max(shape.bodyTop - g.sourceY, 0f) * PULL_SHIFT
@@ -987,7 +973,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
 
         val swipeProgress = if (g.cardWidth > 0f) abs(swipeOffset) / g.cardWidth else 0f
         blurAlpha =
-            if (style == LiquidIslandStyle.AX_BLUR) {
+            if (style == LiquidIslandStyle.AX_BLUR && !simulatedGlass) {
                 smooth(0.86f, 1f, e) *
                     (1f - smooth(0f, 0.35f, pull)) *
                     (1f - smooth(0f, SWIPE_BLUR_FADE, swipeProgress))
@@ -1013,14 +999,6 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         expanded.translationX = shape.bodyCenterX - expanded.width / 2f
         expanded.translationY = shape.bodyTop
         invalidate()
-    }
-
-    private fun setBody(cx: Float, cy: Float, width: Float, height: Float, radius: Float) {
-        shape.bodyCenterX = cx
-        shape.bodyCenterY = cy
-        shape.bodyHalfWidth = max(width, 0f) / 2f
-        shape.bodyHalfHeight = max(height, 0f) / 2f
-        shape.bodyRadius = radius
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -1058,6 +1036,10 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
                 radius,
                 shadowPaint,
             )
+        }
+        if (simulatedGlass) {
+            renderer.drawGlass(canvas, shape, drop)
+            return
         }
         var drewBlur = false
         if (blurActive && shape.hasBody) {
@@ -1299,7 +1281,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
     }
 
     private fun applyStyle() {
-        blur.setEnabled(style == LiquidIslandStyle.AX_BLUR)
+        blur.setEnabled(style == LiquidIslandStyle.AX_BLUR && !simulatedGlass)
         if (style != LiquidIslandStyle.AX_BLUR && blurActive) {
             blur.clearCrossWindowBlur()
             blurActive = false
@@ -1420,6 +1402,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         super.onAttachedToWindow()
         viewTreeObserver.addOnComputeInternalInsetsListener(insetsListener)
         blur.onAttachedToWindow()
+        glassMode.start()
         updateShake()
     }
 
@@ -1429,6 +1412,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         velocityTracker = null
         viewTreeObserver.removeOnComputeInternalInsetsListener(insetsListener)
         setBackEnabled(false)
+        glassMode.stop()
         blur.onDetachedFromWindow()
         blurActive = false
         super.onDetachedFromWindow()

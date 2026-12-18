@@ -40,6 +40,7 @@ filegroup {
     name: "lunaris-unlock-preview-srcs",
     visibility: ["//packages/apps/Settings:__pkg__"],
     srcs: [
+        "src/com/android/systemui/statusbar/notification/liquidisland/LiquidDropRenderer.kt",
         "src/com/android/systemui/biometrics/AuthRippleView.kt",
         "src/com/android/systemui/biometrics/DwellRippleShader.kt",
         "src/com/android/systemui/media/controls/shared/MediaSeekBarStyle.kt",
