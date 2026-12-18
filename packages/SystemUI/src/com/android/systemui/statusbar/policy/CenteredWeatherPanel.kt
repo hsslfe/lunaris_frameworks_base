@@ -12,10 +12,9 @@ import com.android.systemui.cutoutprogress.NotchDecorationVisibility
 import com.android.systemui.res.R
 import kotlin.math.roundToInt
 
-/** A small child window can extend below the status bar without enlarging its touch area. */
+/** A small non-interactive window can extend below the status bar without enlarging its touch area. */
 internal class CenteredWeatherPanel(private val root: View) {
     private val wm = root.context.getSystemService(WindowManager::class.java)
-    private val anchor = root.requireViewById<View>(R.id.status_bar_end_side_content)
     private val density = root.resources.displayMetrics.density
     val view = TextView(root.context).apply {
         typeface = root.requireViewById<TextView>(R.id.status_bar_weather_start).typeface
@@ -41,11 +40,10 @@ internal class CenteredWeatherPanel(private val root: View) {
         NotchDecorationVisibility.alpha(root.display?.displayId ?: -1)
     val followsDecoration get() = decorationAlpha != null
     private var onPolicyChanged: (() -> Unit)? = null
+    private var following = false
     private val decorationChanged: () -> Unit = {
-        val overlay = params?.type == LayoutParams.TYPE_NAVIGATION_BAR_PANEL
-        if (overlay != followsDecoration) {
-            removeWindow()
-            attachWindow()
+        if (following != followsDecoration) {
+            following = followsDecoration
             onPolicyChanged?.invoke()
         }
         syncVisibility()
@@ -53,25 +51,19 @@ internal class CenteredWeatherPanel(private val root: View) {
 
     fun show(onChange: () -> Unit) {
         onPolicyChanged = onChange
+        following = followsDecoration
         NotchDecorationVisibility.observe(decorationChanged)
-        attachWindow()
-    }
-
-    private fun attachWindow() {
         if (params != null) return
-        // A status bar child disappears when its parent is hidden, even if the
-        // active decoration profile allows fullscreen or lockscreen display.
-        val overlay = followsDecoration
-        val token = if (overlay) null else (root.applicationWindowToken ?: return)
+        // Keep one window while switching policy. Reparenting to the status bar
+        // during a profile change can leave the label detached or clipped.
         val manager = wm ?: return
         val p = LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
-            if (overlay) LayoutParams.TYPE_NAVIGATION_BAR_PANEL else LayoutParams.TYPE_APPLICATION_PANEL,
+            LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or
                 LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            this.token = token
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             setFitInsetsTypes(0)
@@ -116,8 +108,8 @@ internal class CenteredWeatherPanel(private val root: View) {
             if (view.alpha != it) view.alpha = it
             return
         }
-        var opacity = if (anchor.isShown && root.windowVisibility == View.VISIBLE) 1f else 0f
-        var parent: View? = anchor
+        var opacity = if (root.isShown && root.windowVisibility == View.VISIBLE) 1f else 0f
+        var parent: View? = root
         while (parent != null && opacity > 0f) {
             opacity *= parent.alpha
             parent = parent.parent as? View

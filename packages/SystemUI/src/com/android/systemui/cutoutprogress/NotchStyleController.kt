@@ -134,7 +134,7 @@ class NotchStyleController @Inject constructor(
 
     private fun publishVisibility() {
         val alpha = when {
-            !enabled -> null
+            !enabled || !config.optBoolean("enabled") -> null
             attached -> view.alpha
             else -> 0f
         }

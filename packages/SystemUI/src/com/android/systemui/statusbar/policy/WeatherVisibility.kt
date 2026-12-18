@@ -50,14 +50,14 @@ internal class WeatherVisibility(private val root: View, private val panel: Cent
         if (target !== view) {
             unbind()
             target = view
-            if (view === panel.view) panel.show {
-                trackLayout()
-                update()
-            }
             weatherIcon = view.compoundDrawablesRelative[0]
             WeatherIslandRegion.observe(changed)
         } else {
             weatherIcon = view.compoundDrawablesRelative[0]
+        }
+        if (view === panel.view) panel.show {
+            trackLayout()
+            update()
         }
         trackLayout()
         update()
