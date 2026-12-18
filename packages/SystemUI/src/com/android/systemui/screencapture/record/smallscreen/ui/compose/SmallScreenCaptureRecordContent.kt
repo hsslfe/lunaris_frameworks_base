@@ -183,6 +183,26 @@ constructor(
                                 },
                             )
                         }
+                        AnimatedVisibility(visible = viewModel.shouldShowMarkupButton) {
+                            ToggleToolbarButton(
+                                checked = viewModel.isMarkupEnabled,
+                                contentDescription = stringResource(R.string.screenrecord_markup),
+                                onCheckedChanged = { viewModel.setMarkupEnabled(it) },
+                                icon = {
+                                    LoadingIcon(
+                                        icon =
+                                            loadIcon(
+                                                    viewModel = viewModel,
+                                                    resId = R.drawable.ic_screenrecord_markup_pen,
+                                                    contentDescription = null,
+                                                )
+                                                .value,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                },
+                                modifier = Modifier.padding(start = 12.dp),
+                            )
+                        }
                         Spacer(Modifier.width(12.dp))
                         ToolbarPrimaryButton(
                             recording = viewModel.isRecording,

@@ -98,6 +98,15 @@ constructor(
     val shouldShowSettingsButton: Boolean
         get() = isRecording
 
+    val shouldShowMarkupButton: Boolean
+        get() =
+            !isRecording &&
+                !isStarting &&
+                recordDetailsTargetViewModel.currentTarget?.screenCaptureTarget != null
+
+    val isMarkupEnabled: Boolean
+        get() = recordDetailsParametersViewModel.options.shouldShowMarkup
+
     val canStart: Boolean
         get() =
             recordDetailsTargetViewModel.currentTarget?.screenCaptureTarget != null &&
@@ -123,6 +132,10 @@ constructor(
 
     fun showSettings() {
         detailsPopup = RecordDetailsPopupType.Settings
+    }
+
+    fun setMarkupEnabled(enabled: Boolean) {
+        recordDetailsParametersViewModel.updateOptions { it.copy(shouldShowMarkup = enabled) }
     }
 
     fun showAppSelector() {
@@ -222,6 +235,7 @@ constructor(
                 displayId = displayId,
                 shouldShowTaps = captureTarget == null && options.shouldShowTaps,
                 shouldShowFrontCamera = captureTarget == null && options.shouldShowFrontCamera,
+                shouldShowMarkup = options.shouldShowMarkup,
                 lowQuality = options.lowQuality,
                 longerDuration = options.longerDuration,
                 hevc = options.hevc && recordDetailsParametersViewModel.hasHevcEncoder,

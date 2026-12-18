@@ -20,6 +20,7 @@ import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_S
 import static com.android.systemui.screenrecord.ScreenRecordUxController.INTENT_UPDATE_STATE;
 
 import android.annotation.Nullable;
+import android.app.ActivityTaskManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -89,6 +90,7 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     private static final String EXTRA_AUDIO_SOURCE = "extra_useAudio";
     private static final String EXTRA_SHOW_TAPS = "extra_showTaps";
     public static final String EXTRA_SHOW_FRONT_CAMERA = "extra_showFrontCamera";
+    public static final String EXTRA_SHOW_MARKUP = "extra_showMarkup";
     private static final String EXTRA_CAPTURE_TARGET = "extra_captureTarget";
     private static final String EXTRA_DISPLAY_ID = "extra_displayId";
     private static final String EXTRA_STOP_REASON = "extra_stopReason";
@@ -122,6 +124,7 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     private boolean mOriginalShowTaps;
     private ScreenMediaRecorder mRecorder;
     private ScreenRecordCameraOverlay mCameraOverlay;
+    private ScreenRecordMarkupOverlay mMarkupOverlay;
     private final ScreenRecordingStartTimeStore mScreenRecordingStartTimeStore;
     private final Executor mLongExecutor;
     private final UiEventLogger mUiEventLogger;
@@ -328,6 +331,17 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
                                 mUserContextTracker.getUserContext(), displayId);
                         mCameraOverlay.show();
                     }
+                    if (intent.getBooleanExtra(EXTRA_SHOW_MARKUP, false)) {
+                        stopMarkupOverlay();
+                        mMarkupOverlay = new ScreenRecordMarkupOverlay(
+                                mUserContextTracker.getUserContext(),
+                                getApplicationContext(),
+                                displayId,
+                                captureTarget == null
+                                        ? ActivityTaskManager.INVALID_TASK_ID
+                                        : captureTarget.getTaskId());
+                        mMarkupOverlay.show();
+                    }
                     mUiEventLogger.log(Events.ScreenRecordEvent.SCREEN_RECORD_START);
                 } else {
                     updateState(false);
@@ -415,6 +429,7 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     @Override
     public void onDestroy() {
         stopCameraOverlay();
+        stopMarkupOverlay();
         mController.removeCallback((ScreenRecordUxController.StateChangeCallback) mBinder);
         super.onDestroy();
     }
@@ -678,8 +693,16 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
         }
     }
 
+    private void stopMarkupOverlay() {
+        if (mMarkupOverlay != null) {
+            mMarkupOverlay.hide();
+            mMarkupOverlay = null;
+        }
+    }
+
     private void stopService(int userId, @StopReason int stopReason) {
         stopCameraOverlay();
+        stopMarkupOverlay();
         if (userId == USER_ID_NOT_SPECIFIED) {
             userId = mUserContextTracker.getUserContext().getUserId();
             Log.w(getTag(), "Stopping service without specifying user! " + userId);
