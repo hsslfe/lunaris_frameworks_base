@@ -92,7 +92,7 @@ internal class CenteredWeatherPanel(private val root: View) {
     }
 
     fun position(dp: Int) {
-        offset = dp.coerceIn(-20, 60)
+        offset = dp.coerceIn(-60, 60)
         val p = params ?: return
         val oldX = p.x
         val oldY = p.y
@@ -107,8 +107,8 @@ internal class CenteredWeatherPanel(private val root: View) {
         root.getLocationOnScreen(location)
         val center = location[0] + root.width / 2
         p.x = (cutout?.centerX() ?: center) - center
-        p.y = ((cutout?.bottom ?: (location[1] + root.height)) +
-            (offset * density).roundToInt()).coerceAtLeast(0)
+        p.y = (cutout?.bottom ?: (location[1] + root.height)) +
+            (offset * density).roundToInt()
     }
 
     fun syncVisibility() {
