@@ -412,6 +412,15 @@ internal fun IslandPopupMorph(
             frame.bottom + gap + secondarySize.height,
         )
     val currentSecondaryBounds by rememberUpdatedState(secondaryBounds)
+    val weatherRegion = rememberWeatherRegion()
+    androidx.compose.runtime.SideEffect {
+        val offset = screenOffset
+        if (offset != null && ready && geometry != null && surfaceFade.value > 0f) {
+            weatherRegion.update(frame.translate(offset),
+                secondaryBounds.takeUnless { it.isEmpty }?.translate(offset),
+                settings.isReducedMotion, settings.animationSpeed)
+        } else weatherRegion.clear()
+    }
     LunarisBarPopupTouchRegion(
         enabled = allowOutsideInteraction,
         bounds = if (isVisible) frame else Rect.Zero,

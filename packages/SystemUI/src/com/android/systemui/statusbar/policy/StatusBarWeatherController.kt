@@ -38,6 +38,8 @@ internal class StatusBarWeatherController(
     private val start = root.requireViewById<TextView>(R.id.status_bar_weather_start)
     private val beforeIcons = root.requireViewById<TextView>(R.id.status_bar_weather_end)
     private val afterIcons = root.requireViewById<TextView>(R.id.status_bar_weather_after_icons)
+    private val center = CenteredWeatherPanel(root)
+    private val visibility = WeatherVisibility(root, center)
     private val users = Dependency.get(UserTracker::class.java)
     private val resolver = root.context.contentResolver
     private val main = Handler(Looper.getMainLooper())
@@ -52,13 +54,14 @@ internal class StatusBarWeatherController(
     private var target = start
     private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
         dispatcher.applyDark(this)
+        visibility.update()
     }
     private val preferences = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) = configure()
     }
     private val marginObserver = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
-            if (attached && mode in BOTH..ICON) updateStartMargin()
+            if (attached && mode in BOTH..ICON) updatePlacement()
         }
     }
     private val provider = object : ContentObserver(main) {
@@ -75,6 +78,9 @@ internal class StatusBarWeatherController(
         }
         resolver.registerContentObserver(
             Settings.System.getUriFor(START_MARGIN), false, marginObserver, UserHandle.USER_ALL
+        )
+        resolver.registerContentObserver(
+            Settings.System.getUriFor(VERTICAL_OFFSET), false, marginObserver, UserHandle.USER_ALL
         )
         configure()
     }
@@ -100,13 +106,14 @@ internal class StatusBarWeatherController(
         val next = when (Settings.System.getIntForUser(resolver, POSITION, 0, users.userId)) {
             BEFORE_ICONS -> beforeIcons
             AFTER_ICONS -> afterIcons
+            CENTER -> center.view
             else -> start
         }
         if (next !== target || mode !in BOTH..ICON) stop()
         if (mode !in BOTH..ICON) return
         val resizeOnly = next === target && client != null && mode == previousMode
         target = next
-        updateStartMargin()
+        updatePlacement()
         val sp = Settings.System.getIntForUser(resolver, TEXT_SIZE, 14, users.userId)
         target.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp.coerceIn(8, 20).toFloat())
         val dp = Settings.System.getIntForUser(resolver, ICON_SIZE, 16, users.userId)
@@ -134,7 +141,11 @@ internal class StatusBarWeatherController(
         refresh()
     }
 
-    private fun updateStartMargin() {
+    private fun updatePlacement() {
+        if (target === center.view) {
+            center.position(Settings.System.getIntForUser(resolver, VERTICAL_OFFSET, 0, users.userId))
+            return
+        }
         val params = target.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val dp = Settings.System.getIntForUser(resolver, START_MARGIN, 0, users.userId)
         val px = (dp.coerceIn(0, 30) * target.resources.displayMetrics.density + .5f).toInt()
@@ -158,7 +169,9 @@ internal class StatusBarWeatherController(
     }
 
     private fun clear() {
+        visibility.unbind()
         target.visibility = View.GONE
+        center.dismiss()
         target.text = null
         target.contentDescription = null
         target.setCompoundDrawablesRelative(null, null, null, null)
@@ -215,14 +228,17 @@ internal class StatusBarWeatherController(
         val text = if (mode == ICON) null else data.temperature
         val icon = data.icon
         if (text == null && icon == null) return clear()
-        setIcon(icon)
+        setIcon(icon?.mutate())
         target.text = text
         target.contentDescription = listOfNotNull(data.condition, data.temperature).joinToString(", ")
+        if (target === center.view) center.show()
         target.visibility = View.VISIBLE
+        visibility.bind(target)
+        dispatcher.applyDark(this)
     }
 
     override fun onDarkChanged(areas: ArrayList<Rect>, darkIntensity: Float, tint: Int) {
-        target.setTextColor(DarkIconDispatcher.getTint(areas, target, tint))
+        visibility.setTint(DarkIconDispatcher.getTint(areas, target, tint))
     }
 
     private data class Reading(val temperature: String?, val condition: String?, val icon: Drawable?)
@@ -233,6 +249,8 @@ internal class StatusBarWeatherController(
         const val POSITION = "status_bar_weather_position"
         const val BEFORE_ICONS = 1
         const val AFTER_ICONS = 4
+        const val CENTER = 5
+        const val VERTICAL_OFFSET = "status_bar_weather_vertical_offset"
         const val START_MARGIN = "status_bar_weather_start_margin"
         const val TEXT_SIZE = "status_bar_weather_text_size"
         const val ICON_SIZE = "status_bar_weather_icon_size"
