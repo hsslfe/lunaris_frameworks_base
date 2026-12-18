@@ -144,11 +144,37 @@ public final class ScreenshotFrames {
         int w = Math.min(width, height);
         int h = Math.max(width, height);
         if (w < 100 || h > 3 * w) return source;
+        // A paired back/front asset can be more than twice as wide as the
+        // recording. Fit its entire canvas before allocating the GL texture.
+        int sample = preview ? 4 : 1;
+        if (screen != null) {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream stream = Resources.getSystem().getAssets().open(DIR + f.id + ".png")) {
+                BitmapFactory.decodeStream(stream, null, bounds);
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw new IOException("Invalid recording frame dimensions");
+            }
+            float shellWidth = bounds.outWidth * ((float) w / f.width);
+            float shellHeight = bounds.outHeight * ((float) h / f.height);
+            int border = margin ? 2 * (w / 12) : 0;
+            float outWidth = (landscape ? shellHeight : shellWidth) + border;
+            float outHeight = (landscape ? shellWidth : shellHeight) + border + (label ? w / 8 : 0);
+            float fit = Math.min(1f, Math.min(width / outWidth, height / outHeight));
+            fit = Math.min(fit, 2048f / Math.max(outWidth, outHeight));
+            w = Math.max(1, Math.round(w * fit));
+            h = Math.max(1, Math.round(h * fit));
+            screen.set(0, 0, landscape ? h : w, landscape ? w : h);
+            while (f.width / (sample * 2) >= w && f.height / (sample * 2) >= h) {
+                sample *= 2;
+            }
+        }
         float sx = (float) w / f.width;
         float sy = (float) h / f.height;
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inScaled = false;
-        options.inSampleSize = preview ? 4 : 1;
+        options.inSampleSize = sample;
         Bitmap shell = null;
         Bitmap pixels = source;
         Bitmap output = null;
