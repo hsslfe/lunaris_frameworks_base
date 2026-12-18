@@ -524,9 +524,6 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
         ContentResolver resolver = mContext.getContentResolver();
         Uri collectionUri = MediaStore.Video.Media.getContentUri(
                 MediaStore.VOLUME_EXTERNAL_PRIMARY);
-        Uri itemUri = resolver.insert(collectionUri, values);
-
-        Log.d(TAG, itemUri.toString());
         if (mAudioSource == MIC_AND_INTERNAL || mAudioSource == INTERNAL) {
             try {
                 Log.d(TAG, "muxing recording");
@@ -546,15 +543,48 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
             }
         }
 
-        // Add to the mediastore
-        OutputStream os = resolver.openOutputStream(itemUri, "w");
-        Files.copy(mTempVideoFile.toPath(), os);
-        os.close();
         if (mTempAudioFile != null) mTempAudioFile.delete();
-        SavedRecording recording = new SavedRecording(
-                itemUri, mTempVideoFile, getRequiredThumbnailSize());
-        mTempVideoFile.delete();
-        return recording;
+        File output = RecordingFrameExporter.export(mContext, mTempVideoFile);
+        try {
+            Uri uri;
+            try {
+                uri = publish(resolver, collectionUri, values, output);
+            } catch (IOException | IllegalStateException e) {
+                if (output == mTempVideoFile) throw e;
+                Log.w(TAG, "Cannot publish framed recording, retrying original", e);
+                output.delete();
+                output = mTempVideoFile;
+                uri = publish(resolver, collectionUri, values, output);
+            }
+            SavedRecording recording = new SavedRecording(uri, output, getRequiredThumbnailSize());
+            mTempVideoFile.delete();
+            return recording;
+        } finally {
+            if (output != mTempVideoFile) output.delete();
+        }
+    }
+
+    private static Uri publish(ContentResolver resolver, Uri collection, ContentValues values,
+            File output) throws IOException {
+        values.put(MediaStore.Video.Media.IS_PENDING, 1);
+        Uri uri = resolver.insert(collection, values);
+        if (uri == null) throw new IOException("Cannot create screen recording");
+        boolean published = false;
+        try {
+            try (OutputStream os = resolver.openOutputStream(uri, "w")) {
+                if (os == null) throw new IOException("Cannot open screen recording");
+                Files.copy(output.toPath(), os);
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Video.Media.IS_PENDING, 0);
+            if (resolver.update(uri, done, null, null) != 1) {
+                throw new IOException("Cannot publish screen recording");
+            }
+            published = true;
+            return uri;
+        } finally {
+            if (!published) resolver.delete(uri, null, null);
+        }
     }
 
     /**

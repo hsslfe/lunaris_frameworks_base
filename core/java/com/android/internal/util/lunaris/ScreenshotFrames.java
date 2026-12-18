@@ -10,6 +10,8 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.UserHandle;
@@ -27,6 +29,7 @@ import java.util.List;
 /** Shared offline frame renderer for Settings and SystemUI. Worker threads only. @hide */
 public final class ScreenshotFrames {
     public static final String ENABLED = "lunaris_screenshot_frame_enabled";
+    public static final String RECORDINGS = "lunaris_screenshot_frame_recordings";
     public static final String MODEL = "lunaris_screenshot_frame_model";
     public static final String REAR = "lunaris_screenshot_frame_rear";
     public static final String HIDE_NOTCH = "lunaris_screenshot_frame_hide_notch";
@@ -78,21 +81,40 @@ public final class ScreenshotFrames {
         try {
             int user = owner.getIdentifier();
             if (Settings.Global.getInt(resolver, ENABLED, 0) != 1) return source;
-            String id = Settings.Secure.getStringForUser(resolver, MODEL, user);
-            if (id == null) id = DEFAULT_ID;
-            if (id.startsWith("91") && Settings.Secure.getIntForUser(resolver, REAR, 0, user) == 1) {
-                id = "92" + id.substring(2);
-            }
-            for (Frame frame : catalog()) {
-                if (frame.id.equals(id)) {
-                    return render(frame, source, Settings.Secure.getIntForUser(resolver, LABEL, 0, user) == 1,
-                            Settings.Secure.getIntForUser(resolver, MARGIN, 0, user) == 1,
-                            Settings.Secure.getIntForUser(resolver, BACKGROUND, 0, user),
-                            Settings.Secure.getIntForUser(resolver, HIDE_NOTCH, 0, user) == 1);
-                }
-            }
+            return renderSelected(resolver, user, source, null);
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
             Log.w(TAG, "Saving original screenshot after frame failure", e);
+        }
+        return source;
+    }
+
+    /**
+     * Returns a caller-owned bezel with a transparent screen for the video compositor.
+     * The screen rectangle receives the opening in bitmap coordinates.
+     */
+    public static Bitmap recordingOverlay(ContentResolver resolver, int user, int width,
+            int height, Rect screen) throws IOException {
+        screen.set(0, 0, width, height);
+        return renderSelected(resolver, user, null, screen);
+    }
+
+    private static Bitmap renderSelected(ContentResolver resolver, int user, Bitmap source,
+            Rect screen) throws IOException {
+        String id = Settings.Secure.getStringForUser(resolver, MODEL, user);
+        if (id == null) id = DEFAULT_ID;
+        if (id.startsWith("91") && Settings.Secure.getIntForUser(resolver, REAR, 0, user) == 1) {
+            id = "92" + id.substring(2);
+        }
+        for (Frame frame : catalog()) {
+            if (!frame.id.equals(id)) continue;
+            int background = Settings.Secure.getIntForUser(resolver, BACKGROUND, 0, user);
+            // MP4 has no alpha channel. Only the area for the video should be clear.
+            if (screen != null && background != 2) background = 1;
+            return render(frame, source,
+                    Settings.Secure.getIntForUser(resolver, LABEL, 0, user) == 1,
+                    Settings.Secure.getIntForUser(resolver, MARGIN, 0, user) == 1,
+                    background, Settings.Secure.getIntForUser(resolver, HIDE_NOTCH, 0, user) == 1,
+                    null, screen);
         }
         return source;
     }
@@ -110,25 +132,23 @@ public final class ScreenshotFrames {
     /** Draw a caller-owned software wallpaper only inside the preview's screen opening. */
     public static Bitmap preview(Frame frame, boolean label, boolean margin, int background,
             boolean hideNotch, Bitmap wallpaper) throws IOException {
-        return render(frame, null, label, margin, background, hideNotch, wallpaper);
-    }
-
-    private static Bitmap render(Frame f, Bitmap source, boolean label, boolean margin,
-            int background, boolean hideNotch) throws IOException {
-        return render(f, source, label, margin, background, hideNotch, null);
+        return render(frame, null, label, margin, background, hideNotch, wallpaper, null);
     }
 
     private static synchronized Bitmap render(Frame f, Bitmap source, boolean label, boolean margin,
-            int background, boolean hideNotch, Bitmap wallpaper) throws IOException {
-        boolean landscape = source != null && source.getWidth() > source.getHeight();
-        int w = source == null ? 360 : Math.min(source.getWidth(), source.getHeight());
-        int h = source == null ? 800 : Math.max(source.getWidth(), source.getHeight());
+            int background, boolean hideNotch, Bitmap wallpaper, Rect screen) throws IOException {
+        boolean preview = source == null && screen == null;
+        int width = screen != null ? screen.width() : preview ? 360 : source.getWidth();
+        int height = screen != null ? screen.height() : preview ? 800 : source.getHeight();
+        boolean landscape = width > height;
+        int w = Math.min(width, height);
+        int h = Math.max(width, height);
         if (w < 100 || h > 3 * w) return source;
         float sx = (float) w / f.width;
         float sy = (float) h / f.height;
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inScaled = false;
-        options.inSampleSize = source == null ? 4 : 1;
+        options.inSampleSize = preview ? 4 : 1;
         Bitmap shell = null;
         Bitmap pixels = source;
         Bitmap output = null;
@@ -164,7 +184,13 @@ public final class ScreenshotFrames {
             aperture.addRoundRect(new RectF(0, 0, w, h), (f.radius - 3) * sx,
                     (f.radius - 3) * sy, Path.Direction.CW);
             canvas.clipPath(aperture);
-            if (pixels == null && wallpaper != null) {
+            if (screen != null) {
+                int left = Math.round(f.left * sx);
+                int top = Math.round(f.top * sy);
+                screen.offsetTo(pad + (landscape ? top : left),
+                        pad + (landscape ? fw - left - w : top));
+                canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+            } else if (pixels == null && wallpaper != null) {
                 float scale = Math.max((float) w / wallpaper.getWidth(),
                         (float) h / wallpaper.getHeight());
                 float dx = (w - wallpaper.getWidth() * scale) / 2f;
