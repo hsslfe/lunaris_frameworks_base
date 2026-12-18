@@ -36,7 +36,8 @@ internal class StatusBarWeatherController(
     private val dispatcher: DarkIconDispatcher,
 ) : OmniJawsClient.OmniJawsObserver, DarkIconDispatcher.DarkReceiver, UserTracker.Callback {
     private val start = root.requireViewById<TextView>(R.id.status_bar_weather_start)
-    private val end = root.requireViewById<TextView>(R.id.status_bar_weather_end)
+    private val beforeIcons = root.requireViewById<TextView>(R.id.status_bar_weather_end)
+    private val afterIcons = root.requireViewById<TextView>(R.id.status_bar_weather_after_icons)
     private val users = Dependency.get(UserTracker::class.java)
     private val resolver = root.context.contentResolver
     private val main = Handler(Looper.getMainLooper())
@@ -96,8 +97,11 @@ internal class StatusBarWeatherController(
         if (!attached) return
         val previousMode = mode
         mode = Settings.System.getIntForUser(resolver, MODE, OFF, users.userId)
-        val side = Settings.System.getIntForUser(resolver, POSITION, 0, users.userId)
-        val next = if (side == 1) end else start
+        val next = when (Settings.System.getIntForUser(resolver, POSITION, 0, users.userId)) {
+            BEFORE_ICONS -> beforeIcons
+            AFTER_ICONS -> afterIcons
+            else -> start
+        }
         if (next !== target || mode !in BOTH..ICON) stop()
         if (mode !in BOTH..ICON) return
         val resizeOnly = next === target && client != null && mode == previousMode
@@ -227,6 +231,8 @@ internal class StatusBarWeatherController(
         const val TAG = "StatusBarWeather"
         const val MODE = "status_bar_weather"
         const val POSITION = "status_bar_weather_position"
+        const val BEFORE_ICONS = 1
+        const val AFTER_ICONS = 4
         const val START_MARGIN = "status_bar_weather_start_margin"
         const val TEXT_SIZE = "status_bar_weather_text_size"
         const val ICON_SIZE = "status_bar_weather_icon_size"

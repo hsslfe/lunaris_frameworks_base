@@ -30,15 +30,23 @@ internal data class ClockChipGrouping(
         private const val LOGO = "statusbar_clock_chip_logo"
         private const val WEATHER = "statusbar_clock_chip_weather"
         private const val LAYOUT = "statusbar_clock_chip_layout"
-        private const val ORDER = "status_bar_weather_order"
-        val keys = listOf(LOGO, WEATHER, LAYOUT, ORDER)
+        private const val POSITION = "status_bar_weather_position"
+        private const val LEGACY_ORDER = "status_bar_weather_order"
+        val keys = listOf(LOGO, WEATHER, LAYOUT, POSITION, LEGACY_ORDER)
 
         fun read(context: Context): ClockChipGrouping {
             fun readInt(key: String) = Settings.System.getIntForUser(
                 context.contentResolver, key, 0, UserHandle.USER_CURRENT
             )
+            // Honor the previous order until Singularity migrates this user's position.
+            val order = when (readInt(POSITION)) {
+                0 -> readInt(LEGACY_ORDER).takeIf { it in 0..2 } ?: 0
+                2 -> 2 // Before the logo
+                3 -> 1 // Between the logo and clock
+                else -> 0
+            }
             return ClockChipGrouping(readInt(LOGO) == 1, readInt(WEATHER) == 1,
-                readInt(LAYOUT).takeIf { it in 0..4 } ?: 0, readInt(ORDER).takeIf { it in 0..2 } ?: 0)
+                readInt(LAYOUT).takeIf { it in 0..4 } ?: 0, order)
         }
     }
 }

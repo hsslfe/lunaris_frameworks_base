@@ -230,6 +230,18 @@
                      android:layout_width="wrap_content"
                      android:layout_height="@dimen/status_bar_system_icons_height" />
 
+                <TextView
+                    android:id="@+id/status_bar_weather_after_icons"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:drawablePadding="2dp"
+                    android:gravity="center_vertical"
+                    android:includeFontPadding="false"
+                    android:paddingStart="4dp"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.StatusBar.Default"
+                    android:visibility="gone" />
+
                 <com.android.systemui.lunaris.logo.LogoImageViewRight
                     android:id="@+id/statusbar_logo_right"
                     android:layout_width="wrap_content"
