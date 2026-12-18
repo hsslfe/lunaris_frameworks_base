@@ -28,16 +28,19 @@ internal class CenteredWeatherPanel(private val root: View) {
     }
     private var params: LayoutParams? = null
     private val location = IntArray(2)
-    private var offset = 0
+    private var dx = 0
+    private var dy = 0
+    private var anchor: View? = null
+    private var locked = false
     private val windowVisibility = android.view.ViewTreeObserver.OnWindowVisibilityChangeListener {
         syncVisibility()
     }
     private val rootLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        position(offset)
+        updatePosition()
     }
 
     private val decorationAlpha get() =
-        NotchDecorationVisibility.alpha(root.display?.displayId ?: -1)
+        if (anchor == null) NotchDecorationVisibility.alpha(root.display?.displayId ?: -1) else null
     val followsDecoration get() = decorationAlpha != null
     private var onPolicyChanged: (() -> Unit)? = null
     private var following = false
@@ -79,12 +82,21 @@ internal class CenteredWeatherPanel(private val root: View) {
             return
         }
         params = p
+        view.addOnLayoutChangeListener(rootLayout)
         root.addOnLayoutChangeListener(rootLayout)
         root.viewTreeObserver.addOnWindowVisibilityChangeListener(windowVisibility)
     }
 
-    fun position(dp: Int) {
-        offset = dp.coerceIn(-60, 60)
+    fun position(x: Int, y: Int, slot: View?, onLockScreen: Boolean) {
+        dx = (x.coerceIn(-60, 60) * density).roundToInt()
+        dy = (y.coerceIn(-60, 60) * density).roundToInt()
+        anchor = slot
+        locked = onLockScreen
+        syncVisibility()
+        if (slot == null) updatePosition()
+    }
+
+    private fun updatePosition() {
         val p = params ?: return
         val oldX = p.x
         val oldY = p.y
@@ -95,17 +107,31 @@ internal class CenteredWeatherPanel(private val root: View) {
     }
 
     private fun place(p: LayoutParams) {
-        val cutout = root.rootWindowInsets?.displayCutout?.boundingRectTop?.takeUnless { it.isEmpty }
         root.getLocationOnScreen(location)
         val center = location[0] + root.width / 2
-        p.x = (cutout?.centerX() ?: center) - center
-        p.y = (cutout?.bottom ?: (location[1] + root.height)) +
-            (offset * density).roundToInt()
+        val slot = anchor
+        if (slot != null) {
+            val barY = location[1]
+            slot.getLocationOnScreen(location)
+            p.x = location[0] + slot.width / 2 - center + dx
+            p.y = if (locked) barY + (root.height - view.height) / 2 + dy
+                else location[1] + (slot.height - view.height) / 2 + dy
+        } else {
+            val cutout = root.rootWindowInsets?.displayCutout?.boundingRectTop?.takeUnless { it.isEmpty }
+            p.x = (cutout?.centerX() ?: center) - center + dx
+            p.y = (cutout?.bottom ?: (location[1] + root.height)) + dy
+        }
     }
 
     fun syncVisibility() {
+        if (anchor != null) updatePosition()
         decorationAlpha?.let {
             if (view.alpha != it) view.alpha = it
+            return
+        }
+        // The unlocked status bar itself is invisible while keyguard is showing.
+        if (locked) {
+            view.alpha = 1f
             return
         }
         var opacity = if (root.isShown && root.windowVisibility == View.VISIBLE) 1f else 0f
@@ -126,6 +152,7 @@ internal class CenteredWeatherPanel(private val root: View) {
     private fun removeWindow() {
         if (params == null) return
         params = null
+        view.removeOnLayoutChangeListener(rootLayout)
         root.removeOnLayoutChangeListener(rootLayout)
         root.viewTreeObserver.removeOnWindowVisibilityChangeListener(windowVisibility)
         try {

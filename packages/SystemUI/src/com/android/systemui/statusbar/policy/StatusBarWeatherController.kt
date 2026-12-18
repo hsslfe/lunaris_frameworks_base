@@ -7,6 +7,7 @@ package com.android.systemui.statusbar.policy
 import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
@@ -14,11 +15,12 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
 import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
 import com.android.internal.util.lunaris.OmniJawsClient
 import com.android.systemui.Dependency
 import com.android.systemui.plugins.DarkIconDispatcher
+import com.android.systemui.plugins.statusbar.StatusBarStateController
+import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
 import kotlinx.coroutines.CoroutineScope
@@ -59,10 +61,17 @@ internal class StatusBarWeatherController(
     private val preferences = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) = configure()
     }
-    private val marginObserver = object : ContentObserver(main) {
-        override fun onChange(selfChange: Boolean) {
-            if (attached && mode in BOTH..ICON) updatePlacement()
-        }
+    private val status = Dependency.get(StatusBarStateController::class.java)
+    private val keyguard = Dependency.get(KeyguardStateController::class.java)
+    private var anchor: TextView? = null
+    private var reading: Reading? = null
+    private var locked = false
+    private val stateListener = object : StatusBarStateController.StateListener {
+        override fun onStateChanged(newState: Int) = configure()
+        override fun onDozingChanged(isDozing: Boolean) = configure()
+    }
+    private val lockListener = object : KeyguardStateController.Callback {
+        override fun onKeyguardShowingChanged() = configure()
     }
     private val provider = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) = refresh()
@@ -71,17 +80,14 @@ internal class StatusBarWeatherController(
     fun attach() {
         attached = true
         users.addCallback(this, start.context.mainExecutor)
-        for (key in listOf(MODE, POSITION, TEXT_SIZE, ICON_SIZE)) {
+        status.addCallback(stateListener)
+        keyguard.addCallback(lockListener)
+        for (key in listOf(MODE, POSITION, TEXT_SIZE, ICON_SIZE, SCREENS,
+                HOME_X, HOME_Y, LOCK_X, LOCK_Y)) {
             resolver.registerContentObserver(
                 Settings.System.getUriFor(key), false, preferences, UserHandle.USER_ALL
             )
         }
-        resolver.registerContentObserver(
-            Settings.System.getUriFor(START_MARGIN), false, marginObserver, UserHandle.USER_ALL
-        )
-        resolver.registerContentObserver(
-            Settings.System.getUriFor(VERTICAL_OFFSET), false, marginObserver, UserHandle.USER_ALL
-        )
         configure()
     }
 
@@ -89,7 +95,8 @@ internal class StatusBarWeatherController(
         attached = false
         users.removeCallback(this)
         resolver.unregisterContentObserver(preferences)
-        resolver.unregisterContentObserver(marginObserver)
+        status.removeCallback(stateListener)
+        keyguard.removeCallback(lockListener)
         stop()
         scope.cancel()
     }
@@ -101,33 +108,55 @@ internal class StatusBarWeatherController(
 
     private fun configure() {
         if (!attached) return
-        val previousMode = mode
-        mode = Settings.System.getIntForUser(resolver, MODE, OFF, users.userId)
-        val next = when (Settings.System.getIntForUser(resolver, POSITION, 0, users.userId)) {
-            BEFORE_ICONS -> beforeIcons
-            AFTER_ICONS -> afterIcons
-            CENTER -> center.view
-            else -> start
-        }
-        if (next !== target || mode !in BOTH..ICON) stop()
-        if (mode !in BOTH..ICON) return
-        val resizeOnly = next === target && client != null && mode == previousMode
-        target = next
-        updatePlacement()
-        val sp = Settings.System.getIntForUser(resolver, TEXT_SIZE, 14, users.userId)
-        target.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp.coerceIn(8, 20).toFloat())
-        val dp = Settings.System.getIntForUser(resolver, ICON_SIZE, 16, users.userId)
-        iconSize = (dp.coerceIn(10, 24) * target.resources.displayMetrics.density + .5f).toInt()
-        if (resizeOnly) {
-            setIcon(target.compoundDrawablesRelative[0])
+        fun setting(key: String, default: Int = 0) =
+            Settings.System.getIntForUser(resolver, key, default, users.userId)
+        val wasLocked = locked
+        locked = keyguard.isShowing || status.state != StatusBarState.SHADE
+        val screens = setting(SCREENS)
+        val nextMode = setting(MODE)
+        if (nextMode !in BOTH..ICON || status.isDozing ||
+            (locked && (screens == HOME_ONLY || keyguard.isOccluded ||
+                status.state != StatusBarState.KEYGUARD)) || (!locked && screens == LOCK_ONLY)) {
+            stop()
             return
         }
+        val slot = when (setting(POSITION)) {
+            BEFORE_ICONS -> beforeIcons
+            AFTER_ICONS -> afterIcons
+            CENTER -> null
+            else -> start
+        }
+        val x = setting(if (locked) LOCK_X else HOME_X)
+        val y = setting(if (locked) LOCK_Y else HOME_Y)
+        // A translated child would be cropped at the status bar window boundary.
+        val next = if (slot == null || locked || x != 0 || y != 0) center.view else slot
+        val nextAnchor = if (next === center.view) slot else null
+        val reload = mode != nextMode || locked != wasLocked || client == null
+        val rebind = next !== target || nextAnchor !== anchor
+        mode = nextMode
+        if (rebind) {
+            target.removeOnLayoutChangeListener(layoutListener)
+            clear()
+            target = next
+            anchor = nextAnchor
+            if (client != null) target.addOnLayoutChangeListener(layoutListener)
+        }
+        if (target === center.view) center.position(x, y, anchor, locked)
+        val previousSize = iconSize
+        val sp = setting(TEXT_SIZE, 14).coerceIn(8, 20).toFloat()
+        target.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp)
+        anchor?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp)
+        iconSize = (setting(ICON_SIZE, 16).coerceIn(10, 24) *
+            target.resources.displayMetrics.density + .5f).toInt()
         if (client == null) {
             // Keep the provider cache local to the current user and away from the QS tile.
             val context = users.createCurrentUserContext(start.context)
             userContext = context
             client = OmniJawsClient().also { it.addObserver(context, this) }
             try {
+                resolver.registerContentObserver(
+                    OmniJawsClient.WEATHER_URI, true, provider, users.userId
+                )
                 resolver.registerContentObserver(
                     OmniJawsClient.SETTINGS_URI, true, provider, users.userId
                 )
@@ -138,21 +167,8 @@ internal class StatusBarWeatherController(
             dispatcher.addDarkReceiver(this)
             target.addOnLayoutChangeListener(layoutListener)
         }
-        refresh()
-    }
-
-    private fun updatePlacement() {
-        if (target === center.view) {
-            center.position(Settings.System.getIntForUser(resolver, VERTICAL_OFFSET, 0, users.userId))
-            return
-        }
-        val params = target.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val dp = Settings.System.getIntForUser(resolver, START_MARGIN, 0, users.userId)
-        val px = (dp.coerceIn(0, 30) * target.resources.displayMetrics.density + .5f).toInt()
-        if (params.marginStart != px) {
-            params.marginStart = px
-            target.layoutParams = params
-        }
+        if (previousSize != iconSize) reading?.let { render(it) }
+        if (reload || rebind) refresh()
     }
 
     private fun stop() {
@@ -169,7 +185,15 @@ internal class StatusBarWeatherController(
     }
 
     private fun clear() {
+        reading = null
         visibility.unbind()
+        anchor?.apply {
+            visibility = View.GONE
+            text = null
+            setCompoundDrawablesRelative(null, null, null, null)
+            alpha = 1f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
         target.visibility = View.GONE
         center.dismiss()
         target.text = null
@@ -228,6 +252,16 @@ internal class StatusBarWeatherController(
         val text = if (mode == ICON) null else data.temperature
         val icon = data.icon
         if (text == null && icon == null) return clear()
+        reading = data
+        // Reserve the same inline width so the clock chip and other icons stay put.
+        anchor?.apply {
+            alpha = 0f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            this.text = text
+            val spacer = icon?.let { ColorDrawable(0).apply { setBounds(0, 0, iconSize, iconSize) } }
+            setCompoundDrawablesRelative(spacer, null, null, null)
+            visibility = View.VISIBLE
+        }
         setIcon(icon?.mutate())
         target.text = text
         target.contentDescription = listOfNotNull(data.condition, data.temperature).joinToString(", ")
@@ -249,8 +283,13 @@ internal class StatusBarWeatherController(
         const val BEFORE_ICONS = 1
         const val AFTER_ICONS = 4
         const val CENTER = 5
-        const val VERTICAL_OFFSET = "status_bar_weather_vertical_offset"
-        const val START_MARGIN = "status_bar_weather_start_margin"
+        const val SCREENS = "status_bar_weather_screens"
+        const val HOME_ONLY = 0
+        const val LOCK_ONLY = 1
+        const val HOME_X = "status_bar_weather_horizontal_offset"
+        const val HOME_Y = "status_bar_weather_vertical_offset"
+        const val LOCK_X = "status_bar_weather_lock_horizontal_offset"
+        const val LOCK_Y = "status_bar_weather_lock_vertical_offset"
         const val TEXT_SIZE = "status_bar_weather_text_size"
         const val ICON_SIZE = "status_bar_weather_icon_size"
         const val OFF = 0
