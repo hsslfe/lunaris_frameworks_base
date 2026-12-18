@@ -549,7 +549,7 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
             Uri uri;
             try {
                 uri = publish(resolver, collectionUri, values, output);
-            } catch (IOException | IllegalStateException e) {
+            } catch (IOException | RuntimeException e) {
                 if (output == mTempVideoFile) throw e;
                 Log.w(TAG, "Cannot publish framed recording, retrying original", e);
                 output.delete();
@@ -627,8 +627,10 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
                 Bitmap thumbnailBitmap = ThumbnailUtils.createVideoThumbnail(
                         file, thumbnailSize, null);
                 mThumbnailIcon = Icon.createWithBitmap(thumbnailBitmap);
-            } catch (IOException e) {
-                Log.e(TAG, "Error creating thumbnail", e);
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                // The MediaStore entry is already published. A notification thumbnail
+                // is optional, particularly after decoding a large paired frame.
+                Log.w(TAG, "Saved recording without a thumbnail", e);
             }
         }
 

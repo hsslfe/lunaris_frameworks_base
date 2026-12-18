@@ -54,8 +54,10 @@ final class RecordingFrameExporter {
             }
             return result;
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            // A lingering interrupt would close the file channel while copying
+            // the unmodified source to MediaStore.
+            Log.w(TAG, "Frame export interrupted, saving original", e);
+        } catch (IOException | RuntimeException | LinkageError | OutOfMemoryError e) {
             Log.w(TAG, "Frame export failed, keeping original recording", e);
         }
         if (result != null) result.delete();
