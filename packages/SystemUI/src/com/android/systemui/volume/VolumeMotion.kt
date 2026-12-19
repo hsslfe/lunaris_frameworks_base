@@ -46,7 +46,7 @@ internal val VolumeLevelSpring = spring<Float>(
 internal const val VOLUME_ENTRANCE_MS = 1260
 internal val LocalCompactReveal = staticCompositionLocalOf { false }
 
-private fun remaining(t: Float, expanded: Boolean): Float {
+internal fun remaining(t: Float, expanded: Boolean): Float {
     if (t >= 1f) return 0f
     val decay = if (expanded) 4.3f else 4.8f
     val phase = 11.5f * t
@@ -83,6 +83,7 @@ internal fun Modifier.volumePanelEntrance(
     left: Boolean = false,
     bottomSheet: Boolean = false,
     centered: Boolean = false,
+    expansionClock: androidx.compose.runtime.State<Float>? = null,
 ): Modifier {
     if (!rememberVolumeMotion()) return this
     val onLeft = left == (LocalLayoutDirection.current == LayoutDirection.Ltr)
@@ -91,15 +92,18 @@ internal fun Modifier.volumePanelEntrance(
     val clock = remember(expanded) { Animatable(if (compact && !expanded) 1f else 0f) }
     LaunchedEffect(clock, visible) {
         // Freeze interrupted entrances while the host fades out.
-        if (visible && clock.value < 1f) {
+        if (expansionClock == null && visible && clock.value < 1f) {
             val duration = ((1f - clock.value) * VOLUME_ENTRANCE_MS).toInt().coerceAtLeast(1)
             clock.animateTo(1f, tween(duration, easing = LinearEasing))
         }
     }
     return graphicsLayer {
-        val t = clock.value
-        val distance = remaining(t, expanded)
-        alpha = opacity(t)
+        val t = expansionClock?.value ?: clock.value
+        val raw = remaining(t, expanded)
+        // The shared slider uses a width reveal for the first stroke. Keep the
+        // original scale spring for the rebound and all subsequent oscillations.
+        val distance = if (expansionClock != null && t < 0.25f) minOf(raw, 0f) else raw
+        alpha = if (expansionClock != null) 1f else opacity(t)
         if (bottomSheet) {
             translationY = 84.dp.toPx() * distance
         } else {

@@ -127,15 +127,21 @@ internal object PowerMenuMotion {
 
     @JvmStatic fun offset(time: Float) = 1f - response(time, 4.8f, 11.5f)
 
-    // Reserve room for the first spring peak, even in a short landscape window.
+    // Bound the whole spring stroke at its first peak instead of clipping individual
+    // frames against the window edge. The peak occurs at phase PI.
+    private val rebound = -offset((Math.PI / 11.5).toFloat())
     @JvmStatic fun scale(offset: Float, shrink: Float, size: Float, margin: Float): Float {
         if (size <= 0f) return 1f
-        return (1f - shrink * offset).coerceAtMost(1f + 2f * margin / size)
+        val amount = if (offset < 0f) minOf(shrink, 2f * margin / (size * rebound)) else shrink
+        return 1f - amount * offset
     }
 
     @JvmStatic fun travel(offset: Float, distance: Float, size: Float, margin: Float,
             scale: Float): Float {
-        val space = (margin + (1f - scale) * size / 2f).coerceAtLeast(0f)
+        if (offset == 0f) return 0f
+        val peak = if (offset < 0f) rebound else 1f
+        val scaleRoom = (1f - scale) * size / 2f
+        val space = (margin * kotlin.math.abs(offset) / peak + scaleRoom).coerceAtLeast(0f)
         return (distance * size * offset).coerceIn(-space, space)
     }
 
@@ -565,17 +571,20 @@ private fun GlobalActionsScreen(
                 exit = fadeOut(tween(250)) + scaleOut(targetScale = 0.95f)
             ) {
                 AnimatedContent(
-                    targetState = if (confirmation != null) GlobalActionsView.CONFIRMATION
-                        else currentView,
+                    targetState = (if (confirmation != null) GlobalActionsView.CONFIRMATION
+                        else currentView) to confirmation,
                     transitionSpec = {
-                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.9f))
-                            .togetherWith(fadeOut(tween(200)))
+                        // Keep the existing transition window, with one legible screen at a time.
+                        val enter = if (motion) fadeIn(tween(120, delayMillis = 100)) else fadeIn(tween(220))
+                        val leave = if (motion) fadeOut(tween(100)) else fadeOut(tween(200))
+                        (enter + scaleIn(initialScale = 0.9f))
+                            .togetherWith(leave)
                             .using(SizeTransform(clip = false))
                     },
                     label = "power_menu_screen"
-                ) { screen ->
+                ) { (screen, screenAction) ->
                     val clock = when {
-                        !motion || screen == GlobalActionsView.CONFIRMATION -> null
+                        !motion -> null
                         screen == GlobalActionsView.MAIN -> entrance.asState()
                         else -> {
                             // Each incoming submenu owns its clock. Returning to Main never
@@ -589,7 +598,7 @@ private fun GlobalActionsScreen(
                     }
                     CompositionLocalProvider(LocalPowerEntrance provides clock) {
                     when (screen) {
-                        GlobalActionsView.CONFIRMATION -> confirmation?.let { action ->
+                        GlobalActionsView.CONFIRMATION -> screenAction?.let { action ->
                             ConfirmationSliderView(
                                 title = if (action is RestartSystemUIAction) {
                                     stringResource(R.string.power_menu_choice_systemui)
@@ -622,7 +631,7 @@ private fun GlobalActionsScreen(
                                         }
                                     }
                                 },
-                                onCancel = dismissOrGoBack,
+                                onCancel = { if (confirmation == action) dismissOrGoBack() },
                                 trackColor = actionFill
                             )
                         }
@@ -1295,6 +1304,7 @@ private fun ConfirmationSliderView(
         Spacer(Modifier.height(32.dp))
         Text(
             text = title,
+            modifier = Modifier.actionEntrance(0),
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = titleColor,
             textAlign = TextAlign.Center
@@ -1304,6 +1314,7 @@ private fun ConfirmationSliderView(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(72.dp)
+                .actionEntrance(1)
                 .clip(RoundedCornerShape(36.dp))
                 .background(trackColor)
                 .border(menuCardBorder(), RoundedCornerShape(36.dp))
@@ -1379,6 +1390,7 @@ private fun ConfirmationSliderView(
         }
 
         TextButton(
+            modifier = Modifier.actionEntrance(2),
             onClick = {
                 cancelHaptic()
                 onCancel()
