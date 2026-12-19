@@ -3193,6 +3193,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 new OnBackAnimationCallback() {
                     @Override
                     public void onBackStarted(BackEvent backEvent) {
+                        if (mSpringEntrance != null) mSpringEntrance.end();
                         mBackStartY = backEvent.getTouchY();
                     }
 
@@ -3389,9 +3390,35 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             return popup;
         }
 
+        private void startSubmenuEntrance(@Nullable ViewGroup list) {
+            if (list == null || !motionEnabled()) return;
+            if (mSubmenuEntrance != null) mSubmenuEntrance.end();
+            float lift = 16f * getContext().getResources().getDisplayMetrics().density;
+            ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+            mSubmenuEntrance = animator;
+            animator.setDuration(1260);
+            animator.setInterpolator(new android.view.animation.LinearInterpolator());
+            animator.addUpdateListener(a -> animateItems(list, a.getAnimatedFraction(), 1f, lift));
+            animator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animation == mSubmenuEntrance) mSubmenuEntrance = null;
+                }
+            });
+            animator.start();
+        }
+
+        private void animateDialogItems(Dialog dialog) {
+            View flow = dialog.findViewById(com.android.systemui.res.R.id.power_flow);
+            if (flow != null && flow.getParent() instanceof ViewGroup) {
+                startSubmenuEntrance((ViewGroup) flow.getParent());
+            }
+        }
+
         public void showPowerOptionsMenu() {
             mPowerOptionsDialog = GlobalActionsPowerDialog.create(mContext, mPowerOptionsAdapter);
             mPowerOptionsDialog.show();
+            animateDialogItems(mPowerOptionsDialog);
         }
 
         public void showRestartOptionsMenu() {
@@ -3404,11 +3431,13 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         protected void showPowerOverflowMenu() {
             mOverflowPopup = createPowerOverflowPopup();
             mOverflowPopup.show();
+            startSubmenuEntrance(mOverflowPopup.getListView());
         }
 
         public void showUsersMenu() {
             mUsersDialog = GlobalActionsPowerDialog.create(mContext, mUsersAdapter);
             mUsersDialog.show();
+            animateDialogItems(mUsersDialog);
         }
 
         protected int getLayoutResource() {
@@ -3628,6 +3657,49 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         @Nullable private ValueAnimator mSpringEntrance;
+        @Nullable private ValueAnimator mSubmenuEntrance;
+
+        private boolean motionEnabled() {
+            return ValueAnimator.areAnimatorsEnabled()
+                    && android.provider.Settings.Secure.getIntForUser(
+                            getContext().getContentResolver(), "lunaris_power_menu_animations",
+                            1, android.os.UserHandle.USER_CURRENT) != 0;
+        }
+
+        private void applySpringEntrance(float time, float alpha, float lift) {
+            View panel = mGlobalActionsLayout;
+            float offset = PowerMenuMotion.offset(time);
+            float dx = Math.max(0, Math.min(panel.getLeft(), mContainer.getWidth() - panel.getRight()));
+            float dy = Math.max(0, Math.min(panel.getTop(), mContainer.getHeight() - panel.getBottom()));
+            float width = panel.getWidth();
+            float height = panel.getHeight();
+            float sx = PowerMenuMotion.scale(offset, 0.32f, width, dx);
+            float sy = PowerMenuMotion.scale(offset, 0.21f, height, dy);
+            panel.setScaleX(sx);
+            panel.setScaleY(sy);
+            panel.setTranslationX(PowerMenuMotion.travel(offset, 0.556f, width, dx, sx));
+            panel.setTranslationY(PowerMenuMotion.travel(offset, -0.115f, height, dy, sy));
+
+            animateItems(panel.findViewById(R.id.list), time, alpha, lift);
+        }
+
+        private void animateItems(ViewGroup list, float time, float alpha, float lift) {
+            if (list == null) return;
+            int index = 0;
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View item = list.getChildAt(i);
+                // The constraint layout also contains a Flow helper.
+                if (item.getVisibility() != View.VISIBLE
+                        || item.getId() == com.android.systemui.res.R.id.list_flow
+                        || item.getId() == com.android.systemui.res.R.id.power_flow) continue;
+                float t = PowerMenuMotion.itemTime(time, index++);
+                float remaining = PowerMenuMotion.itemOffset(t);
+                item.setAlpha(alpha * Math.min(1f, t / 0.45f));
+                item.setScaleX(1f - 0.18f * remaining);
+                item.setScaleY(1f - 0.18f * remaining);
+                item.setTranslationY(lift * remaining);
+            }
+        }
 
         /** Run either the enter or exit animation, then run {@code then}. */
         private void startAnimation(boolean isEnter, @Nullable Runnable then) {
@@ -3636,10 +3708,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             }
             ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
 
-            final boolean springEnter = isEnter && ValueAnimator.areAnimatorsEnabled()
-                    && android.provider.Settings.Secure.getIntForUser(
-                            getContext().getContentResolver(), "lunaris_power_menu_animations",
-                            1, android.os.UserHandle.USER_CURRENT) != 0;
+            final boolean springEnter = isEnter && motionEnabled();
 
             // Note: these specs should be the same as in popup_enter_material and
             // popup_exit_material.
@@ -3663,6 +3732,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             Window window = getWindow();
             int rotation = window.getWindowManager().getDefaultDisplay().getRotation();
             boolean blurSupported = AxWindowBlurController.supportsBlur();
+            float lift = 20f * resources.getDisplayMetrics().density;
 
             animator.addUpdateListener(valueAnimator -> {
                 float progress = (float) valueAnimator.getAnimatedValue();
@@ -3670,11 +3740,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 float alpha = isEnter ? progress : 1 - progress;
                 if (springEnter) {
                     alpha = Math.min(1f, progress / 0.35f);
-                    float offset = progress >= 1f ? 0f : (float) (Math.exp(-4.8 * progress)
-                            * (Math.cos(11.5 * progress) + 4.8 / 11.5 * Math.sin(11.5 * progress)));
-                    mGlobalActionsLayout.setScaleX(1f - 0.32f * offset);
-                    mGlobalActionsLayout.setScaleY(1f - 0.21f * offset);
-                    progress = 1f - offset;
+                    mGlobalActionsLayout.setAlpha(blurSupported ? 1f : alpha);
+                    applySpringEntrance(progress, blurSupported ? alpha : 1f, lift);
+                    mScrimView.setAlpha(alpha);
+                    window.setDimAmount(mWindowDimAmount * alpha);
+                    return;
                 }
                 if (blurSupported) {
                     mGlobalActionsLayout.setAlpha(1f);
@@ -3709,6 +3779,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 @Override
                 public void onAnimationEnd(Animator animation) {
                     if (animation == mSpringEntrance) {
+                        applySpringEntrance(1f, 1f, lift);
                         mSpringEntrance = null;
                     }
                     if (then != null) {
@@ -3769,6 +3840,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         private void animateMenuChange(MultiListAdapter adapter, float startTranslationX) {
+            if (mSpringEntrance != null) mSpringEntrance.end();
             resetMenuTransition();
             mGlobalActionsLayout.setAdapter(adapter);
             mGlobalActionsLayout.updateList();
@@ -3779,6 +3851,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             }
             int duration = getContext().getResources().getInteger(
                     R.integer.config_activityShortDur);
+            if (adapter == mRestartOptionsAdapter && motionEnabled()) {
+                startSubmenuEntrance(list);
+                return;
+            }
             list.setTranslationX(startTranslationX);
             list.animate()
                     .translationX(0f)
@@ -3797,6 +3873,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         private void resetMenuTransition() {
+            if (mSubmenuEntrance != null) {
+                mSubmenuEntrance.end();
+                mSubmenuEntrance = null;
+            }
             ViewGroup list = findViewById(R.id.list);
             if (list == null) {
                 return;

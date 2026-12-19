@@ -57,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
@@ -119,23 +118,45 @@ private const val ENTRANCE_MS = 1260
 // Share one frame clock across the panel and actions. Only layers read it during motion.
 private val LocalPowerEntrance = staticCompositionLocalOf<State<Float>?> { null }
 
-private fun response(t: Float, decay: Float, frequency: Float): Float {
-    if (t >= 1f) return 1f
-    return 1f - exp(-decay * t) *
-        (cos(frequency * t) + decay / frequency * sin(frequency * t))
+internal object PowerMenuMotion {
+    private fun response(t: Float, decay: Float, frequency: Float): Float {
+        if (t >= 1f) return 1f
+        return 1f - exp(-decay * t) *
+            (cos(frequency * t) + decay / frequency * sin(frequency * t))
+    }
+
+    @JvmStatic fun offset(time: Float) = 1f - response(time, 4.8f, 11.5f)
+
+    // Reserve room for the first spring peak, even in a short landscape window.
+    @JvmStatic fun scale(offset: Float, shrink: Float, size: Float, margin: Float): Float {
+        if (size <= 0f) return 1f
+        return (1f - shrink * offset).coerceAtMost(1f + 2f * margin / size)
+    }
+
+    @JvmStatic fun travel(offset: Float, distance: Float, size: Float, margin: Float,
+            scale: Float): Float {
+        val space = (margin + (1f - scale) * size / 2f).coerceAtLeast(0f)
+        return (distance * size * offset).coerceIn(-space, space)
+    }
+
+    @JvmStatic fun itemTime(time: Float, index: Int): Float {
+        val delay = 100 + 120 * index.coerceAtMost(4)
+        return ((time * ENTRANCE_MS - delay) / 660f).coerceIn(0f, 1f)
+    }
+
+    @JvmStatic fun itemOffset(t: Float) = 1f - response(t, 5f, 10f)
 }
 
 @Composable
-private fun Modifier.actionEntrance(index: Int): Modifier {
+private fun Modifier.actionEntrance(index: Int, lift: Int = 20): Modifier {
     val clock = LocalPowerEntrance.current ?: return this
     return graphicsLayer {
-        val delay = 100 + 120 * index.coerceAtMost(4)
-        val t = ((clock.value * ENTRANCE_MS - delay) / 660f).coerceIn(0f, 1f)
-        val progress = response(t, 5f, 10f)
+        val t = PowerMenuMotion.itemTime(clock.value, index)
+        val offset = PowerMenuMotion.itemOffset(t)
         alpha = (t / 0.45f).coerceAtMost(1f)
-        scaleX = 0.82f + 0.18f * progress
+        scaleX = 1f - 0.18f * offset
         scaleY = scaleX
-        translationY = 20.dp.toPx() * (1f - progress)
+        translationY = lift.dp.toPx() * offset
     }
 }
 
@@ -522,33 +543,50 @@ private fun GlobalActionsScreen(
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             detectTapGestures { onBackdropTap() }
         })
-        Box(
+        BoxWithConstraints(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.Center
         ) {
+            val availableWidth = constraints.maxWidth
+            val availableHeight = constraints.maxHeight
+            // Transform the entire fade layer so its bounds move with the panel.
             AnimatedVisibility(
+                modifier = if (!motion) Modifier else Modifier.graphicsLayer {
+                    val offset = PowerMenuMotion.offset(entrance.value)
+                    val dx = ((availableWidth - size.width) / 2f).coerceAtLeast(0f)
+                    val dy = ((availableHeight - size.height) / 2f).coerceAtLeast(0f)
+                    scaleX = PowerMenuMotion.scale(offset, 0.32f, size.width, dx)
+                    scaleY = PowerMenuMotion.scale(offset, 0.21f, size.height, dy)
+                    translationX = PowerMenuMotion.travel(offset, 0.556f, size.width, dx, scaleX)
+                    translationY = PowerMenuMotion.travel(offset, -0.115f, size.height, dy, scaleY)
+                },
                 visibleState = visibleState,
                 enter = if (motion) fadeIn(tween(440)) else fadeIn(tween(300)) + scaleIn(initialScale = 0.95f),
                 exit = fadeOut(tween(250)) + scaleOut(targetScale = 0.95f)
             ) {
                 AnimatedContent(
-                    modifier = if (!motion) Modifier else Modifier.graphicsLayer {
-                        val progress = response(entrance.value, 4.8f, 11.5f)
-                        transformOrigin = TransformOrigin(0.83f, 0.43f)
-                        scaleX = 0.68f + 0.32f * progress
-                        scaleY = 0.79f + 0.21f * progress
-                        translationX = size.width * 0.45f * (1f - progress)
-                        translationY = -size.height * 0.13f * (1f - progress)
-                    },
                     targetState = if (confirmation != null) GlobalActionsView.CONFIRMATION
                         else currentView,
                     transitionSpec = {
                         (fadeIn(tween(220)) + scaleIn(initialScale = 0.9f))
                             .togetherWith(fadeOut(tween(200)))
+                            .using(SizeTransform(clip = false))
                     },
                     label = "power_menu_screen"
                 ) { screen ->
-                    val clock = if (motion && screen == GlobalActionsView.MAIN) entrance.asState() else null
+                    val clock = when {
+                        !motion || screen == GlobalActionsView.CONFIRMATION -> null
+                        screen == GlobalActionsView.MAIN -> entrance.asState()
+                        else -> {
+                            // Each incoming submenu owns its clock. Returning to Main never
+                            // restarts the panel or its actions.
+                            val items = remember(screen) { Animatable(0f) }
+                            LaunchedEffect(items) {
+                                items.animateTo(1f, tween(ENTRANCE_MS, easing = LinearEasing))
+                            }
+                            items.asState()
+                        }
+                    }
                     CompositionLocalProvider(LocalPowerEntrance provides clock) {
                     when (screen) {
                         GlobalActionsView.CONFIRMATION -> confirmation?.let { action ->
@@ -773,6 +811,7 @@ private fun RestartChoiceMenu(
                     restartChoice(action)
                 }
                 RestartChoiceRow(
+                    index = index,
                     icon = choice.icon,
                     label = stringResource(choice.label),
                     description = stringResource(choice.description),
@@ -833,12 +872,12 @@ private fun RestartOptionsGrid(
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
-            actions.chunked(2).forEach { rowActions ->
+            actions.chunked(2).forEachIndexed { rowIndex, rowActions ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    rowActions.forEach { action ->
+                    rowActions.forEachIndexed { column, action ->
                         val choice = restartChoice(action)
                         Surface(
                             enabled = action.isEnabled(),
@@ -846,7 +885,8 @@ private fun RestartOptionsGrid(
                                 haptic()
                                 onActionClick(action)
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 100.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 100.dp)
+                                .actionEntrance(rowIndex * 2 + column),
                             shape = RoundedCornerShape(24.dp),
                             color = actionFill
                         ) {
@@ -897,6 +937,7 @@ private fun RestartOptionsGrid(
 
 @Composable
 private fun RestartChoiceRow(
+    index: Int,
     icon: ImageVector,
     label: String,
     description: String,
@@ -913,7 +954,7 @@ private fun RestartChoiceRow(
         },
         modifier = Modifier
             .fillMaxWidth()
-            .height(72.dp),
+            .height(72.dp).actionEntrance(index),
         shape = RoundedCornerShape(24.dp),
         color = actionFill
     ) {
@@ -978,8 +1019,9 @@ private fun ActionMenu(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            actions.forEach { action ->
-                PillActionRow(action, { onActionClick(action) }, actionFill = actionFill)
+            actions.forEachIndexed { index, action ->
+                PillActionRow(action, { onActionClick(action) },
+                    modifier = Modifier.actionEntrance(index), actionFill = actionFill)
             }
             TextButton(onClick = onBack) { Text(stringResource(R.string.cancel)) }
         }
@@ -1353,6 +1395,7 @@ private fun ConfirmationSliderView(
 
 @Composable
 private fun TwoWaySlider(
+    index: Int,
     upLabel: String?,
     downLabel: String?,
     color: Color,
@@ -1392,7 +1435,7 @@ private fun TwoWaySlider(
     }
 
     Column(
-        modifier = modifier.width(140.dp).semantics(mergeDescendants = true) {
+        modifier = modifier.width(140.dp).actionEntrance(index).semantics(mergeDescendants = true) {
             customActions = accessibilityActions
         },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1476,7 +1519,8 @@ private fun TwoWaySlider(
                     .background(color, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+                Icon(icon, contentDescription = null, tint = Color.White,
+                    modifier = Modifier.size(32.dp).actionEntrance(index + 1, lift = 5))
             }
         }
         SliderDirectionLabel(downLabel, up = false)
@@ -1523,9 +1567,10 @@ private fun SliderPowerMenu(
 
     Column(
         modifier = Modifier
-            .padding(16.dp)
+            .padding(horizontal = 16.dp)
             .pointerInput(Unit) { detectTapGestures { } }
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
@@ -1536,9 +1581,10 @@ private fun SliderPowerMenu(
             color = Color.White
         )
 
-        Row(modifier = Modifier.actionEntrance(0), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (restart != null || shutdown != null) {
                 TwoWaySlider(
+                    index = 0,
                     upLabel = restart?.let { getActionLabel(it, context, confirmation = true) },
                     downLabel = shutdown?.let { getActionLabel(it, context) },
                     color = VividRed,
@@ -1549,6 +1595,7 @@ private fun SliderPowerMenu(
             }
             if (systemUi != null || recovery != null) {
                 TwoWaySlider(
+                    index = 1,
                     upLabel = systemUi?.let { getActionLabel(it, context) },
                     downLabel = recovery?.let { getActionLabel(it, context) },
                     color = Color(0xFF4285F4),
@@ -1560,17 +1607,17 @@ private fun SliderPowerMenu(
         }
 
         if (onRestartOptions != null) {
-            Button(onClick = onRestartOptions, modifier = Modifier.actionEntrance(1)) {
+            Button(onClick = onRestartOptions, modifier = Modifier.actionEntrance(2)) {
                 Text(stringResource(R.string.power_menu_restart_options))
             }
         }
         if (onMoreActions != null) {
-            Button(onClick = onMoreActions, modifier = Modifier.actionEntrance(2)) { Text(stringResource(R.string.power_menu_more_actions)) }
+            Button(onClick = onMoreActions, modifier = Modifier.actionEntrance(3)) { Text(stringResource(R.string.power_menu_more_actions)) }
         }
         if (emergency != null) {
             TextButton(
                 shape = RoundedCornerShape(50),
-                modifier = Modifier.height(44.dp).actionEntrance(3),
+                modifier = Modifier.height(44.dp).actionEntrance(4),
                 onClick = { onClick(emergency) },
                 colors = ButtonDefaults.buttonColors(containerColor = VividRed, contentColor = Color.White)
             ) {
