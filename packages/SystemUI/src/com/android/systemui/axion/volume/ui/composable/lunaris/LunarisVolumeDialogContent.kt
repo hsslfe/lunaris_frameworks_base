@@ -16,6 +16,8 @@
 
 package com.android.systemui.axion.volume.ui.composable.lunaris
 
+import com.android.systemui.volume.volumeEntrance
+import com.android.systemui.volume.rememberVolumeMotion
 import com.android.systemui.volume.dialog.sliders.ui.compose.LocalVolumeAccentBrush
 import android.content.res.Configuration
 import android.media.AudioManager
@@ -61,12 +63,13 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
     val isLeft = uiState.isLeftSide
     val isExpanded = uiState.isExpanded
 
+    val motion = rememberVolumeMotion(isVisible)
     var animateIn by remember { mutableStateOf(false) }
     LaunchedEffect(isVisible) { animateIn = isVisible }
 
     val visibilityProgress by animateFloatAsState(
         targetValue = if (animateIn && isVisible) 1f else 0f,
-        animationSpec = tween(LunarisAnimDuration, easing = FastOutSlowInEasing),
+        animationSpec = if (motion) androidx.compose.animation.core.snap() else tween(LunarisAnimDuration, easing = FastOutSlowInEasing),
         label = "lunaris_visibility"
     )
 
@@ -93,7 +96,12 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
     var showCollapsed by remember { mutableStateOf(!isExpanded) }
     var showExpanded by remember { mutableStateOf(isExpanded) }
 
-    LaunchedEffect(isExpanded) {
+    LaunchedEffect(isExpanded, motion) {
+        if (motion) {
+            showCollapsed = !isExpanded
+            showExpanded = isExpanded
+            return@LaunchedEffect
+        }
         if (isExpanded) {
             showCollapsed = false
             delay(LunarisAnimDuration.toLong())
@@ -116,16 +124,18 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
     ) {
         AnimatedVisibility(
             visible = showCollapsed,
-            enter = slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
-            exit = slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
+            modifier = Modifier.volumeEntrance(isVisible && showCollapsed, expanded = false, left = isLeft),
+            enter = if (motion) androidx.compose.animation.EnterTransition.None else slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
+            exit = if (motion) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
         ) {
             LunarisCollapsedPanel(viewModel)
         }
 
         AnimatedVisibility(
             visible = showExpanded,
-            enter = slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
-            exit = slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
+            modifier = Modifier.volumeEntrance(isVisible && showExpanded, expanded = true, left = isLeft),
+            enter = if (motion) androidx.compose.animation.EnterTransition.None else slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
+            exit = if (motion) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
         ) {
             LunarisExpandedPanel(viewModel)
         }
@@ -147,7 +157,7 @@ private fun LunarisCollapsedPanel(viewModel: AxionVolumeDialogViewModel) {
     ) {
         AxBlurSurface(
             modifier = Modifier
-                .size(LunarisPanelWidth),
+                .size(LunarisPanelWidth).volumeEntrance(item = 0),
             shape = CircleShape,
             cornerRadius = LunarisPanelWidth / 2,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -166,7 +176,7 @@ private fun LunarisCollapsedPanel(viewModel: AxionVolumeDialogViewModel) {
         if (streamModel != null) {
             AxBlurSurface(
                 modifier = Modifier
-                    .width(LunarisPanelWidth)
+                    .width(LunarisPanelWidth).volumeEntrance(item = 1)
                     .wrapContentHeight(),
                 shape = RoundedCornerShape(LunarisPanelCornerRadius),
                 cornerRadius = LunarisPanelCornerRadius,

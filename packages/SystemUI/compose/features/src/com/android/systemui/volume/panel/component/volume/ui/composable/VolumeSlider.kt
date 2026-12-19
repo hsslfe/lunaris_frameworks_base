@@ -16,6 +16,9 @@
 
 package com.android.systemui.volume.panel.component.volume.ui.composable
 
+import com.android.systemui.volume.rememberVolumeMotion
+import com.android.systemui.volume.VolumeLevelSpring
+import com.android.systemui.volume.ui.compose.slider.volumeLevelSpec
 import com.android.systemui.volume.panel.ui.composable.LocalPanelGradientEnd
 import com.android.systemui.volume.panel.ui.composable.LocalPanelGradientBrush
 import androidx.compose.foundation.background
@@ -28,6 +31,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -163,6 +167,7 @@ fun VolumeSlider(
                     .height(dimensions.thumbHeight))
             } else {
                 Slider(
+                    animationSpec = volumeLevelSpec(),
                     value = state.value,
                     valueRange = state.valueRange,
                     onValueChanged = onValueChange,
@@ -355,8 +360,9 @@ private fun LegacyVolumeSlider(
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
-    val value by valueState(state)
     val interactionSource = remember { MutableInteractionSource() }
+    val dragging by interactionSource.collectIsDraggedAsState()
+    val value by valueState(state, dragging)
     val hapticsViewModel: SliderHapticsViewModel? =
         setUpHapticsViewModel(
             value,
@@ -454,13 +460,18 @@ private fun LegacyVolumeSlider(
 }
 
 @Composable
-private fun valueState(state: SliderState): State<Float> {
+private fun valueState(state: SliderState, dragging: Boolean): State<Float> {
     var prevState by remember { mutableStateOf(state) }
     // Don't animate slider value when receive the first value and when changing isEnabled state
     val shouldSkipAnimation =
         prevState is SliderState.Empty || prevState.isEnabled != state.isEnabled
     val value =
-        if (shouldSkipAnimation) remember { mutableFloatStateOf(state.value) }
+        if (shouldSkipAnimation || dragging) androidx.compose.runtime.rememberUpdatedState(state.value)
+        else if (rememberVolumeMotion()) animateFloatAsState(
+            targetValue = state.value,
+            animationSpec = VolumeLevelSpring,
+            label = "Volume level"
+        )
         else animateFloatAsState(targetValue = state.value, label = "VolumeSliderValueAnimation")
     prevState = state
     return value

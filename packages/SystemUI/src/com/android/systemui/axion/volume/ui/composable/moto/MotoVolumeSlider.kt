@@ -18,6 +18,7 @@
 
 package com.android.systemui.axion.volume.ui.composable.moto
 
+import com.android.systemui.volume.ui.compose.slider.volumeLevelSpec
 import android.media.AudioManager
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -226,6 +227,7 @@ private fun MotoVolumeSlider(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Slider(
+            animationSpec = volumeLevelSpec(),
             value = value.coerceIn(0f, 1f),
             valueRange = 0f..1f,
             onValueChanged = {

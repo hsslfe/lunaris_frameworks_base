@@ -16,6 +16,8 @@
 
 package com.android.systemui.axion.volume.ui.composable
 
+import com.android.systemui.volume.volumeEntrance
+import com.android.systemui.volume.rememberVolumeMotion
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.view.HapticFeedbackConstants
@@ -68,6 +70,7 @@ fun AxionVolumeDialogContent(
     val isLeft = uiState.isLeftSide
     val isExpanded = uiState.isExpanded
 
+    val motion = rememberVolumeMotion(isVisible)
     var animateIn by remember { mutableStateOf(false) }
     
     LaunchedEffect(isVisible) {
@@ -76,7 +79,7 @@ fun AxionVolumeDialogContent(
 
     val visibilityProgress by animateFloatAsState(
         targetValue = if (animateIn && isVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = DialogAnimDuration, easing = FastOutSlowInEasing),
+        animationSpec = if (motion) androidx.compose.animation.core.snap() else tween(DialogAnimDuration, easing = FastOutSlowInEasing),
         label = "visibility"
     )
 
@@ -102,7 +105,12 @@ fun AxionVolumeDialogContent(
     var showCollapsed by remember { mutableStateOf(!isExpanded) }
     var showExpanded by remember { mutableStateOf(isExpanded) }
 
-    LaunchedEffect(isExpanded) {
+    LaunchedEffect(isExpanded, motion) {
+        if (motion) {
+            showCollapsed = !isExpanded
+            showExpanded = isExpanded
+            return@LaunchedEffect
+        }
         if (isExpanded) {
             showCollapsed = false
             delay(DialogAnimDuration.toLong())
@@ -127,11 +135,12 @@ fun AxionVolumeDialogContent(
     ) {
         AnimatedVisibility(
             visible = showCollapsed,
-            enter = slideInHorizontally(
+            modifier = Modifier.volumeEntrance(isVisible && showCollapsed, expanded = false, left = isLeft),
+            enter = if (motion) androidx.compose.animation.EnterTransition.None else slideInHorizontally(
                 initialOffsetX = { slideDirection * it },
                 animationSpec = tween(DialogAnimDuration)
             ),
-            exit = slideOutHorizontally(
+            exit = if (motion) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(
                 targetOffsetX = { slideDirection * it },
                 animationSpec = tween(DialogAnimDuration)
             )
@@ -141,11 +150,12 @@ fun AxionVolumeDialogContent(
 
         AnimatedVisibility(
             visible = showExpanded,
-            enter = slideInHorizontally(
+            modifier = Modifier.volumeEntrance(isVisible && showExpanded, expanded = true, left = isLeft),
+            enter = if (motion) androidx.compose.animation.EnterTransition.None else slideInHorizontally(
                 initialOffsetX = { slideDirection * it },
                 animationSpec = tween(DialogAnimDuration)
             ),
-            exit = slideOutHorizontally(
+            exit = if (motion) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(
                 targetOffsetX = { slideDirection * it },
                 animationSpec = tween(DialogAnimDuration)
             )
@@ -168,7 +178,7 @@ private fun CollapsedVolumeDialog(viewModel: AxionVolumeDialogViewModel) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AxBlurSurface(
-            modifier = Modifier.size(VolumeButtonsSize),
+            modifier = Modifier.size(VolumeButtonsSize).volumeEntrance(item = 0),
             shape = RoundedCornerShape(cornerRadius),
             cornerRadius = cornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -187,7 +197,7 @@ private fun CollapsedVolumeDialog(viewModel: AxionVolumeDialogViewModel) {
 
         AxBlurSurface(
             modifier = Modifier
-                .width(SliderWidthCollapsed),
+                .width(SliderWidthCollapsed).volumeEntrance(item = 1),
             shape = RoundedCornerShape(cornerRadius),
             cornerRadius = cornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -251,7 +261,7 @@ private fun ExpandedVolumeDialog(viewModel: AxionVolumeDialogViewModel) {
 
     val collapseButton = @Composable {
         AxBlurSurface(
-            modifier = Modifier.size(VolumeButtonsSize),
+            modifier = Modifier.size(VolumeButtonsSize).volumeEntrance(item = 4),
             shape = CircleShape,
             cornerRadius = VolumeButtonsSize / 2,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -325,7 +335,7 @@ private fun ExpandedPanelContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().volumeEntrance(item = 0).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

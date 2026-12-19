@@ -16,6 +16,7 @@
 
 package com.android.systemui.volume.dialog.sliders.ui
 
+import com.android.systemui.volume.ui.compose.slider.volumeLevelSpec
 import com.android.systemui.volume.dialog.sliders.ui.compose.rememberVolumeGradient
 import android.os.UserHandle
 import android.provider.Settings
@@ -134,6 +135,7 @@ private fun VolumeDialogSlider(
     val thumbColorOverride = gradient?.startColor
 
     Slider(
+        animationSpec = volumeLevelSpec(),
         value = sliderStateModel.value,
         valueRange = sliderStateModel.valueRange,
         onValueChanged = { value ->

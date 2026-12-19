@@ -675,12 +675,15 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
                         (isWindowGravityLeft() ? -1 : 1) * mDialogView.getWidth() / 2.0f);
             }
             mDialogView.setAlpha(0);
+            final boolean motion = VolumeMotionKt.volumeMotionEnabled(mContext);
             mDialogView.animate()
                     .alpha(1)
                     .translationX(0)
-                    .setDuration(mDialogShowAnimationDurationMs)
+                    .setDuration(motion ? 840 : mDialogShowAnimationDurationMs)
                     .setListener(getJankListener(getDialogView(), TYPE_SHOW, mDialogTimeoutMillis))
-                    .setInterpolator(new SystemUIInterpolators.LogDecelerateInterpolator())
+                    .setInterpolator(motion
+                            ? new android.view.animation.OvershootInterpolator(1.5f)
+                            : new SystemUIInterpolators.LogDecelerateInterpolator())
                     .withEndAction(() -> {
                         if (!Prefs.getBoolean(mContext, Prefs.Key.TOUCHED_RINGER_TOGGLE, false)) {
                             if (mRingerIcon != null) {
@@ -2631,7 +2634,11 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
                     row.deliverOnProgressChangedHaptics(false, newProgress);
                 }
                 row.animTargetProgress = newProgress;
-                row.anim.setDuration(UPDATE_ANIMATION_DURATION);
+                final boolean motion = VolumeMotionKt.volumeMotionEnabled(mContext);
+                row.anim.setInterpolator(motion
+                        ? new android.view.animation.OvershootInterpolator(1.35f)
+                        : new DecelerateInterpolator());
+                row.anim.setDuration(motion ? 520 : UPDATE_ANIMATION_DURATION);
                 row.anim.start();
             } else {
                 // update slider directly to clamped value

@@ -16,6 +16,9 @@
 
 package com.android.systemui.axion.volume.ui.composable
 
+import com.android.systemui.volume.volumeEntrance
+import com.android.systemui.volume.VolumeLevelSpring
+import com.android.systemui.volume.rememberVolumeMotion
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -171,15 +174,16 @@ fun VolumeSlider(
         }
     }
 
-    val animatedValue by remember {
-        derivedStateOf { if (isDragging) sliderValue else sliderValue }
-    }.let { derived ->
-        animateFloatAsState(
-            targetValue = derived.value,
-            animationSpec = if (isDragging) snap() else tween(50),
-            label = "v"
-        )
-    }
+    val motion = rememberVolumeMotion()
+    val animatedValue by animateFloatAsState(
+        targetValue = sliderValue,
+        animationSpec = when {
+            isDragging -> snap()
+            motion -> VolumeLevelSpring
+            else -> tween(50)
+        },
+        label = "Volume level"
+    )
 
     val fillBrush = LocalVolumeFillBrush.current ?: SolidColor(MaterialTheme.colorScheme.primary)
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -317,7 +321,7 @@ fun VolumeSlider(
                         }
 
                         val minHeight = w
-                        val ph = minHeight + (h - minHeight) * animatedValue
+                        val ph = minHeight + (h - minHeight) * animatedValue.coerceIn(0f, 1f)
                         inset(0f, h - ph, 0f, 0f) {
                             drawRoundRect(fillBrush, cornerRadius = CornerRadius(w / 2f))
                         }
@@ -365,16 +369,20 @@ fun VolumeSlidersRow(
             ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            sliderItems.forEach { item ->
+            sliderItems.forEachIndexed { index, item ->
                 when (item) {
                     is VolumeSliderItem.Stream -> {
                         key(item.model.streamType) {
-                            SliderColumn(item.model, viewModel, sliderHeight, iconSize, showPercentage)
+                            Box(Modifier.volumeEntrance(item = index)) {
+                                SliderColumn(item.model, viewModel, sliderHeight, iconSize, showPercentage)
+                            }
                         }
                     }
                     is VolumeSliderItem.AppVolume -> {
                         key(item.model.packageName) {
-                            AppVolumeSlider(item.model, viewModel, sliderHeight, iconSize, showPercentage)
+                            Box(Modifier.volumeEntrance(item = index)) {
+                                AppVolumeSlider(item.model, viewModel, sliderHeight, iconSize, showPercentage)
+                            }
                         }
                     }
                 }

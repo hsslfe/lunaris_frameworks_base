@@ -16,6 +16,7 @@
 
 package com.android.systemui.volume.panel.component.volume.ui.composable
 
+import com.android.systemui.volume.volumeEntrance
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -95,7 +96,7 @@ fun ColumnVolumeSliders(
 
             VolumeSlider(
                 modifier =
-                    Modifier.thenIf(!Flags.volumeRedesign()) {
+                    Modifier.volumeEntrance(item = 0).thenIf(!Flags.volumeRedesign()) {
                             Modifier.padding(end = { sliderPadding.roundToPx() })
                         }
                         .fillMaxWidth(),
@@ -172,6 +173,7 @@ fun ColumnVolumeSliders(
                         VolumeSlider(
                             modifier =
                                 Modifier.fillMaxWidth()
+                                    .volumeEntrance(item = index)
                                     .animateEnterExit(
                                         enter =
                                             enterTransition(

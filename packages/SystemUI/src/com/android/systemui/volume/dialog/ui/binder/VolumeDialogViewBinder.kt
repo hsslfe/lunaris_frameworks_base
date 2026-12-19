@@ -16,6 +16,7 @@
 
 package com.android.systemui.volume.dialog.ui.binder
 
+import com.android.systemui.volume.volumeMotionEnabled
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Rect
@@ -216,11 +217,20 @@ constructor(
         dialog: Dialog,
         visibilityModel: Flow<VolumeDialogVisibilityModel>,
     ) {
+        val motion = view.context.volumeMotionEnabled()
         fun applyProgress(fraction: Float) {
             val gravity = dialog.window?.attributes?.gravity ?: Gravity.RIGHT
             val absoluteGravity = Gravity.getAbsoluteGravity(gravity, view.layoutDirection)
             val isLeft = (absoluteGravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.LEFT
             view.applyAnimationProgress(fraction, isLeft)
+            if (motion) {
+                view.alpha = (fraction * 1.25f).coerceIn(0f, 1f)
+                view.pivotX = if (isLeft) 0f else view.width.toFloat()
+                view.pivotY = view.height * 0.43f
+                view.scaleX = 0.68f + 0.32f * fraction
+                view.scaleY = 0.79f + 0.21f * fraction
+                view.translationX *= 0.55f
+            }
         }
         applyProgress(FRACTION_HIDE)
         val animationValueHolder = FloatValueHolder(FRACTION_HIDE)
@@ -244,7 +254,13 @@ constructor(
                         junkListener?.let(animation::removeUpdateListener)
                         junkListener =
                             jankListenerFactory.show(view).also(animation::addUpdateListener)
-                        animation.suspendAnimate(FRACTION_SHOW)
+                        if (motion) {
+                            // Let dismissal retarget the spring even during the entrance.
+                            animation.spring.setStiffness(100f).setDampingRatio(0.42f)
+                            animation.animateToFinalPosition(FRACTION_SHOW)
+                        } else {
+                            animation.suspendAnimate(FRACTION_SHOW)
+                        }
                     }
 
                     is VolumeDialogVisibilityModel.Dismissed -> {
@@ -252,6 +268,10 @@ constructor(
                         junkListener?.let(animation::removeUpdateListener)
                         junkListener =
                             jankListenerFactory.dismiss(view).also(animation::addUpdateListener)
+                        if (motion) {
+                            animation.spring.setStiffness(SPRING_STIFFNESS)
+                                .setDampingRatio(SPRING_DAMPING_RATIO)
+                        }
                         animation.suspendAnimate(FRACTION_HIDE)
                         dialog.dismiss()
                     }
