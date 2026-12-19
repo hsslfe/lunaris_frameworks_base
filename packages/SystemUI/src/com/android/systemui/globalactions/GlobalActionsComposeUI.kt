@@ -574,28 +574,26 @@ private fun GlobalActionsScreen(
                     targetState = (if (confirmation != null) GlobalActionsView.CONFIRMATION
                         else currentView) to confirmation,
                     transitionSpec = {
-                        // Keep the existing transition window, with one legible screen at a time.
-                        val enter = if (motion) fadeIn(tween(120, delayMillis = 100)) else fadeIn(tween(220))
-                        val leave = if (motion) fadeOut(tween(100)) else fadeOut(tween(200))
-                        (enter + scaleIn(initialScale = 0.9f))
-                            .togetherWith(leave)
+                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.9f))
+                            .togetherWith(fadeOut(tween(200)))
                             .using(SizeTransform(clip = false))
                     },
                     label = "power_menu_screen"
                 ) { (screen, screenAction) ->
-                    val clock = when {
-                        !motion -> null
-                        screen == GlobalActionsView.MAIN -> entrance.asState()
-                        else -> {
-                            // Each incoming submenu owns its clock. Returning to Main never
-                            // restarts the panel or its actions.
-                            val items = remember(screen) { Animatable(0f) }
-                            LaunchedEffect(items) {
+                    // The panel opens once. Each screen owns its action animation,
+                    // including Main when it returns during an unfinished crossfade.
+                    val clock = if (motion) {
+                        val items = remember(screen) { Animatable(0f) }
+                        val active = screen != GlobalActionsView.MAIN ||
+                            (currentView == GlobalActionsView.MAIN && confirmation == null)
+                        LaunchedEffect(items, active) {
+                            if (active) {
+                                items.snapTo(0f)
                                 items.animateTo(1f, tween(ENTRANCE_MS, easing = LinearEasing))
                             }
-                            items.asState()
                         }
-                    }
+                        items.asState()
+                    } else null
                     CompositionLocalProvider(LocalPowerEntrance provides clock) {
                     when (screen) {
                         GlobalActionsView.CONFIRMATION -> screenAction?.let { action ->
