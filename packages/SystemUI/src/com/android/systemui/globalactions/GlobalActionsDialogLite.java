@@ -3627,9 +3627,19 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             }
         }
 
+        @Nullable private ValueAnimator mSpringEntrance;
+
         /** Run either the enter or exit animation, then run {@code then}. */
         private void startAnimation(boolean isEnter, @Nullable Runnable then) {
+            if (mSpringEntrance != null) {
+                mSpringEntrance.cancel();
+            }
             ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+
+            final boolean springEnter = isEnter && ValueAnimator.areAnimatorsEnabled()
+                    && android.provider.Settings.Secure.getIntForUser(
+                            getContext().getContentResolver(), "lunaris_power_menu_animations",
+                            1, android.os.UserHandle.USER_CURRENT) != 0;
 
             // Note: these specs should be the same as in popup_enter_material and
             // popup_exit_material.
@@ -3645,6 +3655,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 animator.setDuration(resources.getInteger(R.integer.config_activityShortDur));
             }
 
+            if (springEnter) {
+                mSpringEntrance = animator;
+                animator.setDuration(1260);
+                animator.setInterpolator(new android.view.animation.LinearInterpolator());
+            }
             Window window = getWindow();
             int rotation = window.getWindowManager().getDefaultDisplay().getRotation();
             boolean blurSupported = AxWindowBlurController.supportsBlur();
@@ -3653,6 +3668,14 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 float progress = (float) valueAnimator.getAnimatedValue();
 
                 float alpha = isEnter ? progress : 1 - progress;
+                if (springEnter) {
+                    alpha = Math.min(1f, progress / 0.35f);
+                    float offset = progress >= 1f ? 0f : (float) (Math.exp(-4.8 * progress)
+                            * (Math.cos(11.5 * progress) + 4.8 / 11.5 * Math.sin(11.5 * progress)));
+                    mGlobalActionsLayout.setScaleX(1f - 0.32f * offset);
+                    mGlobalActionsLayout.setScaleY(1f - 0.21f * offset);
+                    progress = 1f - offset;
+                }
                 if (blurSupported) {
                     mGlobalActionsLayout.setAlpha(1f);
                     setListContentAlpha(alpha);
@@ -3685,6 +3708,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             animator.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
+                    if (animation == mSpringEntrance) {
+                        mSpringEntrance = null;
+                    }
                     if (then != null) {
                         then.run();
                     }

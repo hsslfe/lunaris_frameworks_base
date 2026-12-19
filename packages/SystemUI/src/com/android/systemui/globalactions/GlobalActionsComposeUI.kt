@@ -22,6 +22,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.os.UserHandle
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -56,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
@@ -106,8 +108,36 @@ import com.android.systemui.globalactions.GlobalActionsDialogLite.UsersAction
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.BlurUtils
 import com.android.systemui.statusbar.policy.KeyguardStateController
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import lineageos.providers.LineageSettings
+
+private const val ENTRANCE_MS = 1260
+
+// Share one frame clock across the panel and actions. Only layers read it during motion.
+private val LocalPowerEntrance = staticCompositionLocalOf<State<Float>?> { null }
+
+private fun response(t: Float, decay: Float, frequency: Float): Float {
+    if (t >= 1f) return 1f
+    return 1f - exp(-decay * t) *
+        (cos(frequency * t) + decay / frequency * sin(frequency * t))
+}
+
+@Composable
+private fun Modifier.actionEntrance(index: Int): Modifier {
+    val clock = LocalPowerEntrance.current ?: return this
+    return graphicsLayer {
+        val delay = 100 + 120 * index.coerceAtMost(4)
+        val t = ((clock.value * ENTRANCE_MS - delay) / 660f).coerceIn(0f, 1f)
+        val progress = response(t, 5f, 10f)
+        alpha = (t / 0.45f).coerceAtMost(1f)
+        scaleX = 0.82f + 0.18f * progress
+        scaleY = scaleX
+        translationY = 20.dp.toPx() * (1f - progress)
+    }
+}
 
 private enum class GlobalActionsView {
     MAIN,
@@ -382,6 +412,14 @@ private fun GlobalActionsScreen(
     var exiting by remember { mutableStateOf(false) }
     val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
     val context = LocalContext.current
+    val motion = remember(context) {
+        Settings.Secure.getIntForUser(context.contentResolver, "lunaris_power_menu_animations",
+            1, UserHandle.USER_CURRENT) != 0 && android.animation.ValueAnimator.areAnimatorsEnabled()
+    }
+    val entrance = remember { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(exiting) {
+        if (motion && !exiting) entrance.animateTo(1f, tween(ENTRANCE_MS, easing = LinearEasing))
+    }
     val restart = actions.filterIsInstance<RestartAction>().firstOrNull()
     val shutdown = actions.filterIsInstance<ShutDownAction>().firstOrNull()
     val emergency = actions.filterIsInstance<EmergencyAction>().firstOrNull()
@@ -490,10 +528,18 @@ private fun GlobalActionsScreen(
         ) {
             AnimatedVisibility(
                 visibleState = visibleState,
-                enter = fadeIn(tween(300)) + scaleIn(initialScale = 0.95f),
+                enter = if (motion) fadeIn(tween(440)) else fadeIn(tween(300)) + scaleIn(initialScale = 0.95f),
                 exit = fadeOut(tween(250)) + scaleOut(targetScale = 0.95f)
             ) {
                 AnimatedContent(
+                    modifier = if (!motion) Modifier else Modifier.graphicsLayer {
+                        val progress = response(entrance.value, 4.8f, 11.5f)
+                        transformOrigin = TransformOrigin(0.83f, 0.43f)
+                        scaleX = 0.68f + 0.32f * progress
+                        scaleY = 0.79f + 0.21f * progress
+                        translationX = size.width * 0.45f * (1f - progress)
+                        translationY = -size.height * 0.13f * (1f - progress)
+                    },
                     targetState = if (confirmation != null) GlobalActionsView.CONFIRMATION
                         else currentView,
                     transitionSpec = {
@@ -502,6 +548,8 @@ private fun GlobalActionsScreen(
                     },
                     label = "power_menu_screen"
                 ) { screen ->
+                    val clock = if (motion && screen == GlobalActionsView.MAIN) entrance.asState() else null
+                    CompositionLocalProvider(LocalPowerEntrance provides clock) {
                     when (screen) {
                         GlobalActionsView.CONFIRMATION -> confirmation?.let { action ->
                             ConfirmationSliderView(
@@ -643,6 +691,7 @@ private fun GlobalActionsScreen(
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -971,12 +1020,12 @@ private fun PowerMenuCard(
                 .then(if (isLandscape) Modifier.width(420.dp) else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            gridActions.chunked(columns).forEach { gridRow ->
+            gridActions.chunked(columns).forEachIndexed { row, gridRow ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    gridRow.forEach { action ->
+                    gridRow.forEachIndexed { column, action ->
                         SquareActionTile(
                             action = action,
                             showRestartOptions = showRestartOptions,
@@ -989,7 +1038,7 @@ private fun PowerMenuCard(
                             } else {
                                 null
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).actionEntrance(row * columns + column),
                             actionFill = actionFill
                         )
                     }
@@ -1011,11 +1060,12 @@ private fun PowerMenuCard(
                 if (index > 0) Spacer(Modifier.height(12.dp))
                 if (action is SilentModeTriStateAction) {
                     val onModeChanged by rememberUpdatedState(onRingerModeChanged)
-                    AndroidView(factory = { context ->
+                    AndroidView(modifier = Modifier.actionEntrance(gridActions.size + index), factory = { context ->
                         action.createView(null, LayoutInflater.from(context)) { onModeChanged() }
                     })
                 } else {
                     PillActionRow(
+                        modifier = Modifier.actionEntrance(gridActions.size + index),
                         action = action,
                         onClick = { onActionClick(action) },
                         onLongClick = if (action is LongPressAction) {
@@ -1106,6 +1156,7 @@ private fun PillActionRow(
     action: Action,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     actionFill: Color
 ) {
     val context = LocalContext.current
@@ -1116,7 +1167,7 @@ private fun PillActionRow(
     Surface(
         shape = RoundedCornerShape(32.dp),
         color = actionFill,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).combinedClickable(
@@ -1485,7 +1536,7 @@ private fun SliderPowerMenu(
             color = Color.White
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(modifier = Modifier.actionEntrance(0), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (restart != null || shutdown != null) {
                 TwoWaySlider(
                     upLabel = restart?.let { getActionLabel(it, context, confirmation = true) },
@@ -1509,17 +1560,17 @@ private fun SliderPowerMenu(
         }
 
         if (onRestartOptions != null) {
-            Button(onClick = onRestartOptions) {
+            Button(onClick = onRestartOptions, modifier = Modifier.actionEntrance(1)) {
                 Text(stringResource(R.string.power_menu_restart_options))
             }
         }
         if (onMoreActions != null) {
-            Button(onClick = onMoreActions) { Text(stringResource(R.string.power_menu_more_actions)) }
+            Button(onClick = onMoreActions, modifier = Modifier.actionEntrance(2)) { Text(stringResource(R.string.power_menu_more_actions)) }
         }
         if (emergency != null) {
             TextButton(
                 shape = RoundedCornerShape(50),
-                modifier = Modifier.height(44.dp),
+                modifier = Modifier.height(44.dp).actionEntrance(3),
                 onClick = { onClick(emergency) },
                 colors = ButtonDefaults.buttonColors(containerColor = VividRed, contentColor = Color.White)
             ) {
