@@ -5,6 +5,7 @@
 
 package com.android.systemui.axion.volume.ui.composable
 
+import com.android.systemui.volume.LocalCompactReveal
 import com.android.systemui.volume.rememberVolumeMotion
 import com.android.systemui.volume.VolumeLevelSpring
 import android.media.AudioManager
@@ -228,7 +229,9 @@ internal fun CompactVolumePill(
                         child.placeRelativeWithLayer(x, (height - child.height) / 2) { alpha = p }
                     }
                 }
-            }) { panel() }
+            }) {
+                CompositionLocalProvider(LocalCompactReveal provides true) { panel() }
+            }
         }
 
         if (showTapTarget) {

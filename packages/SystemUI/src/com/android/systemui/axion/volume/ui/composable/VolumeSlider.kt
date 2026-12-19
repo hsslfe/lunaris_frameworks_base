@@ -16,7 +16,6 @@
 
 package com.android.systemui.axion.volume.ui.composable
 
-import com.android.systemui.volume.volumeEntrance
 import com.android.systemui.volume.VolumeLevelSpring
 import com.android.systemui.volume.rememberVolumeMotion
 import androidx.compose.animation.core.*
@@ -369,20 +368,16 @@ fun VolumeSlidersRow(
             ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            sliderItems.forEachIndexed { index, item ->
+            sliderItems.forEach { item ->
                 when (item) {
                     is VolumeSliderItem.Stream -> {
                         key(item.model.streamType) {
-                            Box(Modifier.volumeEntrance(item = index)) {
-                                SliderColumn(item.model, viewModel, sliderHeight, iconSize, showPercentage)
-                            }
+                            SliderColumn(item.model, viewModel, sliderHeight, iconSize, showPercentage)
                         }
                     }
                     is VolumeSliderItem.AppVolume -> {
                         key(item.model.packageName) {
-                            Box(Modifier.volumeEntrance(item = index)) {
-                                AppVolumeSlider(item.model, viewModel, sliderHeight, iconSize, showPercentage)
-                            }
+                            AppVolumeSlider(item.model, viewModel, sliderHeight, iconSize, showPercentage)
                         }
                     }
                 }

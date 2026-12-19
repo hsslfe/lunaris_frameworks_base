@@ -16,7 +16,7 @@
 
 package com.android.systemui.axion.volume.ui.composable
 
-import com.android.systemui.volume.volumeEntrance
+import com.android.systemui.volume.volumePanelEntrance
 import com.android.systemui.volume.rememberVolumeMotion
 import android.content.res.Configuration
 import android.media.AudioManager
@@ -70,19 +70,7 @@ fun AxionVolumeDialogContent(
     val isLeft = uiState.isLeftSide
     val isExpanded = uiState.isExpanded
 
-    val motion = rememberVolumeMotion(isVisible)
-    var animateIn by remember { mutableStateOf(false) }
-    
-    LaunchedEffect(isVisible) {
-        animateIn = isVisible
-    }
-
-    val visibilityProgress by animateFloatAsState(
-        targetValue = if (animateIn && isVisible) 1f else 0f,
-        animationSpec = if (motion) androidx.compose.animation.core.snap() else tween(DialogAnimDuration, easing = FastOutSlowInEasing),
-        label = "visibility"
-    )
-
+    val motion = rememberVolumeMotion()
     val overscrollOffset by viewModel.overscrollOffset.collectAsStateWithLifecycle()
     val animatedOverscroll by animateFloatAsState(
         targetValue = overscrollOffset,
@@ -100,17 +88,42 @@ fun AxionVolumeDialogContent(
         }
     }
 
+    if (motion) {
+        val exit = remember { androidx.compose.animation.core.Animatable(if (isVisible) 1f else 0f) }
+        LaunchedEffect(isVisible) {
+            if (isVisible) exit.snapTo(1f) else exit.animateTo(0f, tween(DialogAnimDuration))
+        }
+        Box(
+            Modifier.volumePanelEntrance(isVisible, expanded = isExpanded, left = isLeft)
+                .graphicsLayer {
+                    alpha = exit.value
+                    translationY = animatedOverscroll
+                }
+        ) {
+            if (isExpanded) ExpandedVolumeDialog(viewModel)
+            else CollapsedVolumeDialog(viewModel)
+        }
+        return
+    }
+
+    var animateIn by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isVisible) {
+        animateIn = isVisible
+    }
+
+    val visibilityProgress by animateFloatAsState(
+        targetValue = if (animateIn && isVisible) 1f else 0f,
+        animationSpec = tween(DialogAnimDuration, easing = FastOutSlowInEasing),
+        label = "visibility"
+    )
+
     val slideOffset = with(LocalDensity.current) { 48.dp.toPx() }
 
     var showCollapsed by remember { mutableStateOf(!isExpanded) }
     var showExpanded by remember { mutableStateOf(isExpanded) }
 
-    LaunchedEffect(isExpanded, motion) {
-        if (motion) {
-            showCollapsed = !isExpanded
-            showExpanded = isExpanded
-            return@LaunchedEffect
-        }
+    LaunchedEffect(isExpanded) {
         if (isExpanded) {
             showCollapsed = false
             delay(DialogAnimDuration.toLong())
@@ -135,12 +148,11 @@ fun AxionVolumeDialogContent(
     ) {
         AnimatedVisibility(
             visible = showCollapsed,
-            modifier = Modifier.volumeEntrance(isVisible && showCollapsed, expanded = false, left = isLeft),
-            enter = if (motion) androidx.compose.animation.EnterTransition.None else slideInHorizontally(
+            enter = slideInHorizontally(
                 initialOffsetX = { slideDirection * it },
                 animationSpec = tween(DialogAnimDuration)
             ),
-            exit = if (motion) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(
+            exit = slideOutHorizontally(
                 targetOffsetX = { slideDirection * it },
                 animationSpec = tween(DialogAnimDuration)
             )
@@ -150,12 +162,11 @@ fun AxionVolumeDialogContent(
 
         AnimatedVisibility(
             visible = showExpanded,
-            modifier = Modifier.volumeEntrance(isVisible && showExpanded, expanded = true, left = isLeft),
-            enter = if (motion) androidx.compose.animation.EnterTransition.None else slideInHorizontally(
+            enter = slideInHorizontally(
                 initialOffsetX = { slideDirection * it },
                 animationSpec = tween(DialogAnimDuration)
             ),
-            exit = if (motion) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(
+            exit = slideOutHorizontally(
                 targetOffsetX = { slideDirection * it },
                 animationSpec = tween(DialogAnimDuration)
             )
@@ -178,7 +189,7 @@ private fun CollapsedVolumeDialog(viewModel: AxionVolumeDialogViewModel) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AxBlurSurface(
-            modifier = Modifier.size(VolumeButtonsSize).volumeEntrance(item = 0),
+            modifier = Modifier.size(VolumeButtonsSize),
             shape = RoundedCornerShape(cornerRadius),
             cornerRadius = cornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -197,7 +208,7 @@ private fun CollapsedVolumeDialog(viewModel: AxionVolumeDialogViewModel) {
 
         AxBlurSurface(
             modifier = Modifier
-                .width(SliderWidthCollapsed).volumeEntrance(item = 1),
+                .width(SliderWidthCollapsed),
             shape = RoundedCornerShape(cornerRadius),
             cornerRadius = cornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -261,7 +272,7 @@ private fun ExpandedVolumeDialog(viewModel: AxionVolumeDialogViewModel) {
 
     val collapseButton = @Composable {
         AxBlurSurface(
-            modifier = Modifier.size(VolumeButtonsSize).volumeEntrance(item = 4),
+            modifier = Modifier.size(VolumeButtonsSize),
             shape = CircleShape,
             cornerRadius = VolumeButtonsSize / 2,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -335,7 +346,7 @@ private fun ExpandedPanelContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().volumeEntrance(item = 0).padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

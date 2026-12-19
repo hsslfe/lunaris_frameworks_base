@@ -16,6 +16,7 @@
 
 package com.android.systemui.volume.dialog.ui.binder
 
+import com.android.systemui.volume.applyVolumeFrame
 import com.android.systemui.volume.volumeMotionEnabled
 import android.app.Dialog
 import android.content.Context
@@ -222,14 +223,10 @@ constructor(
             val gravity = dialog.window?.attributes?.gravity ?: Gravity.RIGHT
             val absoluteGravity = Gravity.getAbsoluteGravity(gravity, view.layoutDirection)
             val isLeft = (absoluteGravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.LEFT
-            view.applyAnimationProgress(fraction, isLeft)
             if (motion) {
-                view.alpha = (fraction * 1.25f).coerceIn(0f, 1f)
-                view.pivotX = if (isLeft) 0f else view.width.toFloat()
-                view.pivotY = view.height * 0.43f
-                view.scaleX = 0.68f + 0.32f * fraction
-                view.scaleY = 0.79f + 0.21f * fraction
-                view.translationX *= 0.55f
+                applyVolumeFrame(view, isLeft, 1f - fraction, (fraction * 1.25f).coerceIn(0f, 1f))
+            } else {
+                view.applyAnimationProgress(fraction, isLeft)
             }
         }
         applyProgress(FRACTION_HIDE)

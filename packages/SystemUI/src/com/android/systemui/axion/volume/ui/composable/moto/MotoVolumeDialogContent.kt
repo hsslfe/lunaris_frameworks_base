@@ -16,7 +16,7 @@
 
 package com.android.systemui.axion.volume.ui.composable.moto
 
-import com.android.systemui.volume.volumeEntrance
+import com.android.systemui.volume.volumePanelEntrance
 import com.android.systemui.volume.rememberVolumeMotion
 import android.media.AudioManager
 import android.view.HapticFeedbackConstants
@@ -150,7 +150,12 @@ fun MotoVolumeDialogContent(
                     viewModel.rescheduleTimeout()
                 }
             }
-        }.volumeEntrance(isVisible, displayedExpanded, uiState.isLeftSide).graphicsLayer {
+        }.volumePanelEntrance(
+            visible = isVisible,
+            expanded = displayedExpanded,
+            left = uiState.isLeftSide,
+            centered = displayedExpanded,
+        ).graphicsLayer {
             alpha = visibility.value
             translationX = if (displayedExpanded) 0f else {
                 slideOffset * (1f - visibility.value) * if (uiState.isLeftSide) -1f else 1f
@@ -350,7 +355,7 @@ private fun MotoExpandedPanel(
                         key(stream.streamType) {
                             MotoStreamSlider(
                                 stream, viewModel, sliderHeight, 48.dp,
-                                modifier = Modifier.weight(1f).volumeEntrance(item = streams.indexOf(stream)),
+                                modifier = Modifier.weight(1f),
                                 iconSize = iconSize,
                             )
                         }

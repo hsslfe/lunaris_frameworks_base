@@ -670,19 +670,24 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
         mDialog.setCanceledOnTouchOutside(true);
         mDialog.setOnShowListener(dialog -> {
             mDialogView.getViewTreeObserver().addOnComputeInternalInsetsListener(this);
-            if (!shouldSlideInVolumeTray()) {
+            final boolean motion = VolumeMotionKt.volumeMotionEnabled(mContext);
+            final boolean left = isWindowGravityLeft();
+            if (motion) {
+                VolumeMotionKt.applyStockEntrance(mDialogView, left, 0f);
+            } else if (!shouldSlideInVolumeTray()) {
                 mDialogView.setTranslationX(
                         (isWindowGravityLeft() ? -1 : 1) * mDialogView.getWidth() / 2.0f);
             }
             mDialogView.setAlpha(0);
-            final boolean motion = VolumeMotionKt.volumeMotionEnabled(mContext);
             mDialogView.animate()
+                    .setUpdateListener(motion ? animation -> VolumeMotionKt.applyStockEntrance(
+                            mDialogView, left, animation.getAnimatedFraction()) : null)
                     .alpha(1)
                     .translationX(0)
-                    .setDuration(motion ? 840 : mDialogShowAnimationDurationMs)
+                    .setDuration(motion ? VolumeMotionKt.VOLUME_ENTRANCE_MS : mDialogShowAnimationDurationMs)
                     .setListener(getJankListener(getDialogView(), TYPE_SHOW, mDialogTimeoutMillis))
                     .setInterpolator(motion
-                            ? new android.view.animation.OvershootInterpolator(1.5f)
+                            ? new android.view.animation.LinearInterpolator()
                             : new SystemUIInterpolators.LogDecelerateInterpolator())
                     .withEndAction(() -> {
                         if (!Prefs.getBoolean(mContext, Prefs.Key.TOUCHED_RINGER_TOGGLE, false)) {
@@ -1918,10 +1923,11 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
             // Only logs when the volume dialog visibility is changed.
             Events.writeEvent(Events.EVENT_DISMISS_DIALOG, reason);
         }
-        mDialogView.setTranslationX(0);
-        mDialogView.setAlpha(1);
+        mDialogView.animate().setUpdateListener(null);
         ViewPropertyAnimator animator = mDialogView.animate()
                 .alpha(0)
+                .scaleX(1f)
+                .scaleY(1f)
                 .setDuration(mDialogHideAnimationDurationMs)
                 .setInterpolator(new SystemUIInterpolators.LogAccelerateInterpolator())
                 .withEndAction(() -> mHandler.postDelayed(() -> {
@@ -2035,6 +2041,8 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
             trimObsoleteH();
         }
 
+        final boolean animateExpansion = animate && mExpanded
+                && VolumeMotionKt.volumeMotionEnabled(mContext);
         boolean isOutmostIndexMax = isWindowGravityLeft() ? isRtl() : !isRtl();
 
         // Index of the last row that is actually visible.
@@ -2159,9 +2167,11 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
                     mAnimatingRows++;
                     row.view.animate()
                             .translationX(translationX)
-                            .setDuration(mExpanded ? mDialogShowAnimationDurationMs
-                                                   : mDialogHideAnimationDurationMs)
-                            .setInterpolator(mExpanded
+                            .setDuration(animateExpansion ? 460 : mExpanded
+                                    ? mDialogShowAnimationDurationMs : mDialogHideAnimationDurationMs)
+                            .setInterpolator(animateExpansion
+                                    ? new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+                                    : mExpanded
                                             ? new SystemUIInterpolators.LogDecelerateInterpolator()
                                             : new SystemUIInterpolators.LogAccelerateInterpolator())
                             .setListener(new AnimatorListenerAdapter() {

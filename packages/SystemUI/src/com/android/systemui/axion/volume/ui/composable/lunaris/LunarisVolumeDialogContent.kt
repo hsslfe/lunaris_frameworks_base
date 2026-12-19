@@ -16,7 +16,7 @@
 
 package com.android.systemui.axion.volume.ui.composable.lunaris
 
-import com.android.systemui.volume.volumeEntrance
+import com.android.systemui.volume.volumePanelEntrance
 import com.android.systemui.volume.rememberVolumeMotion
 import com.android.systemui.volume.dialog.sliders.ui.compose.LocalVolumeAccentBrush
 import android.content.res.Configuration
@@ -63,16 +63,7 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
     val isLeft = uiState.isLeftSide
     val isExpanded = uiState.isExpanded
 
-    val motion = rememberVolumeMotion(isVisible)
-    var animateIn by remember { mutableStateOf(false) }
-    LaunchedEffect(isVisible) { animateIn = isVisible }
-
-    val visibilityProgress by animateFloatAsState(
-        targetValue = if (animateIn && isVisible) 1f else 0f,
-        animationSpec = if (motion) androidx.compose.animation.core.snap() else tween(LunarisAnimDuration, easing = FastOutSlowInEasing),
-        label = "lunaris_visibility"
-    )
-
+    val motion = rememberVolumeMotion()
     val overscrollOffset by viewModel.overscrollOffset.collectAsStateWithLifecycle()
     val animatedOverscroll by animateFloatAsState(
         targetValue = overscrollOffset,
@@ -90,18 +81,40 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
         }
     }
 
+    if (motion) {
+        val exit = remember { androidx.compose.animation.core.Animatable(if (isVisible) 1f else 0f) }
+        LaunchedEffect(isVisible) {
+            if (isVisible) exit.snapTo(1f) else exit.animateTo(0f, tween(LunarisAnimDuration))
+        }
+        Box(
+            Modifier.volumePanelEntrance(isVisible, expanded = isExpanded, left = isLeft)
+                .graphicsLayer {
+                    alpha = exit.value
+                    translationY = animatedOverscroll
+                }
+        ) {
+            if (isExpanded) LunarisExpandedPanel(viewModel)
+            else LunarisCollapsedPanel(viewModel)
+        }
+        return
+    }
+
+    var animateIn by remember { mutableStateOf(false) }
+    LaunchedEffect(isVisible) { animateIn = isVisible }
+
+    val visibilityProgress by animateFloatAsState(
+        targetValue = if (animateIn && isVisible) 1f else 0f,
+        animationSpec = tween(LunarisAnimDuration, easing = FastOutSlowInEasing),
+        label = "lunaris_visibility"
+    )
+
     val slideOffset = with(LocalDensity.current) { 56.dp.toPx() }
     val slideDirection = if (isLeft) -1 else 1
 
     var showCollapsed by remember { mutableStateOf(!isExpanded) }
     var showExpanded by remember { mutableStateOf(isExpanded) }
 
-    LaunchedEffect(isExpanded, motion) {
-        if (motion) {
-            showCollapsed = !isExpanded
-            showExpanded = isExpanded
-            return@LaunchedEffect
-        }
+    LaunchedEffect(isExpanded) {
         if (isExpanded) {
             showCollapsed = false
             delay(LunarisAnimDuration.toLong())
@@ -124,18 +137,16 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
     ) {
         AnimatedVisibility(
             visible = showCollapsed,
-            modifier = Modifier.volumeEntrance(isVisible && showCollapsed, expanded = false, left = isLeft),
-            enter = if (motion) androidx.compose.animation.EnterTransition.None else slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
-            exit = if (motion) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
+            enter = slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
+            exit = slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
         ) {
             LunarisCollapsedPanel(viewModel)
         }
 
         AnimatedVisibility(
             visible = showExpanded,
-            modifier = Modifier.volumeEntrance(isVisible && showExpanded, expanded = true, left = isLeft),
-            enter = if (motion) androidx.compose.animation.EnterTransition.None else slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
-            exit = if (motion) androidx.compose.animation.ExitTransition.None else slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
+            enter = slideInHorizontally(animationSpec = tween(LunarisAnimDuration), initialOffsetX = { slideDirection * it }) + fadeIn(tween(LunarisAnimDuration)),
+            exit = slideOutHorizontally(animationSpec = tween(LunarisAnimDuration), targetOffsetX  = { slideDirection * it }) + fadeOut(tween(LunarisAnimDuration))
         ) {
             LunarisExpandedPanel(viewModel)
         }
@@ -157,7 +168,7 @@ private fun LunarisCollapsedPanel(viewModel: AxionVolumeDialogViewModel) {
     ) {
         AxBlurSurface(
             modifier = Modifier
-                .size(LunarisPanelWidth).volumeEntrance(item = 0),
+                .size(LunarisPanelWidth),
             shape = CircleShape,
             cornerRadius = LunarisPanelWidth / 2,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -176,7 +187,7 @@ private fun LunarisCollapsedPanel(viewModel: AxionVolumeDialogViewModel) {
         if (streamModel != null) {
             AxBlurSurface(
                 modifier = Modifier
-                    .width(LunarisPanelWidth).volumeEntrance(item = 1)
+                    .width(LunarisPanelWidth)
                     .wrapContentHeight(),
                 shape = RoundedCornerShape(LunarisPanelCornerRadius),
                 cornerRadius = LunarisPanelCornerRadius,

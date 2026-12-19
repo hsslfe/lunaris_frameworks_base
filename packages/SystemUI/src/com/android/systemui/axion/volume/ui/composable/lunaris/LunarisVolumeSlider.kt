@@ -16,7 +16,6 @@
 
 package com.android.systemui.axion.volume.ui.composable.lunaris
 
-import com.android.systemui.volume.volumeEntrance
 import com.android.systemui.volume.VolumeLevelSpring
 import com.android.systemui.volume.rememberVolumeMotion
 import androidx.compose.animation.core.*
@@ -305,17 +304,13 @@ fun LunarisVolumeSlidersRow(
         horizontalArrangement = Arrangement.spacedBy(LunarisSliderSpacing),
         verticalAlignment = Alignment.Bottom
     ) {
-        sliderItems.forEachIndexed { index, item ->
+        sliderItems.forEach { item ->
             when (item) {
                 is VolumeSliderItem.Stream -> key(item.model.streamType) {
-                    Box(Modifier.volumeEntrance(item = index)) {
-                        LunarisSliderColumn(stream = item.model, viewModel = viewModel, sliderHeight = sliderHeight, sliderWidth = LunarisSliderWidth, iconSize = LunarisIconSize, showPercentage = true)
-                    }
+                    LunarisSliderColumn(stream = item.model, viewModel = viewModel, sliderHeight = sliderHeight, sliderWidth = LunarisSliderWidth, iconSize = LunarisIconSize, showPercentage = true)
                 }
                 is VolumeSliderItem.AppVolume -> key(item.model.packageName) {
-                    Box(Modifier.volumeEntrance(item = index)) {
-                        LunarisAppVolumeSlider(appVolume = item.model, viewModel = viewModel, sliderHeight = sliderHeight, sliderWidth = LunarisSliderWidth, iconSize = LunarisIconSize, showPercentage = true)
-                    }
+                    LunarisAppVolumeSlider(appVolume = item.model, viewModel = viewModel, sliderHeight = sliderHeight, sliderWidth = LunarisSliderWidth, iconSize = LunarisIconSize, showPercentage = true)
                 }
             }
         }

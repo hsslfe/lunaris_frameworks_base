@@ -16,7 +16,7 @@
 
 package com.android.systemui.volume.panel.ui.composable
 
-import com.android.systemui.volume.volumeEntrance
+import com.android.systemui.volume.volumePanelEntrance
 import com.android.systemui.volume.dialog.sliders.ui.compose.LocalVolumeAccentBrush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.CompositionLocalProvider
@@ -79,7 +79,7 @@ fun VolumePanelRoot(viewModel: VolumePanelViewModel, modifier: Modifier = Modifi
                 Components(
                     componentsState,
                     modifier
-                        .volumeEntrance(expanded = true, bottomSheet = true)
+                        .volumePanelEntrance(expanded = true, bottomSheet = true)
                         .sysuiResTag(VolumePanelTestTag)
                         .semantics { paneTitle = accessibilityTitle }
                         .padding(start = padding, top = padding, end = padding, bottom = 20.dp),
