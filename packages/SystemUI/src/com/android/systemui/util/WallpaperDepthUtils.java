@@ -1106,10 +1106,15 @@ public class WallpaperDepthUtils {
                     return null;
                 }
 
-                Bitmap resizedBitmap =
-                        getResizedBitmap(bitmap, mSubjectOffsetX, mSubjectOffsetY,
-                                mDisplayBounds, mDensity);
-                if (bitmap != resizedBitmap) bitmap.recycle();
+                // This task owns the decoded input. The canvas renders into a new bitmap.
+                Bitmap resizedBitmap;
+                try {
+                    if (isCancelled()) return null;
+                    resizedBitmap = getResizedBitmap(bitmap, mSubjectOffsetX, mSubjectOffsetY,
+                            mDisplayBounds, mDensity);
+                } finally {
+                    bitmap.recycle();
+                }
 
                 if (resizedBitmap == null) {
                     Log.d(
@@ -1125,13 +1130,17 @@ public class WallpaperDepthUtils {
                 Bitmap bgRaw = loadSystemWallpaperBitmap(mUserId);
 
                 if (bgRaw != null) {
-                    Bitmap resizedBg =
-                            getResizedBitmap(
-                                    bgRaw,
-                                    mSpatial ? mSubjectOffsetX : 0,
-                                    mSpatial ? mSubjectOffsetY : 0,
-                                    mDisplayBounds,
-                                    mDensity);
+                    Bitmap resizedBg;
+                    try {
+                        if (isCancelled()) return null;
+                        resizedBg = getResizedBitmap(bgRaw,
+                                mSpatial ? mSubjectOffsetX : 0,
+                                mSpatial ? mSubjectOffsetY : 0,
+                                mDisplayBounds, mDensity);
+                    } finally {
+                        // All loaders return a private decode or a copy of the manager's bitmap.
+                        bgRaw.recycle();
+                    }
 
                     if (resizedBg != null) {
                         backgroundDrawable =
