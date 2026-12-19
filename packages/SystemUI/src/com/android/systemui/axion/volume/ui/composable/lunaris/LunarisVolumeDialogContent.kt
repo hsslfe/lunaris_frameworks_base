@@ -16,10 +16,6 @@
 
 package com.android.systemui.axion.volume.ui.composable.lunaris
 
-import androidx.compose.ui.layout.layout
-import kotlin.math.roundToInt
-import com.android.systemui.volume.VOLUME_ENTRANCE_MS
-import com.android.systemui.volume.remaining
 import com.android.systemui.volume.volumePanelEntrance
 import com.android.systemui.volume.rememberVolumeMotion
 import com.android.systemui.volume.dialog.sliders.ui.compose.LocalVolumeAccentBrush
@@ -90,35 +86,20 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
         LaunchedEffect(isVisible) {
             if (isVisible) exit.snapTo(1f) else exit.animateTo(0f, tween(LunarisAnimDuration))
         }
-        // Keep the initial entrance alive across layout changes. Expansion has its
-        // own clock so it never resets the opacity of the already visible stream.
-        val expansion = remember { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(isExpanded, isVisible) {
-            if (!isVisible) return@LaunchedEffect
-            if (isExpanded) {
-                expansion.animateTo(1f, tween(VOLUME_ENTRANCE_MS, easing = LinearEasing))
-            } else if (expansion.value > 0f) {
-                // Reverse just the reveal, without replaying the settled bounces.
-                expansion.snapTo(minOf(expansion.value, 0.17f))
-                expansion.animateTo(0f, tween(LunarisAnimDuration))
-            }
-        }
-        val showingPanel by remember { derivedStateOf { expansion.value > 0f } }
         Box(
-            Modifier.volumePanelEntrance(isVisible, left = isLeft)
+            Modifier.volumePanelEntrance(
+                visible = isVisible,
+                expanded = isExpanded,
+                left = isLeft,
+                smoothExpansion = true,
+            )
                 .graphicsLayer {
                     alpha = exit.value
                     translationY = animatedOverscroll
                 }
         ) {
-            if (isExpanded || showingPanel) {
-                Box(Modifier.volumePanelEntrance(isVisible, expanded = true, left = isLeft,
-                    expansionClock = expansion.asState())) {
-                    LunarisExpandedPanel(viewModel, expansion.asState())
-                }
-            } else {
-                LunarisCollapsedPanel(viewModel)
-            }
+            if (isExpanded) LunarisExpandedPanel(viewModel)
+            else LunarisCollapsedPanel(viewModel)
         }
         return
     }
@@ -266,66 +247,12 @@ private fun LunarisCollapsedPanel(viewModel: AxionVolumeDialogViewModel) {
 }
 
 @Composable
-private fun LunarisExpandedPanel(
-    viewModel: AxionVolumeDialogViewModel,
-    expansion: State<Float>? = null,
-) {
+private fun LunarisExpandedPanel(viewModel: AxionVolumeDialogViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val dialogState = uiState.dialogState
     val isLeftSide = uiState.isLeftSide
 
-    val streamOrder = listOf(
-        AudioManager.STREAM_VOICE_CALL,
-        AudioManager.STREAM_BLUETOOTH_SCO,
-        AudioManager.STREAM_RING,
-        AudioManager.STREAM_NOTIFICATION,
-        AudioManager.STREAM_ALARM
-    )
-
-    val musicStream = dialogState.volumeStreams.find { it.streamType == AudioManager.STREAM_MUSIC }
-    val otherStreams = dialogState.volumeStreams
-        .filter { it.streamType != AudioManager.STREAM_MUSIC }
-        .sortedBy { streamOrder.indexOf(it.streamType) }
-    val appItems = dialogState.appVolumes.map { VolumeSliderItem.AppVolume(it) }
-
-    val sliderItems = buildList {
-        if (isLeftSide) {
-            musicStream?.let { add(VolumeSliderItem.Stream(it)) }
-            otherStreams.forEach { add(VolumeSliderItem.Stream(it)) }
-            addAll(appItems)
-        } else {
-            addAll(appItems)
-            otherStreams.reversed().forEach { add(VolumeSliderItem.Stream(it)) }
-            musicStream?.let { add(VolumeSliderItem.Stream(it)) }
-        }
-    }
-
-    val totalSliderCount = sliderItems.size
-    val active = sliderItems.indexOfFirst {
-        it is VolumeSliderItem.Stream && it.model.streamType == dialogState.activeStream
-    }.takeIf { it >= 0 } ?: if (isLeftSide) 0 else (totalSliderCount - 1).coerceAtLeast(0)
-    // Measure the row at its final width so the individual sliders never squash.
-    // Reveal from the active stream, accounting for the edge-aligned row padding.
-    val reveal = if (expansion == null) Modifier else Modifier
-        .clip(RoundedCornerShape(LunarisExpandedCornerRadius))
-        .layout { measurable, constraints ->
-            val panel = measurable.measure(constraints)
-            val compact = minOf(panel.width, LunarisPanelWidth.roundToPx())
-            val travel = panel.width - compact
-            val hidden = if (expansion.value < 0.25f) {
-                remaining(expansion.value, expanded = true).coerceIn(0f, 1f)
-            } else 0f
-            val inset = LunarisPanelPaddingH + (if (isLeftSide) 0.dp else 8.dp)
-            val center = inset + (LunarisSliderWidth + LunarisSliderSpacing) * active +
-                LunarisSliderWidth / 2
-            val shift = (center.toPx() - compact / 2f).coerceIn(0f, travel.toFloat())
-            layout(panel.width - (travel * hidden).roundToInt(), panel.height) {
-                panel.placeRelative(-(shift * hidden).roundToInt(), 0)
-            }
-        }
-    val controls = if (expansion == null) Modifier else Modifier.graphicsLayer {
-        alpha = (expansion.value / 0.17f).coerceIn(0f, 1f)
-    }
+    val totalSliderCount = dialogState.volumeStreams.size + dialogState.appVolumes.size
     val targetPanelWidth = computeLunarisPanelWidth(totalSliderCount)
     val panelWidth by animateDpAsState(
         targetValue = targetPanelWidth,
@@ -334,11 +261,11 @@ private fun LunarisExpandedPanel(
     )
 
     Column(
-        horizontalAlignment = if (isLeftSide) Alignment.Start else Alignment.End,
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AxBlurSurface(
-            modifier = controls
+            modifier = Modifier
                 .width(panelWidth)
                 .padding(horizontal = LunarisPanelPaddingH, vertical = 10.dp),
             shape = RoundedCornerShape(LunarisExpandedCornerRadius),
@@ -354,21 +281,23 @@ private fun LunarisExpandedPanel(
         }
 
         AxBlurSurface(
-            modifier = reveal.width(panelWidth),
+            modifier = Modifier
+                .width(panelWidth),
             shape = RoundedCornerShape(LunarisExpandedCornerRadius),
             cornerRadius = LunarisExpandedCornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
         ) {
             LunarisExpandedSlidersSection(
                 viewModel = viewModel,
-                sliderItems = sliderItems,
+                dialogState = dialogState,
                 isLeftSide = isLeftSide,
                 modifier = Modifier.padding(horizontal = LunarisPanelPaddingH, vertical = LunarisPanelPaddingV)
             )
         }
 
         AxBlurSurface(
-            modifier = controls.width(panelWidth),
+            modifier = Modifier
+                .width(panelWidth),
             shape = RoundedCornerShape(LunarisExpandedCornerRadius),
             cornerRadius = LunarisExpandedCornerRadius,
             surfaceColor = AxBlurSurfaceDefaults.surfaceColor(),
@@ -453,10 +382,36 @@ private fun LunarisExpandedHeader(
 @Composable
 private fun LunarisExpandedSlidersSection(
     viewModel: AxionVolumeDialogViewModel,
-    sliderItems: List<VolumeSliderItem>,
+    dialogState: AxionVolumeDialogState,
     isLeftSide: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val streamOrder = listOf(
+        AudioManager.STREAM_VOICE_CALL,
+        AudioManager.STREAM_BLUETOOTH_SCO,
+        AudioManager.STREAM_RING,
+        AudioManager.STREAM_NOTIFICATION,
+        AudioManager.STREAM_ALARM
+    )
+
+    val musicStream = dialogState.volumeStreams.find { it.streamType == AudioManager.STREAM_MUSIC }
+    val otherStreams = dialogState.volumeStreams
+        .filter { it.streamType != AudioManager.STREAM_MUSIC }
+        .sortedBy { streamOrder.indexOf(it.streamType) }
+    val appItems = dialogState.appVolumes.map { VolumeSliderItem.AppVolume(it) }
+
+    val sliderItems = buildList {
+        if (isLeftSide) {
+            musicStream?.let { add(VolumeSliderItem.Stream(it)) }
+            otherStreams.forEach { add(VolumeSliderItem.Stream(it)) }
+            addAll(appItems)
+        } else {
+            addAll(appItems)
+            otherStreams.reversed().forEach { add(VolumeSliderItem.Stream(it)) }
+            musicStream?.let { add(VolumeSliderItem.Stream(it)) }
+        }
+    }
+
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = if (isLeftSide) Alignment.CenterStart else Alignment.CenterEnd

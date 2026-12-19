@@ -46,7 +46,7 @@ internal val VolumeLevelSpring = spring<Float>(
 internal const val VOLUME_ENTRANCE_MS = 1260
 internal val LocalCompactReveal = staticCompositionLocalOf { false }
 
-internal fun remaining(t: Float, expanded: Boolean): Float {
+private fun remaining(t: Float, expanded: Boolean): Float {
     if (t >= 1f) return 0f
     val decay = if (expanded) 4.3f else 4.8f
     val phase = 11.5f * t
@@ -83,7 +83,7 @@ internal fun Modifier.volumePanelEntrance(
     left: Boolean = false,
     bottomSheet: Boolean = false,
     centered: Boolean = false,
-    expansionClock: androidx.compose.runtime.State<Float>? = null,
+    smoothExpansion: Boolean = false,
 ): Modifier {
     if (!rememberVolumeMotion()) return this
     val onLeft = left == (LocalLayoutDirection.current == LayoutDirection.Ltr)
@@ -92,18 +92,16 @@ internal fun Modifier.volumePanelEntrance(
     val clock = remember(expanded) { Animatable(if (compact && !expanded) 1f else 0f) }
     LaunchedEffect(clock, visible) {
         // Freeze interrupted entrances while the host fades out.
-        if (expansionClock == null && visible && clock.value < 1f) {
+        if (visible && clock.value < 1f) {
             val duration = ((1f - clock.value) * VOLUME_ENTRANCE_MS).toInt().coerceAtLeast(1)
             clock.animateTo(1f, tween(duration, easing = LinearEasing))
         }
     }
     return graphicsLayer {
-        val t = expansionClock?.value ?: clock.value
-        val raw = remaining(t, expanded)
-        // The shared slider uses a width reveal for the first stroke. Keep the
-        // original scale spring for the rebound and all subsequent oscillations.
-        val distance = if (expansionClock != null && t < 0.25f) minOf(raw, 0f) else raw
-        alpha = if (expansionClock != null) 1f else opacity(t)
+        val t = clock.value
+        val smooth = smoothExpansion && expanded
+        val distance = remaining(t, expanded)
+        alpha = opacity(t)
         if (bottomSheet) {
             translationY = 84.dp.toPx() * distance
         } else {
@@ -112,8 +110,28 @@ internal fun Modifier.volumePanelEntrance(
             // AxionVolumeDialog reserves 12dp around the panel. Expansion stays
             // anchored to the screen edge and never slides through that edge.
             translationX = if (expanded) 0f else (if (onLeft) -1f else 1f) * 10.dp.toPx() * distance
-            scaleX = panelScale(distance, if (expanded) 0.48f else 0.32f, size.width, 24.dp.toPx())
-            scaleY = panelScale(distance, if (expanded) 0.10f else 0.21f, size.height, 48.dp.toPx())
+            if (smooth) {
+                // Shrink the blend range with the spring so each rebound keeps its peak.
+                val range = 0.4f * exp(-4.3f * t)
+                // Finish the residual motion at rest after the last rebound.
+                val tail = ((1f - t) / 0.16f).coerceIn(0f, 1f)
+                val settle = tail * tail * (3f - 2f * tail)
+                scaleX = expansionScale(distance, range, settle, 0.48f, size.width, 24.dp.toPx())
+                scaleY = expansionScale(distance, range, settle, 0.10f, size.height, 48.dp.toPx())
+            } else {
+                scaleX = panelScale(distance, if (expanded) 0.48f else 0.32f, size.width, 24.dp.toPx())
+                scaleY = panelScale(distance, if (expanded) 0.10f else 0.21f, size.height, 48.dp.toPx())
+            }
         }
     }
+}
+
+// Match the slope of the bounded rebound at zero without changing the overshoot.
+private fun expansionScale(
+    distance: Float, range: Float, settle: Float, amount: Float, extent: Float, margin: Float,
+): Float {
+    val bounded = minOf(amount, margin / extent.coerceAtLeast(1f))
+    val blend = (1f - distance / range).coerceIn(0f, 1f)
+    val gain = amount - (amount - bounded) * blend * blend
+    return 1f - distance * gain * settle
 }
