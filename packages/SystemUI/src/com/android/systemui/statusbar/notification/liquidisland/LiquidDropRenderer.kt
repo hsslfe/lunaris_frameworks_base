@@ -170,7 +170,8 @@ class LiquidDropRenderer(private val highlightBand: Float) {
     private val neck = Path()
 
     fun drawGlass(canvas: Canvas, shape: LiquidShape, progress: Float) {
-        draw(canvas, shape, 0xb51b273c.toInt(), 0.34f, 0.52f, 1f - progress.coerceIn(0f, 1f))
+        // Keep fill opacity fixed from drop to pill. Motion only changes the sheen.
+        draw(canvas, shape, 0xd91b273c.toInt(), 0.34f, 0.52f, 1f - progress.coerceIn(0f, 1f))
     }
 
     fun draw(
