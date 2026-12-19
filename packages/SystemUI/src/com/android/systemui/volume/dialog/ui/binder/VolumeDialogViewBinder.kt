@@ -243,7 +243,7 @@ constructor(
                 )
                 .setMinimumVisibleChange(ANIMATION_MINIMUM_VISIBLE_CHANGE)
                 .addUpdateListener { _, value, _ -> applyProgress(value) }
-        var junkListener: DynamicAnimation.OnAnimationUpdateListener? = null
+        var jankListener: DynamicAnimation.OnAnimationUpdateListener? = null
 
         visibilityModel
             .conflate()
@@ -251,11 +251,12 @@ constructor(
                 when (it) {
                     is VolumeDialogVisibilityModel.Visible -> {
                         tracer.traceVisibilityEnd(it)
-                        junkListener?.let(animation::removeUpdateListener)
-                        junkListener =
+                        // A repeated show keeps the current spring and its listeners.
+                        if (animation.isRunning) return@onEach
+                        jankListener?.let(animation::removeUpdateListener)
+                        jankListener =
                             jankListenerFactory.show(view).also(animation::addUpdateListener)
                         if (motion) {
-                            // Let dismissal retarget the spring even during the entrance.
                             animation.spring.setStiffness(100f).setDampingRatio(0.42f)
                             animation.animateToFinalPosition(FRACTION_SHOW)
                         } else {
@@ -265,8 +266,11 @@ constructor(
 
                     is VolumeDialogVisibilityModel.Dismissed -> {
                         tracer.traceVisibilityEnd(it)
-                        junkListener?.let(animation::removeUpdateListener)
-                        junkListener =
+                        // Both the jank tracker and suspendAnimate install update listeners.
+                        // Stop first and resume from the fraction retained by the holder.
+                        animation.cancel()
+                        jankListener?.let(animation::removeUpdateListener)
+                        jankListener =
                             jankListenerFactory.dismiss(view).also(animation::addUpdateListener)
                         if (motion) {
                             animation.spring.setStiffness(SPRING_STIFFNESS)
