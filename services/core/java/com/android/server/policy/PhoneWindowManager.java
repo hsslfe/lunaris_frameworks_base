@@ -5497,8 +5497,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                                 ? KeyGestureEvent.KEY_GESTURE_TYPE_VOLUME_UP
                                 : KeyGestureEvent.KEY_GESTURE_TYPE_VOLUME_MUTE;
                 notifyKeyGestureCompletedOnActionDown(event, gestureType);
-                if (down) {
+                // Let the volume overlay settle on release without changing audio dispatch.
+                if (down || keyCode == KEYCODE_VOLUME_UP || keyCode == KEYCODE_VOLUME_DOWN) {
                     sendSystemKeyToStatusBarAsync(event);
+                }
+                if (down) {
 
                     NotificationManager nm = getNotificationService();
                     if (nm != null && !mHandleVolumeKeysInWM) {

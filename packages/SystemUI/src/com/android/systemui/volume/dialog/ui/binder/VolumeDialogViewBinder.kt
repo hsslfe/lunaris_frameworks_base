@@ -16,6 +16,7 @@
 
 package com.android.systemui.volume.dialog.ui.binder
 
+import com.android.systemui.volume.VolumeKeyMotion
 import com.android.systemui.volume.applyVolumeFrame
 import com.android.systemui.volume.volumeMotionEnabled
 import android.app.Dialog
@@ -143,8 +144,17 @@ constructor(
             }
             .launchInTraced("VDVB#isHalfOpened", this)
 
+        val content = dialog.requireViewById<View>(android.R.id.content)
+        var baseOffset = 0f
+        var keyOffset = 0f
+        launchTraced("VDVB#volumeKeyMotion") {
+            VolumeKeyMotion.follow(root) {
+                keyOffset = it
+                content.translationY = baseOffset + keyOffset
+                root.invalidate()
+            }
+        }
         launchTraced("VDVB#viewTreeObserver") {
-            val content = dialog.requireViewById<View>(android.R.id.content)
             val background = root.requireViewById<View>(R.id.volume_dialog_background)
             val ringer = root.requireViewById<View>(R.id.ringer_buttons_background)
             val buttons = root.requireViewById<ViewGroup>(R.id.volume_dialog_bottom_section_container)
@@ -170,7 +180,8 @@ constructor(
                         } else {
                             0
                         }
-                    content.translationY = (2f * verticalBias - 1f) * travel.coerceAtLeast(0)
+                    baseOffset = (2f * verticalBias - 1f) * travel.coerceAtLeast(0)
+                    content.translationY = baseOffset + keyOffset
                 }
                 viewModel.fillTouchableBounds(this)
             }
