@@ -401,6 +401,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     @VisibleForTesting
     final ActivityTaskManagerInternal mInternal;
     private PowerManagerInternal mPowerManagerInternal;
+    private static final int COLD_LAUNCH_BOOST_TIMEOUT_MS = 3000;
+    private String mColdLaunchBoostProcess;
+    private int mColdLaunchBoostUid;
     private UsageStatsManagerInternal mUsageStatsInternal;
 
     GrammaticalInflectionManagerInternal mGrammaticalManagerInternal;
@@ -5537,6 +5540,26 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         }
     }
 
+    private void startColdLaunchBoost(ActivityRecord r) {
+        if (mPowerManagerInternal == null) {
+            return;
+        }
+        mColdLaunchBoostProcess = r.processName;
+        mColdLaunchBoostUid = r.info.applicationInfo.uid;
+        mPowerManagerInternal.setNamedPowerBoost(
+                PowerManagerInternal.NAMED_BOOST_COLD_LAUNCH, COLD_LAUNCH_BOOST_TIMEOUT_MS);
+    }
+
+    void endColdLaunchBoost(ActivityRecord r) {
+        if (mColdLaunchBoostProcess == null
+                || mColdLaunchBoostUid != r.info.applicationInfo.uid
+                || !mColdLaunchBoostProcess.equals(r.processName)) {
+            return;
+        }
+        mColdLaunchBoostProcess = null;
+        mPowerManagerInternal.cancelNamedPowerBoost(PowerManagerInternal.NAMED_BOOST_COLD_LAUNCH);
+    }
+
     /** @see WindowSurfacePlacer#deferLayout */
     void deferWindowLayout() {
         if (!mWindowManager.mWindowPlacerLocked.isLayoutDeferred()) {
@@ -5903,6 +5926,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 activity.processName, activity.info.applicationInfo.uid) != null) {
             // The process is already starting. Wait for it to attach.
             return;
+        }
+        if (isTop) {
+            startColdLaunchBoost(activity);
         }
         try {
             if (Trace.isTagEnabled(TRACE_TAG_WINDOW_MANAGER)) {

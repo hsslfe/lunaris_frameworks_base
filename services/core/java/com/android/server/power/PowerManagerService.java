@@ -347,6 +347,8 @@ public final class PowerManagerService extends SystemService
     private final BinderService mBinderService;
     private final LocalService mLocalService;
     private final NativeWrapper mNativeWrapper;
+    private final NamedPowerBoosts mNamedPowerBoosts;
+    private volatile boolean mSustainedPerformanceMode;
     private final SystemPropertiesWrapper mSystemProperties;
     private final Clock mClock;
     private final Injector mInjector;
@@ -1279,6 +1281,7 @@ public final class PowerManagerService extends SystemService
         mBinderService = new BinderService(mContext);
         mLocalService = new LocalService();
         mNativeWrapper = injector.createNativeWrapper();
+        mNamedPowerBoosts = new NamedPowerBoosts(BackgroundThread.getHandler());
         mSystemProperties = injector.createSystemPropertiesWrapper();
         mClock = injector.createClock();
         mFeatureFlags = injector.getFlags();
@@ -1432,6 +1435,7 @@ public final class PowerManagerService extends SystemService
     public void onBootPhase(int phase) {
         if (phase == PHASE_SYSTEM_SERVICES_READY) {
             systemReady();
+            mNamedPowerBoosts.systemReady();
 
         } else if (phase == PHASE_THIRD_PARTY_APPS_CAN_START) {
             incrementBootCount();
@@ -5033,11 +5037,25 @@ public final class PowerManagerService extends SystemService
         mNativeWrapper.nativeSetPowerBoost(boost, durationMs);
     }
 
+    private boolean isLaunchBoostDisabled() {
+        return mBatterySaverStateMachine != null
+                && mBatterySaverStateMachine.getBatterySaverController().isLaunchBoostDisabled();
+    }
+
+    private void setNamedPowerBoostInternal(String name, int durationMs) {
+        if (mSustainedPerformanceMode || isLaunchBoostDisabled()) {
+            return;
+        }
+        mNamedPowerBoosts.boost(name, durationMs);
+    }
+
     private boolean setPowerModeInternal(int mode, boolean enabled) {
         // Maybe filter the event.
-        if (mode == Mode.LAUNCH && enabled && mBatterySaverStateMachine != null
-                && mBatterySaverStateMachine.getBatterySaverController().isLaunchBoostDisabled()) {
+        if (mode == Mode.LAUNCH && enabled && isLaunchBoostDisabled()) {
             return false;
+        }
+        if (mode == Mode.SUSTAINED_PERFORMANCE) {
+            mSustainedPerformanceMode = enabled;
         }
         return mNativeWrapper.nativeSetPowerMode(mode, enabled);
     }
@@ -5209,6 +5227,7 @@ public final class PowerManagerService extends SystemService
             pw.println("  mProximityPositive=" + mProximityPositive);
             pw.println("  mBootCompleted=" + mBootCompleted);
             pw.println("  mSystemReady=" + mSystemReady);
+            mNamedPowerBoosts.dump(pw);
             synchronized (mEnhancedDischargeTimeLock) {
                 pw.println("  mEnhancedDischargeTimeElapsed=" + mEnhancedDischargeTimeElapsed);
                 pw.println("  mLastEnhancedDischargeTimeUpdatedElapsed="
@@ -8079,6 +8098,16 @@ public final class PowerManagerService extends SystemService
         @Override
         public void setPowerBoost(int boost, int durationMs) {
             setPowerBoostInternal(boost, durationMs);
+        }
+
+        @Override
+        public void setNamedPowerBoost(String name, int durationMs) {
+            setNamedPowerBoostInternal(name, durationMs);
+        }
+
+        @Override
+        public void cancelNamedPowerBoost(String name) {
+            mNamedPowerBoosts.cancel(name);
         }
 
         @Override

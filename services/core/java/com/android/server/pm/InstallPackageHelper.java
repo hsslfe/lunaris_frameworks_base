@@ -135,6 +135,7 @@ import android.os.Environment;
 import android.os.FileUtils;
 import android.os.Message;
 import android.os.PowerManager;
+import android.os.PowerManagerInternal;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SELinux;
@@ -174,6 +175,7 @@ import com.android.internal.pm.pkg.parsing.ParsingPackageUtils;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.CollectionUtils;
 import com.android.server.EventLogTags;
+import com.android.server.LocalServices;
 import com.android.server.criticalevents.CriticalEventLog;
 import com.android.server.pm.parsing.PackageCacher;
 import com.android.server.pm.parsing.pkg.AndroidPackageUtils;
@@ -230,6 +232,7 @@ final class InstallPackageHelper {
     private final Object mInternalLock = new Object();
     @GuardedBy("mInternalLock")
     private PowerManager.WakeLock mInstallingWakeLock;
+    private static final int INSTALL_BOOST_TIMEOUT_MS = 10000;
 
     // List of packages being installed
     private final Set<String> mInstallingPackages;
@@ -1031,6 +1034,7 @@ final class InstallPackageHelper {
         final Map<String, Boolean> createdAppId = new ArrayMap<>(requests.size());
         final Map<String, Settings.VersionInfo> versionInfos = new ArrayMap<>(requests.size());
         final long acquireTime = acquireWakeLock(requests.size());
+        startInstallBoost();
         try {
             CriticalEventLog.getInstance().logInstallPackagesStarted();
             if (prepareInstallPackages(requests)
@@ -1055,6 +1059,7 @@ final class InstallPackageHelper {
                 completeInstallProcess(requests, createdAppId, success);
                 Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
                 doPostInstall(requests, moveInfo);
+                endInstallBoost();
                 releaseWakeLock(acquireTime, requests.size());
             }
         }
@@ -1079,6 +1084,7 @@ final class InstallPackageHelper {
             completeInstallProcess(requests, createdAppId, success);
             Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
             doPostInstall(requests, moveInfo);
+            endInstallBoost();
             releaseWakeLock(acquireTime, requests.size());
         }
     }
@@ -1106,6 +1112,27 @@ final class InstallPackageHelper {
             if (request.getReturnCode() != PackageManager.INSTALL_SUCCEEDED) {
                 mRemovePackageHelper.removeCodePath(request.getCodeFile());
             }
+        }
+    }
+
+    private void startInstallBoost() {
+        if (!mPm.isSystemReady()) {
+            return;
+        }
+        final PowerManager powerManager = mContext.getSystemService(PowerManager.class);
+        final PowerManagerInternal powerManagerInternal =
+                LocalServices.getService(PowerManagerInternal.class);
+        if (powerManager != null && powerManagerInternal != null && powerManager.isInteractive()) {
+            powerManagerInternal.setNamedPowerBoost(
+                    PowerManagerInternal.NAMED_BOOST_INSTALL, INSTALL_BOOST_TIMEOUT_MS);
+        }
+    }
+
+    private void endInstallBoost() {
+        final PowerManagerInternal powerManagerInternal =
+                LocalServices.getService(PowerManagerInternal.class);
+        if (powerManagerInternal != null) {
+            powerManagerInternal.cancelNamedPowerBoost(PowerManagerInternal.NAMED_BOOST_INSTALL);
         }
     }
 

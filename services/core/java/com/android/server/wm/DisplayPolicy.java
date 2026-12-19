@@ -102,6 +102,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
+import android.os.PowerManagerInternal;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.SystemProperties;
@@ -428,6 +429,7 @@ public class DisplayPolicy {
 
     private volatile boolean mGamingGestureLocked;
     private volatile boolean mGamingModeActive;
+    private long mFlingBoostEndTime;
     private final ContentObserver mGamingSettingsObserver;
 
     private class PolicyHandler extends Handler {
@@ -597,6 +599,9 @@ public class DisplayPolicy {
                     if (!mGamingModeActive && mService.mPowerManagerInternal != null) {
                         mService.mPowerManagerInternal.setPowerBoost(
                                 Boost.INTERACTION, duration);
+                        mService.mPowerManagerInternal.setNamedPowerBoost(
+                                PowerManagerInternal.NAMED_BOOST_FLING, duration);
+                        mFlingBoostEndTime = SystemClock.uptimeMillis() + duration;
                     }
                 }
 
@@ -620,6 +625,11 @@ public class DisplayPolicy {
 
                 @Override
                 public void onDown() {
+                    if (SystemClock.uptimeMillis() < mFlingBoostEndTime) {
+                        mFlingBoostEndTime = 0;
+                        mService.mPowerManagerInternal.cancelNamedPowerBoost(
+                                PowerManagerInternal.NAMED_BOOST_FLING);
+                    }
                     final WindowOrientationListener listener = getOrientationListener();
                     if (listener != null) {
                         listener.onTouchStart();
