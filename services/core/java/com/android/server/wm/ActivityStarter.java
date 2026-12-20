@@ -874,8 +874,8 @@ class ActivityStarter {
                         String callerPkg = mRequest.callingPackage;
                         int targetUserId = mRequest.userId;
                         if (targetPkg != null
-                                && AxSandboxService.get().isPackageHidden(targetPkg, targetUserId)
-                                && !AxSandboxService.BLACKLISTED_PACKAGES.contains(callerPkg)
+                                && AxSandboxService.get().blocksActivityLaunch(targetPkg, targetUserId)
+                                && (callerPkg == null || !AxSandboxService.BLACKLISTED_PACKAGES.contains(callerPkg))
                                 && !targetPkg.equals(callerPkg)) {
                             int callerUid = mRequest.callingUid;
                             if (callerUid != android.os.Process.SYSTEM_UID
