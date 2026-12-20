@@ -17,6 +17,9 @@
 
 package com.android.systemui.keyguard.ui.viewmodel
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.graphics.Point
 import android.util.MathUtils
 import android.view.View.VISIBLE
@@ -34,14 +37,21 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInterac
 import com.android.systemui.keyguard.domain.interactor.PulseExpansionInteractor
 import com.android.systemui.keyguard.shared.model.Edge
 import com.android.systemui.keyguard.shared.model.KeyguardState.AOD
+import com.android.systemui.keyguard.shared.model.KeyguardState.DOZING
 import com.android.systemui.keyguard.shared.model.KeyguardState.GONE
 import com.android.systemui.keyguard.shared.model.KeyguardState.LOCKSCREEN
 import com.android.systemui.keyguard.shared.model.KeyguardState.OFF
 import com.android.systemui.keyguard.shared.model.KeyguardState.PRIMARY_BOUNCER
+import com.android.systemui.keyguard.shared.model.TransitionState.CANCELED
+import com.android.systemui.keyguard.shared.model.TransitionState.FINISHED
 import com.android.systemui.keyguard.shared.model.TransitionState.RUNNING
 import com.android.systemui.keyguard.shared.model.TransitionState.STARTED
+import com.android.systemui.keyguard.shared.model.TransitionStep
+import com.android.systemui.keyguard.shared.model.isPulsing
 import com.android.systemui.keyguard.ui.StateToValue
 import com.android.systemui.minmode.MinModeManager
+import com.android.systemui.power.domain.interactor.PowerInteractor
+import com.android.systemui.power.shared.model.ScreenPowerState
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
@@ -65,19 +75,26 @@ import javax.inject.Inject
 import kotlin.math.max
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 
 @SysUISingleton
@@ -90,6 +107,7 @@ constructor(
     private val keyguardInteractor: KeyguardInteractor,
     communalInteractor: CommunalInteractor,
     keyguardTransitionInteractor: KeyguardTransitionInteractor,
+    powerInteractor: PowerInteractor,
     private val notificationsKeyguardInteractor: NotificationsKeyguardInteractor,
     private val pulseExpansionInteractor: PulseExpansionInteractor,
     notificationShadeWindowModel: NotificationShadeWindowModel,
@@ -235,6 +253,169 @@ constructor(
                 .onStart { emit(false) },
         )
 
+    private data class LockscreenWakeReveal(
+        val step: TransitionStep = TransitionStep(),
+        val armed: Boolean = false,
+        val cycle: Int = 0,
+        val interrupted: Boolean = false,
+    )
+
+    @VisibleForTesting
+    enum class WakeRevealPhase { INACTIVE, HELD, REVEAL }
+
+    private data class WakeRevealGate(
+        val cycle: Int = 0,
+        val held: Boolean = false,
+        val sawAsleep: Boolean = false,
+        val sawScreenOff: Boolean = false,
+        val wasPulsing: Boolean = false,
+        val pulseActive: Boolean = false,
+        val phase: WakeRevealPhase = WakeRevealPhase.INACTIVE,
+    )
+
+    // Retain the originating sleep edge even if the keyguard view is rebound.
+    // In particular, a GONE -> DOZING edge must never arm this reveal.
+    @Suppress("DEPRECATION")
+    private val lockscreenWakeOrigin =
+        keyguardTransitionInteractor.transitions.runningFold(LockscreenWakeReveal()) {
+            previous, step ->
+            when {
+                step.from == LOCKSCREEN && step.to == DOZING -> {
+                    if (step.transitionState == STARTED ||
+                        previous.step.from != LOCKSCREEN || previous.step.to != DOZING
+                    ) {
+                        LockscreenWakeReveal(
+                            step = step,
+                            armed = true,
+                            cycle = previous.cycle + 1,
+                            interrupted = previous.armed &&
+                                previous.step.transitionState != FINISHED,
+                        )
+                    } else {
+                        previous.copy(step = step)
+                    }
+                }
+                previous.armed && step.from == DOZING && step.to == LOCKSCREEN ->
+                    previous.copy(step = step)
+                else -> LockscreenWakeReveal(step = step, cycle = previous.cycle)
+            }
+        }.stateIn(applicationScope, SharingStarted.Eagerly, LockscreenWakeReveal())
+
+    private val lockscreenWakeGate =
+        combine(
+            lockscreenWakeOrigin,
+            powerInteractor.detailedWakefulness,
+            powerInteractor.screenPowerState,
+            keyguardInteractor.isAodAvailable,
+            keyguardInteractor.dozeTransitionModel.map { it.to.isPulsing() }
+                .onStart { emit(false) }.distinctUntilChanged(),
+        ) { reveal, wakefulness, screen, aod, pulsing ->
+            WakeRevealInput(reveal, wakefulness.isAwake(), screen, aod, pulsing)
+        }.runningFold(WakeRevealGate()) { previous, input ->
+            val (reveal, awake, screen, aod, pulsing) = input
+            val step = reveal.step
+            if (aod || !reveal.armed) {
+                WakeRevealGate(cycle = reveal.cycle, wasPulsing = pulsing)
+            } else {
+                val sameCycle = previous.cycle == reveal.cycle
+                val sawAsleep = (sameCycle && previous.sawAsleep) || !awake
+                val screenOff = screen == ScreenPowerState.SCREEN_OFF
+                val screenTurningOff = screen == ScreenPowerState.SCREEN_TURNING_OFF
+                val sawScreenOff = (sameCycle && previous.sawScreenOff) || screenOff
+                val held = (sameCycle && previous.held) || reveal.interrupted ||
+                    (!sameCycle && previous.phase == WakeRevealPhase.HELD) ||
+                    (!sameCycle && !awake && previous.phase == WakeRevealPhase.REVEAL) ||
+                    screenOff || screenTurningOff || screen == ScreenPowerState.SCREEN_TURNING_ON ||
+                    (awake && sawAsleep) || step.transitionState == CANCELED ||
+                    step.transitionState == FINISHED || step.to == LOCKSCREEN
+
+                // Only a new pulse from settled doze can lift the sleep hold.
+                // A pulse left over from the preceding power cycle cannot
+                // expose content while the display is coming back on.
+                val pulseActive = !awake && pulsing && sawScreenOff &&
+                    step.to == DOZING && step.transitionState == FINISHED &&
+                    ((sameCycle && previous.pulseActive) ||
+                        (sameCycle && !previous.wasPulsing))
+                val phase = when {
+                    step.to == DOZING && pulseActive && !screenOff && !screenTurningOff ->
+                        WakeRevealPhase.INACTIVE
+                    step.to == DOZING ->
+                        if (held) WakeRevealPhase.HELD else WakeRevealPhase.INACTIVE
+                    step.transitionState == CANCELED || !awake ||
+                        screen != ScreenPowerState.SCREEN_ON -> WakeRevealPhase.HELD
+                    else -> WakeRevealPhase.REVEAL
+                }
+                WakeRevealGate(
+                    cycle = reveal.cycle,
+                    held = held,
+                    sawAsleep = sawAsleep,
+                    sawScreenOff = sawScreenOff,
+                    wasPulsing = pulsing,
+                    pulseActive = pulseActive,
+                    phase = phase,
+                )
+            }
+        }.stateIn(applicationScope, SharingStarted.Eagerly, WakeRevealGate())
+
+    private data class WakeRevealInput(
+        val reveal: LockscreenWakeReveal,
+        val awake: Boolean,
+        val screen: ScreenPowerState,
+        val aod: Boolean,
+        val pulsing: Boolean,
+    )
+
+    @VisibleForTesting
+    val lockscreenWakeRevealPhase: Flow<WakeRevealPhase> =
+        lockscreenWakeGate.map { it.phase }.distinctUntilChanged()
+
+    // The transition can reach FINISHED before the physical display is on.
+    // Start a fresh, frame-driven reveal only after both are ready, rather
+    // than spending the fade's progress while the screen is still off.
+    @VisibleForTesting
+    val lockscreenWakeAlphaLimit: StateFlow<Float> =
+        lockscreenWakeGate
+            .map { it.cycle to it.phase }
+            .distinctUntilChanged()
+            .flatMapLatest { (_, phase) ->
+                when (phase) {
+                    WakeRevealPhase.INACTIVE -> flowOf(1f)
+                    WakeRevealPhase.HELD -> flowOf(0f)
+                    WakeRevealPhase.REVEAL -> lockscreenWakeFade()
+                }
+            }
+            .buffer(0)
+            .stateIn(applicationScope, SharingStarted.Eagerly, 1f)
+
+    private fun lockscreenWakeFade(): Flow<Float> =
+        callbackFlow {
+            trySend(0f)
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                trySend(1f)
+                close()
+                return@callbackFlow
+            }
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                startDelay = 75L
+                duration = 300L
+                addUpdateListener { trySend(it.animatedValue as Float) }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        trySend(1f)
+                        close()
+                    }
+                })
+            }
+            animator.start()
+            awaitClose {
+                // An interrupted power transition cancels the old reveal;
+                // it must not deliver a final visible frame.
+                animator.removeAllUpdateListeners()
+                animator.removeAllListeners()
+                animator.cancel()
+            }
+        }.buffer(Channel.CONFLATED).flowOn(Dispatchers.Main.immediate)
+
     private val zoomOutFromGlanceableHub: Flow<Float> =
         if (!Flags.gestureBetweenHubAndLockscreenMotion()) {
                 emptyFlow()
@@ -316,6 +497,7 @@ constructor(
     fun alpha(viewState: ViewStateAccessor): Flow<Float> {
         return combine(
                 hideKeyguard,
+                lockscreenWakeAlphaLimit,
                 // The transitions are mutually exclusive, so they are safe to merge to get the last
                 // value emitted by any of them. Do not add flows that cannot make this guarantee.
                 merge(
@@ -367,11 +549,11 @@ constructor(
                         primaryBouncerToLockscreenTransitionViewModel.lockscreenAlpha(viewState),
                     )
                     .onStart { emit(0f) },
-            ) { hideKeyguard, alpha ->
+            ) { hideKeyguard, wakeAlphaLimit, alpha ->
                 if (hideKeyguard) {
                     0f
                 } else {
-                    alpha
+                    minOf(alpha, wakeAlphaLimit)
                 }
             }
             .distinctUntilChanged()

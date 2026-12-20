@@ -206,6 +206,9 @@ private fun LunarisBarContainer(
     var popupVisible by remember { mutableStateOf(false) }
     var stackAnchorId by remember { mutableStateOf<PopupChipId?>(null) }
     var retainedStackedChips by remember { mutableStateOf<List<PopupChipModel.Shown>>(emptyList()) }
+    var pagedPopup by remember { mutableStateOf(false) }
+    var requestedPopupPageId by remember { mutableStateOf<PopupChipId?>(null) }
+    var popupPageRequestVersion by remember { mutableIntStateOf(0) }
     var knownChipIds by remember { mutableStateOf<List<PopupChipId>>(emptyList()) }
     var mainChipBounds by remember { mutableStateOf<Rect?>(null) }
     var measuredMainChipId by remember { mutableStateOf<PopupChipId?>(null) }
@@ -285,6 +288,8 @@ private fun LunarisBarContainer(
         popupVisible = false
         stackAnchorId = null
         retainedStackedChips = emptyList()
+        pagedPopup = false
+        requestedPopupPageId = null
         popupOriginBounds = null
         measuredMainChipId = null
         mainChipBounds = null
@@ -296,8 +301,8 @@ private fun LunarisBarContainer(
         squishTrigger = 0
     }
 
-    LaunchedEffect(chips, mediaTransitionChip, targetRequestVersion) {
-        val currentChipIds = chips.map { it.chipId }
+    val currentChipIds = chips.map { it.chipId }
+    LaunchedEffect(currentChipIds, mediaTransitionChip?.chipId, targetRequestVersion) {
         val newestChipId =
             if (knownChipIds.isEmpty()) {
                 PopupChipId.MediaControl.takeIf {
@@ -306,8 +311,15 @@ private fun LunarisBarContainer(
             } else {
                 currentChipIds.lastOrNull { it !in knownChipIds }
             }
+        val newUnlockChipId =
+            chips.firstOrNull {
+                it.chipId !in knownChipIds &&
+                    (it.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Unlock
+            }?.chipId
         selectedChipId =
             when {
+                newUnlockChipId != null -> newUnlockChipId
+                popupVisible && selectedChipId in currentChipIds -> selectedChipId
                 newestChipId != null -> newestChipId
                 chips.any { it.chipId == selectedChipId } -> selectedChipId
                 else -> chips.firstOrNull()?.chipId
@@ -328,9 +340,9 @@ private fun LunarisBarContainer(
                     display.rotation,
                 )
         if (currentChipIds != knownChipIds || hasMediaRequest) {
-            mediaArrival = hasMediaRequest
+            mediaArrival = hasMediaRequest && !popupVisible
         }
-        if (hasMediaRequest) {
+        if (hasMediaRequest && !popupVisible && newUnlockChipId == null) {
             selectedChipId = PopupChipId.MediaControl
             squishTrigger++
         }
@@ -406,20 +418,52 @@ private fun LunarisBarContainer(
             (activePopupChip.popupContent as? PopupContentModel.SystemEvent)?.kind !=
                 SystemEventKind.Unlock
 
-    LaunchedEffect(shownChip, visiblePillBounds, isPopupAnchorRedacted, stackedModeActive) {
+    LaunchedEffect(shownChip, stackedModeActive,
+        visiblePillBounds, isPopupAnchorRedacted, requestedPopupPageId, popupPageRequestVersion) {
         if (isPopupAnchorRedacted) {
             popupAnchorChip = null
             popupVisible = false
             stackAnchorId = null
             retainedStackedChips = emptyList()
             popupOriginBounds = null
+            pagedPopup = false
+            requestedPopupPageId = null
         } else if (shownChip != null) {
             if (stackedModeActive) {
                 if (stackAnchorId == null) stackAnchorId = shownChip.chipId
             } else {
                 stackAnchorId = null
             }
-            if (
+            val pending = requestedPopupPageId
+            val unlock = (shownChip.popupContent as? PopupContentModel.SystemEvent)?.kind ==
+                SystemEventKind.Unlock
+            if (pending != null && pending != shownChip.chipId && !unlock) return@LaunchedEffect
+            if (unlock && pending != null) {
+                requestedPopupPageId = null
+                pagedPopup = false
+            }
+            val isUnlock =
+                (shownChip.popupContent as? PopupContentModel.SystemEvent)?.kind ==
+                    SystemEventKind.Unlock
+            if (isUnlock && popupAnchorChip?.chipId != shownChip.chipId) {
+                // The lockscreen handoff may leave a side chip or stale main-chip
+                // bounds. Preserve the vertical anchor, but resolve X from the
+                // status-bar window rather than whichever chip was laid out last.
+                val bounds = mainChipBounds
+                popupOriginBounds =
+                    if (bounds != null && !bounds.isEmpty && displayCutout.windowWidthPx > 0) {
+                        val location = IntArray(2)
+                        view.rootView.getLocationOnScreen(location)
+                        val centerX = location[0] + displayCutout.windowWidthPx / 2f
+                        Rect(
+                            centerX - bounds.width / 2f,
+                            bounds.top,
+                            centerX + bounds.width / 2f,
+                            bounds.bottom,
+                        )
+                    } else null // All popup motion styles fall back to the window center.
+                selectedChipId = shownChip.chipId
+            } else if (
                 popupAnchorChip == null ||
                     (shownChip.popupContent.isNotificationPopup && popupOriginBounds == null)
             ) {
@@ -435,10 +479,12 @@ private fun LunarisBarContainer(
                     } else {
                         mainChipBounds
                     }
+                selectedChipId = shownChip.chipId
             }
             popupAnchorChip = shownChip
             popupVisible = true
-        } else if (popupAnchorChip != null) {
+            if (requestedPopupPageId == shownChip.chipId) requestedPopupPageId = null
+        } else if (popupAnchorChip != null && requestedPopupPageId == null) {
             popupVisible = false
         }
     }
@@ -487,6 +533,21 @@ private fun LunarisBarContainer(
         )
     }
 
+    // A rejected/removed page must not leave the popup in a pending state forever.
+    val latestShownChip by rememberUpdatedState(shownChip)
+    LaunchedEffect(requestedPopupPageId, popupPageRequestVersion) {
+        val expectedId = requestedPopupPageId ?: return@LaunchedEffect
+        val expectedVersion = popupPageRequestVersion
+        kotlinx.coroutines.delay(450L)
+        if (requestedPopupPageId == expectedId && popupPageRequestVersion == expectedVersion) {
+            // Reconcile to the actual owner if the latest request was rejected.
+            // A stale timeout must never clear a newer request for the same ID.
+            latestShownChip?.let { selectedChipId = it.chipId }
+            requestedPopupPageId = null
+        }
+    }
+
+
     val switchScaleAnim = remember { Animatable(1f) }
     var switchInitialized by remember { mutableStateOf(false) }
     LaunchedEffect(
@@ -494,12 +555,13 @@ private fun LunarisBarContainer(
         settings.isReducedMotion,
         mediaArrival,
         state.useOriginalMotion,
+        pagedPopup,
     ) {
         if (!switchInitialized) {
             switchInitialized = true
             return@LaunchedEffect
         }
-        if (settings.isReducedMotion || state.useOriginalMotion) {
+        if (pagedPopup || settings.isReducedMotion || state.useOriginalMotion) {
             switchScaleAnim.snapTo(1f)
             return@LaunchedEffect
         }
@@ -515,13 +577,25 @@ private fun LunarisBarContainer(
     }
 
     fun selectRelative(direction: Int) {
-        if (chips.size <= 1) return
+        if (direction == 0 || chips.size <= 1) return
+        val step = if (direction > 0) 1 else -1
+        // Use the synchronous target; the shown model may lag behind fast swipes.
+        val currentIndex =
+            chips.indexOfFirst { it.chipId == (requestedPopupPageId ?: selectedChipId) }
+                .takeIf { it >= 0 }
+                ?: chips.indexOfFirst { it.chipId == shownChip?.chipId }
+                    .takeIf { it >= 0 }
+                ?: selectedIndex
+        val newChip = chips[(currentIndex + step).mod(chips.size)]
         mediaArrival = false
-        lastDirection = if (direction >= 0) 1 else -1
-        val newIndex = (selectedIndex + direction).mod(chips.size)
-        val newChip = chips[newIndex]
+        lastDirection = step
         selectedChipId = newChip.chipId
         if (popupVisible) {
+            // The compact chip has already yielded to this popup. Keep it out of
+            // the notch while the old and new page models exchange ownership.
+            pagedPopup = true
+            requestedPopupPageId = newChip.chipId
+            popupPageRequestVersion++
             newChip.showPopup()
         }
     }
@@ -566,7 +640,7 @@ private fun LunarisBarContainer(
     fun publishIslandBounds(revealed: Boolean = isShadeRevealedState.value) {
         coverageRect.setEmpty()
         if (revealed) {
-            val includeMain = selectedChip != null && !selectedChip.isPopupShown && !stackedModeActive
+            val includeMain = (!pagedPopup || (!popupVisible && state.useOriginalMotion)) && selectedChip != null && !selectedChip.isPopupShown && !stackedModeActive
             val includeCompanion = companionChip != null && showCompanionChip
             if (includeMain || includeCompanion) {
                 view.getLocationOnScreen(screenLocation)
@@ -649,8 +723,12 @@ private fun LunarisBarContainer(
                     if (stackedModeActive) {
                         liveStackedChips.ifEmpty { retainedStackedChips }
                     } else emptyList()
+                val pageTarget =
+                    if (popupVisible) {
+                        requestedPopupPageId?.let { id -> chips.firstOrNull { it.chipId == id } }
+                    } else null
                 StatusBarPopup(
-                    viewModel = rememberLaunchableChip(shownChip ?: anchoredChip),
+                    viewModel = rememberLaunchableChip(pageTarget ?: shownChip ?: anchoredChip),
                     isVisible = popupVisible,
                     chipIsCompanion =
                         anchoredChip.chipId == measuredCompanionChipId &&
@@ -664,18 +742,19 @@ private fun LunarisBarContainer(
                     pageDirection = lastDirection,
                     onPage = { direction -> selectRelative(direction) },
                     onHidden = {
-                        if (shownChip == null) {
+                        if (!popupVisible && shownChip == null) {
                             popupAnchorChip = null
                             stackAnchorId = null
                             retainedStackedChips = emptyList()
                             popupOriginBounds = null
+                            pagedPopup = false
                         }
                     },
                     stackedChips = resolvedStackedChips,
                 )
             }
 
-        if (selectedChip == null) return@Box
+        if (selectedChip == null || (pagedPopup && (popupVisible || !state.useOriginalMotion))) return@Box
         if ((minimized || showArcs) && camera != null && !collapseForShade) {
             MinimizedIsland(
                 camera = camera,

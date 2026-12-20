@@ -1046,6 +1046,40 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
 
     @Test
     @TestableLooper.RunWithLooper(setAsMainLooper = true)
+    public void twoAnimatorCompletionsBeforeTraversal_finishUnlockOnce() {
+        startMockKeyguardExitAnimation();
+        mUsePostAfterTraversalRunnable = true;
+        mViewMediator.exitKeyguardAndFinishSurfaceBehindRemoteAnimation(false);
+        Runnable wallpaperFinished = mPostAfterTraversalRunnable;
+        mViewMediator.exitKeyguardAndFinishSurfaceBehindRemoteAnimation(false);
+        Runnable surfaceFinished = mPostAfterTraversalRunnable;
+
+        wallpaperFinished.run();
+        surfaceFinished.run();
+
+        verify(mUpdateMonitor).dispatchKeyguardDismissAnimationFinished();
+        verify(mKeyguardUnlockAnimationController).notifyFinishedKeyguardExitAnimation(false);
+    }
+
+    @Test
+    @TestableLooper.RunWithLooper(setAsMainLooper = true)
+    public void queuedUnlockCompletionAfterRelock_doesNotDismissKeyguard() {
+        startMockKeyguardExitAnimation();
+        mUsePostAfterTraversalRunnable = true;
+        mViewMediator.exitKeyguardAndFinishSurfaceBehindRemoteAnimation(false);
+        Runnable staleFinish = mPostAfterTraversalRunnable;
+
+        mViewMediator.finishSurfaceBehindRemoteAnimation(true);
+        mViewMediator.setShowingLocked(true, "relocked");
+        staleFinish.run();
+
+        assertTrue(mViewMediator.isShowingAndNotOccluded());
+        verify(mUpdateMonitor, never()).dispatchKeyguardDismissAnimationFinished();
+        verify(mKeyguardUnlockAnimationController, never()).notifyFinishedKeyguardExitAnimation(false);
+    }
+
+    @Test
+    @TestableLooper.RunWithLooper(setAsMainLooper = true)
     public void testCancelKeyguardExitAnimationDueToSleep_withPendingLock_keyguardWillBeShowing() {
         startMockKeyguardExitAnimation();
 
