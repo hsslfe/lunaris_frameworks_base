@@ -248,10 +248,12 @@ internal fun LockscreenMediaCard(
     val interactive = isCurrentCard && animationsEnabled
     val blurVisible = isCurrentCard || isVisibleCard
     val motionArtEnabled by viewModel.mediaMotionArt.collectAsStateWithLifecycle()
+    val artworkGradient by viewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
     val isShadeInteracting by viewModel.isShadeInteracting.collectAsStateWithLifecycle()
     val keyguardState by viewModel.currentKeyguardState.collectAsStateWithLifecycle()
     val motionArtActive =
-        (style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.ONE_UI) &&
+        (style == LockscreenMediaStyle.ALBUM_ART ||
+            (style == LockscreenMediaStyle.ONE_UI && !artworkGradient)) &&
             interactive &&
             session.state == MediaSessionState.Playing &&
             keyguardState != KeyguardState.OFF &&
@@ -287,6 +289,9 @@ internal fun LockscreenMediaCard(
         )
     val foreground = Color.White
     val colors = AxMediaColors(primary, Color.Black, background, foreground)
+    val isDarkMode = isSystemInDarkTheme()
+    val glass = style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.COS
+    val useGlassGradient = artworkGradient || (glass && isDarkMode)
     val cornerRadius = lockscreenMediaCornerRadius(style)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val pressWave = rememberMediaPressWaveState(interactive)
@@ -309,12 +314,10 @@ internal fun LockscreenMediaCard(
                         } +
                         maxOf(seekBarHeight, timestampHeight) - 20.dp
             }
-        AxBlurLifecycle(enabled = blurVisible) {
+        AxBlurLifecycle(enabled = blurVisible && !useGlassGradient) {
             val themeColors = MaterialTheme.colorScheme
-            val blurEnabled = blurVisible && LocalAxBlurEnabled.current
-            var solidSurface by remember(style, blurEnabled) { mutableStateOf(true) }
-            val colorOsBlurFraction by
-                AxDynamicBarColorOsController.mediaBlurFractionFlow.collectAsStateWithLifecycle()
+            val blurEnabled = blurVisible && !useGlassGradient && LocalAxBlurEnabled.current
+            var solidSurface by remember(style, blurEnabled, useGlassGradient) { mutableStateOf(true) }
             Expandable(
                 controller =
                     rememberExpandableController(color = { Color.Transparent }, shape = shape),
@@ -331,14 +334,20 @@ internal fun LockscreenMediaCard(
                 defaultMinSize = false,
                 useModifierBasedImplementation = true,
             ) { expandable ->
-                val glass =
-                    style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.COS
-                val waveModifier = Modifier.mediaPressWave(pressWave, cornerRadius)
                 Box(
                     Modifier.fillMaxSize()
-                        .then(if (glass) Modifier else waveModifier.background(background))
+                        .then(if (glass || useGlassGradient) Modifier else Modifier.background(background))
                 ) {
-                    if (glass) {
+                    if (useGlassGradient) {
+                        MediaGlassBackground(
+                            session = session,
+                            artworkColors = artworkGradient,
+                            shape = shape,
+                        )
+                    } else if (glass) {
+                        val colorOsBlurFraction by
+                            AxDynamicBarColorOsController.mediaBlurFractionFlow
+                                .collectAsStateWithLifecycle()
                         LockscreenMediaBlurBackground(
                             cornerRadius = cornerRadius,
                             overlayColor = Color.Black.copy(alpha = 0.32f).toArgb(),
@@ -350,7 +359,7 @@ internal fun LockscreenMediaCard(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (style == LockscreenMediaStyle.ONE_UI) {
+                    if (style == LockscreenMediaStyle.ONE_UI && !useGlassGradient) {
                         MediaArtwork(
                             artwork =
                                 rememberAxMediaArtwork(
@@ -365,7 +374,6 @@ internal fun LockscreenMediaCard(
                     }
                     Column(
                         Modifier.fillMaxSize()
-                            .then(if (glass) waveModifier else Modifier)
                             .padding(bottom = pagerPadding)
                             .clickable(enabled = interactive, role = Role.Button) {
                                 viewModel.openSession(session, expandable)
@@ -382,12 +390,11 @@ internal fun LockscreenMediaCard(
                             label = "LockscreenMediaStyle",
                         ) { currentStyle ->
                             val useSurfaceColors =
-                                solidSurface &&
+                                !useGlassGradient && !isDarkMode && solidSurface &&
                                     (currentStyle == LockscreenMediaStyle.ALBUM_ART ||
                                         currentStyle == LockscreenMediaStyle.COS)
                             val contentColor =
                                 if (useSurfaceColors) themeColors.onSurface else Color.White
-                            CompositionLocalProvider(LocalMediaPressWave provides pressWave) {
                             when (currentStyle) {
                                 LockscreenMediaStyle.ALBUM_ART ->
                                     LunarisWideMediaPlayer(
@@ -400,6 +407,7 @@ internal fun LockscreenMediaCard(
                                         foreground = contentColor,
                                         secondaryForeground =
                                             if (useSurfaceColors) themeColors.onSurfaceVariant
+                                            else if (useGlassGradient) contentColor.copy(alpha = 0.7f)
                                             else contentColor,
                                     )
                                 LockscreenMediaStyle.ONE_UI ->
@@ -421,6 +429,11 @@ internal fun LockscreenMediaCard(
                                                     background = themeColors.surface,
                                                     foreground = contentColor,
                                                 )
+                                            } else if (useGlassGradient && currentStyle == LockscreenMediaStyle.COS) {
+                                                colors.copy(
+                                                    primary = Color(0xFF80DEEA),
+                                                    background = Color.Black,
+                                                )
                                             } else {
                                                 colors.copy(primary = Color(0xFF80DEEA))
                                             },
@@ -438,6 +451,119 @@ internal fun LockscreenMediaCard(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CosLockscreenMediaPlayer(
+    session: MediaSessionModel,
+    viewModel: AxMediaViewModel,
+    colors: AxMediaColors,
+    subtitleColor: Color,
+    interactive: Boolean,
+    onOpenApp: () -> Unit,
+) {
+    val isBluetoothConnected by viewModel.isBluetoothConnected.collectAsStateWithLifecycle()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val artworkSize = (maxWidth * (68f / 598f)).coerceIn(44.dp, 68.dp)
+        val pauseSize = (maxWidth * (64f / 598f)).coerceIn(48.dp, 64.dp)
+        val seekBarStyle by viewModel.seekBarStyle.collectAsStateWithLifecycle()
+        val metadataHeight = with(LocalDensity.current) { 24.sp.toDp() + 20.sp.toDp() }
+        val timestampHeight = with(LocalDensity.current) { 12.sp.toDp() }
+        val padding =
+            minOf(
+                (maxWidth * (24f / 598f)).coerceIn(12.dp, 24.dp),
+                ((maxHeight -
+                        maxOf(artworkSize, metadataHeight, 48.dp) -
+                        maxOf(mediaSeekBarHeight(seekBarStyle, dense = true), timestampHeight) -
+                        pauseSize) / 2)
+                    .coerceAtLeast(0.dp),
+            )
+        val contentWidth = (maxWidth - padding * 2).coerceAtLeast(0.dp)
+        val leadingSpace = if (contentWidth >= 240.dp) 48.dp else 0.dp
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                AlbumCoverArtwork(
+                    artwork = session.background,
+                    modifier = Modifier.size(artworkSize),
+                    motionArt = null,
+                    motionArtPlaying = false,
+                    cornerRadius = 12.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    AnimatedMediaText(
+                        text = session.title,
+                        color = colors.foreground,
+                        style =
+                            MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 16.sp,
+                                lineHeight = 24.sp,
+                            ),
+                    )
+                    AnimatedMediaText(
+                        text = session.subtitle,
+                        color = subtitleColor,
+                        style =
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                            ),
+                    )
+                }
+                Box(
+                    modifier =
+                        Modifier.size(48.dp)
+                            .clickable(
+                                enabled = interactive,
+                                role = Role.Button,
+                                onClick = onOpenApp,
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon = session.appIcon,
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)),
+                    )
+                }
+            }
+            MediaSeekBar(
+                session = session,
+                viewModel = viewModel,
+                colors = colors,
+                dense = true,
+                interactive = interactive,
+                showTimestamps = true,
+            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (leadingSpace > 0.dp) Spacer(Modifier.width(leadingSpace))
+                    CompactMediaActions(
+                        session = session,
+                        viewModel = viewModel,
+                        foreground = colors.foreground,
+                        interactive = interactive,
+                        modifier = Modifier.weight(1f),
+                        playPauseBackground = colors.foreground.copy(alpha = 0.16f),
+                        playPauseSize = pauseSize,
+                    )
+                    AlbumCoverMediaOutput(
+                        session = session,
+                        viewModel = viewModel,
+                        interactive = interactive,
+                        modifier = Modifier.size(48.dp),
+                        foreground = colors.foreground,
+                        iconRes =
+                            if (isBluetoothConnected) R.drawable.ic_lockscreen_media_earbuds
+                            else R.drawable.ic_qs_media_output_album_cover,
+                    )
                 }
             }
         }
