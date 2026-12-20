@@ -166,9 +166,6 @@ class SystemIconsPopupController(
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     }
     private val bluetoothAdapterRef by lazy { BluetoothAdapter.getDefaultAdapter() }
-    private val locationManagerRef by lazy {
-        context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
-    }
     private val hotspotController by lazy {
         Dependency.get(HotspotController::class.java)
     }
@@ -181,9 +178,6 @@ class SystemIconsPopupController(
 
     private val wifiEnabledState = mutableStateOf(wifiManagerRef?.isWifiEnabled ?: false)
     private val bluetoothEnabledState = mutableStateOf(bluetoothAdapterRef?.isEnabled ?: false)
-    private val locationEnabledState = mutableStateOf(
-        try { locationManagerRef?.isLocationEnabled ?: false } catch (e: Exception) { false }
-    )
     private val airplaneModeState = mutableStateOf(readAirplaneModeOn())
 
     private val torchCallback = object : FlashlightController.FlashlightListener {
@@ -238,9 +232,6 @@ class SystemIconsPopupController(
                     bluetoothEnabledState.value = bluetoothAdapterRef?.isEnabled ?: false
                 Intent.ACTION_AIRPLANE_MODE_CHANGED ->
                     airplaneModeState.value = readAirplaneModeOn()
-                android.location.LocationManager.MODE_CHANGED_ACTION ->
-                    locationEnabledState.value =
-                        try { locationManagerRef?.isLocationEnabled ?: false } catch (e: Exception) { false }
             }
         }
     }
@@ -252,10 +243,12 @@ class SystemIconsPopupController(
                 addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
                 addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
-                addAction(android.location.LocationManager.MODE_CHANGED_ACTION)
             }
             context.registerReceiver(toggleStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             toggleReceiversRegistered = true
+            wifiEnabledState.value = wifiManagerRef?.isWifiEnabled ?: false
+            bluetoothEnabledState.value = bluetoothAdapterRef?.isEnabled ?: false
+            airplaneModeState.value = readAirplaneModeOn()
         } catch (e: Exception) { }
     }
 
@@ -409,6 +402,8 @@ class SystemIconsPopupController(
 
     private fun actuallyHidePopup() {
         if (popupView != null) {
+            unregisterToggleStateReceivers()
+            unregisterTorchCallback()
             unregisterScreenOffReceiver()
             lifecycleOwner?.moveToState(Lifecycle.State.DESTROYED)
             try {
