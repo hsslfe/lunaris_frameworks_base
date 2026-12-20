@@ -24,7 +24,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.MediaMetadata
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -132,14 +132,8 @@ internal fun MaterialMediaExpandedPopup(
             enabled = motionArtEnabled && localIsPlaying,
         )
 
-    val durationMs =
-        remember(controller, mediaState.title) {
-            controller?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-        }
-    var positionMs by
-        remember(controller) {
-            mutableFloatStateOf((controller?.playbackState?.position ?: 0L).toFloat())
-        }
+    val durationMs = mediaState.durationMs
+    var positionMs by remember(controller) { mutableFloatStateOf(mediaState.positionMs.toFloat()) }
     var isScrubbing by remember { mutableStateOf(false) }
 
     DisposableEffect(controller?.sessionToken, seekBarStyle) { onDispose { isScrubbing = false } }
@@ -160,11 +154,18 @@ internal fun MaterialMediaExpandedPopup(
         popupAlpha.animateTo(targetValue = 1f, animationSpec = tween(durationMillis = 150))
     }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, mediaState.positionMs, mediaState.positionAnchorMs,
+        mediaState.playbackSpeed, mediaState.isPlaying, durationMs, isScrubbing) {
+        if (isScrubbing) return@LaunchedEffect
+        if (!mediaState.isPlaying || controller == null || durationMs <= 0L) {
+            positionMs = mediaState.positionMs.toFloat()
+            return@LaunchedEffect
+        }
         while (true) {
-            if (!isScrubbing) {
-                positionMs = (controller?.playbackState?.position ?: 0L).toFloat()
-            }
+            val elapsed = SystemClock.elapsedRealtime() - mediaState.positionAnchorMs
+            val position = mediaState.positionMs + (elapsed * mediaState.playbackSpeed).toLong()
+            positionMs = position.coerceIn(0L, durationMs).toFloat()
+            if (position >= durationMs) break
             delay(500)
         }
     }

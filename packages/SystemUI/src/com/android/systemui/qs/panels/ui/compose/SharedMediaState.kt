@@ -94,8 +94,8 @@ internal fun rememberMediaState(): SharedMediaState {
         var controllerCallback: MediaController.Callback? = null
         var currentController: MediaController? = null
 
-        fun refreshActiveSessions() {
-            val sessions: List<MediaController> = try {
+        fun refreshActiveSessions(updatedSessions: List<MediaController>? = null) {
+            val sessions = updatedSessions ?: try {
                 sessionManager?.getActiveSessions(null) ?: emptyList()
             } catch (_: SecurityException) {
                 emptyList()
@@ -107,8 +107,9 @@ internal fun rememberMediaState(): SharedMediaState {
             val active = sessions.firstOrNull { it.playbackState?.state in ACTIVE_PLAYBACK_STATES }
                 ?: sessions.firstOrNull()
 
-            // Re-attach the metadata/state callback only when the active controller changes.
-            if (currentController !== active) {
+            // getActiveSessions can return new controller wrappers for the same session.
+            // Compare tokens so playback updates do not churn callback registrations.
+            if (currentController?.sessionToken != active?.sessionToken) {
                 controllerCallback?.let { cb -> currentController?.unregisterCallback(cb) }
                 currentController = active
 
@@ -130,8 +131,10 @@ internal fun rememberMediaState(): SharedMediaState {
                 return
             }
 
-            val meta = active.metadata
-            val playbackState = active.playbackState?.state
+            val controller = currentController ?: active
+            val meta = controller.metadata
+            val playback = controller.playbackState
+            val playbackState = playback?.state
             val stopped = playbackState == PlaybackState.STATE_STOPPED ||
                 playbackState == PlaybackState.STATE_NONE
             mediaState = SharedMediaState(
@@ -141,20 +144,21 @@ internal fun rememberMediaState(): SharedMediaState {
                 albumArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                     ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART),
                 isPlaying = playbackState == PlaybackState.STATE_PLAYING,
-                controller = active,
-                packageName = active.packageName,
+                controller = controller,
+                packageName = controller.packageName,
                 durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L,
-                positionMs = active.playbackState?.position?.coerceAtLeast(0L) ?: 0L,
-                positionAnchorMs = SystemClock.elapsedRealtime(),
-                playbackSpeed = active.playbackState?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+                positionMs = playback?.position?.coerceAtLeast(0L) ?: 0L,
+                positionAnchorMs = playback?.lastPositionUpdateTime?.takeIf { it > 0L }
+                    ?: SystemClock.elapsedRealtime(),
+                playbackSpeed = playback?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
                 albumArtTint = if (stopped) null else mediaState.albumArtTint,
             )
         }
 
         refreshActiveSessions()
 
-        val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener {
-            refreshActiveSessions()
+        val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { sessions ->
+            refreshActiveSessions(sessions)
         }
         try {
             sessionManager?.addOnActiveSessionsChangedListener(sessionListener, null)

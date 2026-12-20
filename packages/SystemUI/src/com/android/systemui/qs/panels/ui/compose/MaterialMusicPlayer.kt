@@ -116,13 +116,16 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun MaterialMusicPlayer(modifier: Modifier = Modifier) {
+    MaterialMusicPlayer(modifier, rememberMediaState())
+}
+
+@Composable
+internal fun MaterialMusicPlayer(modifier: Modifier, mediaState: SharedMediaState) {
     val context = LocalContext.current
     val keyguardStateController = remember { Dependency.get(KeyguardStateController::class.java) }
     val activityIntentHelper = remember { ActivityIntentHelper(context) }
     val activityStarter = remember { Dependency.get(ActivityStarter::class.java) }
     val lockscreenUserManager = remember { Dependency.get(NotificationLockscreenUserManager::class.java) }
-
-    val mediaState = rememberMediaState()
 
     MaterialMusicPlayerContent(
         mediaState = mediaState,
@@ -364,7 +367,8 @@ private fun MaterialMusicPlayerContent(
     var displayPositionMs by remember(mediaState.controller) {
         mutableStateOf(mediaState.positionMs)
     }
-    LaunchedEffect(mediaState.positionMs, mediaState.positionAnchorMs, localIsPlaying) {
+    LaunchedEffect(mediaState.controller, mediaState.positionMs, mediaState.positionAnchorMs,
+        mediaState.playbackSpeed, mediaState.durationMs, localIsPlaying) {
         if (!localIsPlaying || mediaState.controller == null) {
             displayPositionMs = mediaState.positionMs
             return@LaunchedEffect
@@ -373,6 +377,7 @@ private fun MaterialMusicPlayerContent(
             val elapsed = SystemClock.elapsedRealtime() - mediaState.positionAnchorMs
             displayPositionMs = (mediaState.positionMs + (elapsed * mediaState.playbackSpeed).toLong())
                 .coerceIn(0L, if (mediaState.durationMs > 0) mediaState.durationMs else Long.MAX_VALUE)
+            if (mediaState.durationMs > 0 && displayPositionMs >= mediaState.durationMs) break
             delay(500)
         }
     }

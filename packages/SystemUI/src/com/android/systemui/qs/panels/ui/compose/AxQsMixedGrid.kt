@@ -99,7 +99,7 @@ internal fun ContentScope.AxQsMixedGrid(
     sharedLayout: Boolean = false,
     holdExpandedContent: () -> Boolean = { false },
     onCollapsedHeightChanged: (Int) -> Unit = {},
-    collapsedHeaderOffset: Int = 0,
+    collapsedHeaderOffset: () -> Int = { 0 },
     panelSwipeProgress: () -> Float = { -1f },
     panelSwipeFromQs: () -> Boolean = { false },
     expansionFromLeft: () -> Boolean = { false },
@@ -115,6 +115,12 @@ internal fun ContentScope.AxQsMixedGrid(
         if (splitShade || landscapeLayout) {
             scrollState.scrollTo(0)
         }
+    }
+    // Split shade draws the expanded grid. Preserve the empty QQS scene's footprint
+    // without building a second grid or observing its tile and media state.
+    if (qqs && splitShade && !sharedLayout) {
+        Box(modifier)
+        return
     }
     val layout =
         layoutOverride
@@ -320,6 +326,11 @@ internal fun ContentScope.AxQsMixedGrid(
     val separateQqs =
         qqs && !splitShade && axQsViewModel.panelMode == AxQsPanelMode.SEPARATE
     val qqsHideBypass = separateQqs && axQsViewModel.isQsBypassingShade
+    // Only changes in media presence should invalidate the surrounding grid.
+    // Playback and metadata updates are still observed by the media card itself.
+    val hasNotificationMedia by remember(mediaViewModel) {
+        derivedStateOf { mediaViewModel.hasVisibleSessions(AxMediaSurface.SEPARATE_QQS) }
+    }
     val contentVisible by
         remember(viewModel, qqs, splitShade, qqsHideBypass, sharedLayout, holdExpandedContent) {
             derivedStateOf {
@@ -662,7 +673,6 @@ internal fun ContentScope.AxQsMixedGrid(
                             tileContent = tileContent,
                             tileLabel = tileLabel,
                         )
-                    qqs && splitShade -> Unit
                     qqs ->
                         Column(
                             Modifier.fillMaxWidth().graphicsLayer {
@@ -697,7 +707,7 @@ internal fun ContentScope.AxQsMixedGrid(
                             if (
                                 separateQqs &&
                                     axQsViewModel.showNotificationMedia &&
-                                    mediaViewModel.hasVisibleSessions(AxMediaSurface.SEPARATE_QQS)
+                                    hasNotificationMedia
                             ) {
                                 if (!headerInOverlay) {
                                     Spacer(Modifier.layoutHeight(spacing))

@@ -99,13 +99,16 @@ import com.android.systemui.statusbar.policy.KeyguardStateController
 
 @Composable
 fun IosMusicPlayer(modifier: Modifier = Modifier) {
+    IosMusicPlayer(modifier, rememberMediaState())
+}
+
+@Composable
+internal fun IosMusicPlayer(modifier: Modifier, mediaState: SharedMediaState) {
     val context = LocalContext.current
     val keyguardStateController = remember { Dependency.get(KeyguardStateController::class.java) }
     val activityIntentHelper = remember { ActivityIntentHelper(context) }
     val activityStarter = remember { Dependency.get(ActivityStarter::class.java) }
     val lockscreenUserManager = remember { Dependency.get(NotificationLockscreenUserManager::class.java) }
-
-    val mediaState = rememberMediaState()
 
     IosMusicPlayerContent(
         mediaState = mediaState,
