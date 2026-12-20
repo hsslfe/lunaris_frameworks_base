@@ -22,6 +22,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.os.UserHandle
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -55,9 +56,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -105,8 +111,94 @@ import com.android.systemui.globalactions.GlobalActionsDialogLite.UsersAction
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.BlurUtils
 import com.android.systemui.statusbar.policy.KeyguardStateController
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import lineageos.providers.LineageSettings
+
+private const val ENTRANCE_MS = 1260
+
+// Share one frame clock across the panel and actions. Only layers read it during motion.
+private val LocalPowerEntrance = staticCompositionLocalOf<State<Float>?> { null }
+
+// One clock for the incoming screen. Reading it during drawing avoids recomposition.
+private class MenuShine {
+    val progress = Animatable(1f)
+    var origin = Offset(.5f, .5f)
+    var nextOrigin = origin
+}
+
+private val LocalMenuShine = staticCompositionLocalOf<MenuShine?> { null }
+
+@Composable
+private fun Modifier.menuShine(): Modifier {
+    val shine = LocalMenuShine.current ?: return this
+    return clip(RoundedCornerShape(32.dp)).drawBehind {
+        val t = shine.progress.value
+        if (t >= 1f || t <= 0f || size.width <= 0f) return@drawBehind
+        val center = Offset(size.width * shine.origin.x, size.height * shine.origin.y)
+        val radius = size.width * (.2f + 1.5f * t)
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color(0x304d83ce), .82f to Color(0x304d83ce),
+                .93f to Color(0x665990db), 1f to Color(0x005990db),
+                center = center, radius = radius
+            ),
+            radius = radius,
+            center = center,
+            alpha = sin(Math.PI * t).toFloat()
+        )
+    }
+}
+
+internal object PowerMenuMotion {
+    private fun response(t: Float, decay: Float, frequency: Float): Float {
+        if (t >= 1f) return 1f
+        return 1f - exp(-decay * t) *
+            (cos(frequency * t) + decay / frequency * sin(frequency * t))
+    }
+
+    @JvmStatic fun offset(time: Float) = 1f - response(time, 4.8f, 11.5f)
+
+    // Bound the whole spring stroke at its first peak instead of clipping individual
+    // frames against the window edge. The peak occurs at phase PI.
+    private val rebound = -offset((Math.PI / 11.5).toFloat())
+    @JvmStatic fun scale(offset: Float, shrink: Float, size: Float, margin: Float): Float {
+        if (size <= 0f) return 1f
+        val amount = if (offset < 0f) minOf(shrink, 2f * margin / (size * rebound)) else shrink
+        return 1f - amount * offset
+    }
+
+    @JvmStatic fun travel(offset: Float, distance: Float, size: Float, margin: Float,
+            scale: Float): Float {
+        if (offset == 0f) return 0f
+        val peak = if (offset < 0f) rebound else 1f
+        val scaleRoom = (1f - scale) * size / 2f
+        val space = (margin * kotlin.math.abs(offset) / peak + scaleRoom).coerceAtLeast(0f)
+        return (distance * size * offset).coerceIn(-space, space)
+    }
+
+    @JvmStatic fun itemTime(time: Float, index: Int): Float {
+        val delay = 100 + 120 * index.coerceAtMost(4)
+        return ((time * ENTRANCE_MS - delay) / 660f).coerceIn(0f, 1f)
+    }
+
+    @JvmStatic fun itemOffset(t: Float) = 1f - response(t, 5f, 10f)
+}
+
+@Composable
+private fun Modifier.actionEntrance(index: Int, lift: Int = 20): Modifier {
+    val clock = LocalPowerEntrance.current ?: return this
+    return graphicsLayer {
+        val t = PowerMenuMotion.itemTime(clock.value, index)
+        val offset = PowerMenuMotion.itemOffset(t)
+        alpha = (t / 0.45f).coerceAtMost(1f)
+        scaleX = 1f - 0.18f * offset
+        scaleY = scaleX
+        translationY = lift.dp.toPx() * offset
+    }
+}
 
 private enum class GlobalActionsView {
     MAIN,
@@ -373,11 +465,22 @@ private fun GlobalActionsScreen(
     realDismiss: () -> Unit
 ) {
     val blurEnabled = rememberWindowBlursEnabled(blurUtils)
+    val rowColor = menuRowColor(blurEnabled)
+    // Scale only neutral grid buttons and confirmation tracks, preserving the blur-dependent base alpha.
+    val actionFill = if (sliderStyle) rowColor else rowColor.copy(alpha = rowColor.alpha * 0.40f)
     var currentView by remember { mutableStateOf(GlobalActionsView.MAIN) }
     var confirmation by remember { mutableStateOf<Action?>(null) }
     var exiting by remember { mutableStateOf(false) }
     val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
     val context = LocalContext.current
+    val motion = remember(context) {
+        Settings.Secure.getIntForUser(context.contentResolver, "lunaris_power_menu_animations",
+            1, UserHandle.USER_CURRENT) != 0 && android.animation.ValueAnimator.areAnimatorsEnabled()
+    }
+    val entrance = remember { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(exiting) {
+        if (motion && !exiting) entrance.animateTo(1f, tween(ENTRANCE_MS, easing = LinearEasing))
+    }
     val restart = actions.filterIsInstance<RestartAction>().firstOrNull()
     val shutdown = actions.filterIsInstance<ShutDownAction>().firstOrNull()
     val emergency = actions.filterIsInstance<EmergencyAction>().firstOrNull()
@@ -480,26 +583,88 @@ private fun GlobalActionsScreen(
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             detectTapGestures { onBackdropTap() }
         })
-        Box(
+        BoxWithConstraints(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.Center
         ) {
+            val availableWidth = constraints.maxWidth
+            val availableHeight = constraints.maxHeight
+            // Transform the entire fade layer so its bounds move with the panel.
             AnimatedVisibility(
+                modifier = if (!motion) Modifier else Modifier.graphicsLayer {
+                    val offset = PowerMenuMotion.offset(entrance.value)
+                    val dx = ((availableWidth - size.width) / 2f).coerceAtLeast(0f)
+                    val dy = ((availableHeight - size.height) / 2f).coerceAtLeast(0f)
+                    scaleX = PowerMenuMotion.scale(offset, 0.32f, size.width, dx)
+                    scaleY = PowerMenuMotion.scale(offset, 0.21f, size.height, dy)
+                    translationX = PowerMenuMotion.travel(offset, 0.556f, size.width, dx, scaleX)
+                    translationY = PowerMenuMotion.travel(offset, -0.115f, size.height, dy, scaleY)
+                },
                 visibleState = visibleState,
-                enter = fadeIn(tween(300)) + scaleIn(initialScale = 0.95f),
+                enter = if (motion) fadeIn(tween(440)) else fadeIn(tween(300)) + scaleIn(initialScale = 0.95f),
                 exit = fadeOut(tween(250)) + scaleOut(targetScale = 0.95f)
             ) {
+                val target = (if (confirmation != null) GlobalActionsView.CONFIRMATION
+                    else currentView) to confirmation
+                val shine = remember { MenuShine() }
+                var previous by remember { mutableStateOf(target) }
+                LaunchedEffect(target) {
+                    if (previous == target) return@LaunchedEffect
+                    previous = target
+                    if (!motion || target.first == GlobalActionsView.CONFIRMATION) {
+                        shine.progress.snapTo(1f)
+                        return@LaunchedEffect
+                    }
+                    shine.origin = shine.nextOrigin
+                    shine.progress.snapTo(0f)
+                    shine.progress.animateTo(1f, tween(360, easing = Easing {
+                        ((1.0 - cos(Math.PI * it)) * .5).toFloat()
+                    }))
+                }
                 AnimatedContent(
-                    targetState = if (confirmation != null) GlobalActionsView.CONFIRMATION
-                        else currentView,
+                    targetState = target,
+                    modifier = if (!motion) Modifier else Modifier.pointerInput(shine) {
+                        // Observe the press without consuming slider drags or button taps.
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val down = event.changes.firstOrNull { it.pressed && !it.previousPressed }
+                                    ?: continue
+                                shine.nextOrigin = Offset(
+                                    (down.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                    (down.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                )
+                            }
+                        }
+                    },
                     transitionSpec = {
                         (fadeIn(tween(220)) + scaleIn(initialScale = 0.9f))
                             .togetherWith(fadeOut(tween(200)))
+                            .using(SizeTransform(clip = false))
                     },
                     label = "power_menu_screen"
-                ) { screen ->
+                ) { (screen, screenAction) ->
+                    // The panel opens once. Each screen owns its action animation,
+                    // including Main when it returns during an unfinished crossfade.
+                    val clock = if (motion) {
+                        val items = remember(screen) { Animatable(0f) }
+                        val active = screen != GlobalActionsView.MAIN ||
+                            (currentView == GlobalActionsView.MAIN && confirmation == null)
+                        LaunchedEffect(items, active) {
+                            if (active) {
+                                items.snapTo(0f)
+                                items.animateTo(1f, tween(ENTRANCE_MS, easing = LinearEasing))
+                            }
+                        }
+                        items.asState()
+                    } else null
+                    val incoming = screen == target.first && screenAction == target.second
+                    CompositionLocalProvider(
+                        LocalPowerEntrance provides clock,
+                        LocalMenuShine provides if (motion && incoming) shine else null
+                    ) {
                     when (screen) {
-                        GlobalActionsView.CONFIRMATION -> confirmation?.let { action ->
+                        GlobalActionsView.CONFIRMATION -> screenAction?.let { action ->
                             ConfirmationSliderView(
                                 title = if (action is RestartSystemUIAction) {
                                     stringResource(R.string.power_menu_choice_systemui)
@@ -532,8 +697,8 @@ private fun GlobalActionsScreen(
                                         }
                                     }
                                 },
-                                onCancel = dismissOrGoBack,
-                                blurEnabled = blurEnabled
+                                onCancel = { if (confirmation == action) dismissOrGoBack() },
+                                trackColor = actionFill
                             )
                         }
                         GlobalActionsView.RESTART_CHOICE -> {
@@ -551,6 +716,7 @@ private fun GlobalActionsScreen(
                                     }
                                 },
                                 onBack = dismissOrGoBack,
+                                actionFill = actionFill,
                                 blurEnabled = blurEnabled
                             )
                         }
@@ -564,6 +730,7 @@ private fun GlobalActionsScreen(
                                         }
                                     },
                                     onBack = dismissOrGoBack,
+                                    actionFill = actionFill,
                                     blurEnabled = blurEnabled
                                 )
                             } else {
@@ -576,6 +743,7 @@ private fun GlobalActionsScreen(
                                         }
                                     },
                                     onBack = dismissOrGoBack,
+                                    actionFill = actionFill,
                                     blurEnabled = blurEnabled
                                 )
                             }
@@ -585,6 +753,7 @@ private fun GlobalActionsScreen(
                             actions = userActions,
                             onActionClick = { if (isActive(screen)) performAction(it) },
                             onBack = dismissOrGoBack,
+                            actionFill = actionFill,
                             blurEnabled = blurEnabled
                         )
                         GlobalActionsView.EXTRA_ACTIONS -> PowerMenuCard(
@@ -593,6 +762,7 @@ private fun GlobalActionsScreen(
                             onActionLongClick = { longPressAction(it, screen) },
                             onRingerModeChanged = { if (isActive(screen)) startExit() },
                             onBack = dismissOrGoBack,
+                            actionFill = actionFill,
                             blurEnabled = blurEnabled
                         )
                         GlobalActionsView.MAIN -> if (sliderStyle) {
@@ -629,10 +799,12 @@ private fun GlobalActionsScreen(
                                 onActionClick = { selectAction(it, screen) },
                                 onActionLongClick = { longPressAction(it, screen) },
                                 onRingerModeChanged = { if (isActive(screen)) startExit() },
+                                actionFill = actionFill,
                                 blurEnabled = blurEnabled
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -673,6 +845,7 @@ private fun RestartChoiceMenu(
     actions: List<Action>,
     onActionClick: (Action) -> Unit,
     onBack: () -> Unit,
+    actionFill: Color,
     blurEnabled: Boolean = false,
     systemSubmenuAction: Action? = null
 ) {
@@ -686,10 +859,10 @@ private fun RestartChoiceMenu(
         color = menuCardColor(blurEnabled),
         tonalElevation = if (blurEnabled) 0.dp else 6.dp,
         shadowElevation = if (blurEnabled) 0.dp else 8.dp,
-        border = menuCardBorder(blurEnabled)
+        border = menuCardBorder()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            modifier = Modifier.menuShine().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -713,12 +886,13 @@ private fun RestartChoiceMenu(
                     restartChoice(action)
                 }
                 RestartChoiceRow(
+                    index = index,
                     icon = choice.icon,
                     label = stringResource(choice.label),
                     description = stringResource(choice.description),
                     enabled = action.isEnabled(),
                     onClick = { onActionClick(action) },
-                    blurEnabled = blurEnabled
+                    actionFill = actionFill
                 )
             }
 
@@ -728,7 +902,7 @@ private fun RestartChoiceMenu(
                 onClick = onBack,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.textButtonColors(
-                    containerColor = menuRowColor(blurEnabled)
+                    containerColor = actionFill
                 ),
                 modifier = Modifier.height(44.dp)
             ) {
@@ -743,6 +917,7 @@ private fun RestartOptionsGrid(
     actions: List<Action>,
     onActionClick: (Action) -> Unit,
     onBack: () -> Unit,
+    actionFill: Color,
     blurEnabled: Boolean
 ) {
     val context = LocalContext.current
@@ -757,10 +932,10 @@ private fun RestartOptionsGrid(
         color = menuCardColor(blurEnabled),
         tonalElevation = if (blurEnabled) 0.dp else 6.dp,
         shadowElevation = if (blurEnabled) 0.dp else 8.dp,
-        border = menuCardBorder(blurEnabled)
+        border = menuCardBorder()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            modifier = Modifier.menuShine().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -772,12 +947,12 @@ private fun RestartOptionsGrid(
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(4.dp))
-            actions.chunked(2).forEach { rowActions ->
+            actions.chunked(2).forEachIndexed { rowIndex, rowActions ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    rowActions.forEach { action ->
+                    rowActions.forEachIndexed { column, action ->
                         val choice = restartChoice(action)
                         Surface(
                             enabled = action.isEnabled(),
@@ -785,9 +960,10 @@ private fun RestartOptionsGrid(
                                 haptic()
                                 onActionClick(action)
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 100.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 100.dp)
+                                .actionEntrance(rowIndex * 2 + column),
                             shape = RoundedCornerShape(24.dp),
-                            color = menuRowColor(blurEnabled)
+                            color = actionFill
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -824,7 +1000,7 @@ private fun RestartOptionsGrid(
                 },
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.textButtonColors(
-                    containerColor = menuRowColor(blurEnabled)
+                    containerColor = actionFill
                 ),
                 modifier = Modifier.height(44.dp)
             ) {
@@ -836,12 +1012,13 @@ private fun RestartOptionsGrid(
 
 @Composable
 private fun RestartChoiceRow(
+    index: Int,
     icon: ImageVector,
     label: String,
     description: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    blurEnabled: Boolean = false
+    actionFill: Color
 ) {
     val haptic = rememberHapticClick()
     Surface(
@@ -852,9 +1029,9 @@ private fun RestartChoiceRow(
         },
         modifier = Modifier
             .fillMaxWidth()
-            .height(72.dp),
+            .height(72.dp).actionEntrance(index),
         shape = RoundedCornerShape(24.dp),
-        color = menuRowColor(blurEnabled)
+        color = actionFill
     ) {
         Row(
             modifier = Modifier
@@ -892,6 +1069,7 @@ private fun ActionMenu(
     actions: List<Action>,
     onActionClick: (Action) -> Unit,
     onBack: () -> Unit,
+    actionFill: Color,
     blurEnabled: Boolean
 ) {
     Surface(
@@ -904,10 +1082,10 @@ private fun ActionMenu(
         color = menuCardColor(blurEnabled),
         tonalElevation = if (blurEnabled) 0.dp else 6.dp,
         shadowElevation = if (blurEnabled) 0.dp else 8.dp,
-        border = menuCardBorder(blurEnabled)
+        border = menuCardBorder()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            modifier = Modifier.menuShine().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -916,8 +1094,9 @@ private fun ActionMenu(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            actions.forEach { action ->
-                PillActionRow(action, { onActionClick(action) }, blurEnabled = blurEnabled)
+            actions.forEachIndexed { index, action ->
+                PillActionRow(action, { onActionClick(action) },
+                    modifier = Modifier.actionEntrance(index), actionFill = actionFill)
             }
             TextButton(onClick = onBack) { Text(stringResource(R.string.cancel)) }
         }
@@ -930,6 +1109,7 @@ private fun PowerMenuCard(
     onActionClick: (Action) -> Unit,
     onActionLongClick: (Action) -> Unit,
     onRingerModeChanged: () -> Unit,
+    actionFill: Color,
     blurEnabled: Boolean,
     showRestartOptions: Boolean = false,
     onBack: (() -> Unit)? = null
@@ -949,24 +1129,20 @@ private fun PowerMenuCard(
         color = menuCardColor(blurEnabled),
         tonalElevation = if (blurEnabled) 0.dp else 6.dp,
         shadowElevation = if (blurEnabled) 0.dp else 10.dp,
-        border = if (blurEnabled) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
-        } else {
-            menuCardBorder(false)
-        }
+        border = menuCardBorder()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState())
+            modifier = Modifier.menuShine().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 24.dp)
                 .then(if (isLandscape) Modifier.width(420.dp) else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            gridActions.chunked(columns).forEach { gridRow ->
+            gridActions.chunked(columns).forEachIndexed { row, gridRow ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    gridRow.forEach { action ->
+                    gridRow.forEachIndexed { column, action ->
                         SquareActionTile(
                             action = action,
                             showRestartOptions = showRestartOptions,
@@ -979,8 +1155,8 @@ private fun PowerMenuCard(
                             } else {
                                 null
                             },
-                            modifier = Modifier.weight(1f),
-                            blurEnabled = blurEnabled
+                            modifier = Modifier.weight(1f).actionEntrance(row * columns + column),
+                            actionFill = actionFill
                         )
                     }
                     repeat(columns - gridRow.size) {
@@ -1001,11 +1177,12 @@ private fun PowerMenuCard(
                 if (index > 0) Spacer(Modifier.height(12.dp))
                 if (action is SilentModeTriStateAction) {
                     val onModeChanged by rememberUpdatedState(onRingerModeChanged)
-                    AndroidView(factory = { context ->
+                    AndroidView(modifier = Modifier.actionEntrance(gridActions.size + index), factory = { context ->
                         action.createView(null, LayoutInflater.from(context)) { onModeChanged() }
                     })
                 } else {
                     PillActionRow(
+                        modifier = Modifier.actionEntrance(gridActions.size + index),
                         action = action,
                         onClick = { onActionClick(action) },
                         onLongClick = if (action is LongPressAction) {
@@ -1013,7 +1190,7 @@ private fun PowerMenuCard(
                         } else {
                             null
                         },
-                        blurEnabled = blurEnabled
+                        actionFill = actionFill
                     )
                 }
             }
@@ -1032,7 +1209,7 @@ private fun SquareActionTile(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    blurEnabled: Boolean = false
+    actionFill: Color
 ) {
     val context = LocalContext.current
     val label = if (action is RestartAction) {
@@ -1045,7 +1222,7 @@ private fun SquareActionTile(
     }
     val iconBitmap = action.getIcon(context)?.toBitmap(96, 96)?.asImageBitmap()
     val emergency = action is EmergencyAction
-    val background = if (emergency) VividRed else menuRowColor(blurEnabled)
+    val background = if (emergency) VividRed else actionFill
     val shape = RoundedCornerShape(28.dp)
 
     Column(
@@ -1096,7 +1273,8 @@ private fun PillActionRow(
     action: Action,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
-    blurEnabled: Boolean = false
+    modifier: Modifier = Modifier,
+    actionFill: Color
 ) {
     val context = LocalContext.current
     val label = getActionLabel(action, context, confirmation = true)
@@ -1105,9 +1283,8 @@ private fun PillActionRow(
 
     Surface(
         shape = RoundedCornerShape(32.dp),
-        color = if (blurEnabled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth()
+        color = actionFill,
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).combinedClickable(
@@ -1149,32 +1326,16 @@ private fun menuCardColor(blurEnabled: Boolean): Color =
     }
 
 @Composable
-private fun menuCardBorder(blurEnabled: Boolean) =
-    if (blurEnabled) {
-        BorderStroke(
-            1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.37f)
-        )
-    } else {
-        BorderStroke(
-            1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
-    }
+private fun menuCardBorder() =
+    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
 
 @Composable
-private fun menuRowColor(blurEnabled: Boolean): Color =
-    if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-
-@Composable
-private fun sliderTrackColor(blurEnabled: Boolean): Color =
-    if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-    }
+private fun menuRowColor(blurEnabled: Boolean): Color {
+    // Anchor the fill to the panel so near-black neutral palettes still separate the tiles.
+    val lift = if (isSystemInDarkTheme()) 0.09f else 0.60f
+    val fill = Color.White.copy(alpha = lift).compositeOver(MaterialTheme.colorScheme.surfaceDim)
+    return if (blurEnabled) fill.copy(alpha = 0.94f) else fill
+}
 
 @Composable
 private fun ConfirmationSliderView(
@@ -1184,7 +1345,7 @@ private fun ConfirmationSliderView(
     color: Color,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
-    blurEnabled: Boolean = false
+    trackColor: Color
 ) {
     var offsetX by remember { mutableFloatStateOf(0f) }
     var maxOffsetPx by remember { mutableFloatStateOf(0f) }
@@ -1200,15 +1361,18 @@ private fun ConfirmationSliderView(
 
     val titleColor = if (isSystemInDarkTheme()) Color.White else Color.Black
     Column(
-        modifier = Modifier.width(320.dp).padding(16.dp)
+        modifier = Modifier.width(320.dp).padding(vertical = 16.dp)
             .pointerInput(Unit) { detectTapGestures { } }
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            // Keep the side insets inside the viewport for the track's spring overshoot.
+            .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         Spacer(Modifier.height(32.dp))
         Text(
             text = title,
+            modifier = Modifier.actionEntrance(0),
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = titleColor,
             textAlign = TextAlign.Center
@@ -1218,17 +1382,10 @@ private fun ConfirmationSliderView(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(72.dp)
+                .actionEntrance(1)
                 .clip(RoundedCornerShape(36.dp))
-                .background(sliderTrackColor(blurEnabled))
-                .border(
-                    1.dp,
-                    if (blurEnabled) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-                    },
-                    RoundedCornerShape(36.dp)
-                )
+                .background(trackColor)
+                .border(menuCardBorder(), RoundedCornerShape(36.dp))
                 .padding(thumbInset)
                 .onGloballyPositioned { coordinates ->
                     maxOffsetPx = (coordinates.size.width - with(density) { thumbSize.toPx() })
@@ -1301,6 +1458,7 @@ private fun ConfirmationSliderView(
         }
 
         TextButton(
+            modifier = Modifier.actionEntrance(2),
             onClick = {
                 cancelHaptic()
                 onCancel()
@@ -1317,6 +1475,7 @@ private fun ConfirmationSliderView(
 
 @Composable
 private fun TwoWaySlider(
+    index: Int,
     upLabel: String?,
     downLabel: String?,
     color: Color,
@@ -1356,7 +1515,7 @@ private fun TwoWaySlider(
     }
 
     Column(
-        modifier = modifier.width(140.dp).semantics(mergeDescendants = true) {
+        modifier = modifier.width(140.dp).actionEntrance(index).semantics(mergeDescendants = true) {
             customActions = accessibilityActions
         },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1440,7 +1599,8 @@ private fun TwoWaySlider(
                     .background(color, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+                Icon(icon, contentDescription = null, tint = Color.White,
+                    modifier = Modifier.size(32.dp).actionEntrance(index + 1, lift = 5))
             }
         }
         SliderDirectionLabel(downLabel, up = false)
@@ -1487,9 +1647,11 @@ private fun SliderPowerMenu(
 
     Column(
         modifier = Modifier
-            .padding(16.dp)
+            .padding(horizontal = 16.dp)
             .pointerInput(Unit) { detectTapGestures { } }
-            .verticalScroll(rememberScrollState()),
+            .menuShine()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
@@ -1503,6 +1665,7 @@ private fun SliderPowerMenu(
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             if (restart != null || shutdown != null) {
                 TwoWaySlider(
+                    index = 0,
                     upLabel = restart?.let { getActionLabel(it, context, confirmation = true) },
                     downLabel = shutdown?.let { getActionLabel(it, context) },
                     color = VividRed,
@@ -1513,6 +1676,7 @@ private fun SliderPowerMenu(
             }
             if (systemUi != null || recovery != null) {
                 TwoWaySlider(
+                    index = 1,
                     upLabel = systemUi?.let { getActionLabel(it, context) },
                     downLabel = recovery?.let { getActionLabel(it, context) },
                     color = Color(0xFF4285F4),
@@ -1524,17 +1688,17 @@ private fun SliderPowerMenu(
         }
 
         if (onRestartOptions != null) {
-            Button(onClick = onRestartOptions) {
+            Button(onClick = onRestartOptions, modifier = Modifier.actionEntrance(2)) {
                 Text(stringResource(R.string.power_menu_restart_options))
             }
         }
         if (onMoreActions != null) {
-            Button(onClick = onMoreActions) { Text(stringResource(R.string.power_menu_more_actions)) }
+            Button(onClick = onMoreActions, modifier = Modifier.actionEntrance(3)) { Text(stringResource(R.string.power_menu_more_actions)) }
         }
         if (emergency != null) {
             TextButton(
                 shape = RoundedCornerShape(50),
-                modifier = Modifier.height(44.dp),
+                modifier = Modifier.height(44.dp).actionEntrance(4),
                 onClick = { onClick(emergency) },
                 colors = ButtonDefaults.buttonColors(containerColor = VividRed, contentColor = Color.White)
             ) {
