@@ -88,20 +88,17 @@ constructor(
     var packageName: String = ""
     var callbacks: ScreenshotViewCallback? = null
     var screenshot: ScreenshotData? = null
-        set(value) {
-            value?.let {
-                viewModel.setScreenshotBitmap(it.bitmap)
-                val badgeBg =
-                    AppCompatResources.getDrawable(context, R.drawable.overlay_badge_background)
-                val user = it.userHandle
-                if (badgeBg != null && user != null) {
-                    viewModel.setScreenshotBadge(
-                        context.packageManager.getUserBadgedIcon(badgeBg, user)
-                    )
-                }
-            }
-            field = value
+        private set
+
+    fun bindScreenshot(capture: ScreenshotData, thumbnail: Bitmap?) {
+        screenshot = capture
+        viewModel.setScreenshotBitmap(capture.bitmap, thumbnail)
+        val badgeBg = AppCompatResources.getDrawable(context, R.drawable.overlay_badge_background)
+        val user = capture.userHandle
+        if (badgeBg != null && user != null) {
+            viewModel.setScreenshotBadge(context.packageManager.getUserBadgedIcon(badgeBg, user))
         }
+    }
 
     val isAttachedToWindow
         get() = view.isAttachedToWindow
@@ -149,6 +146,7 @@ constructor(
     }
 
     fun reset() {
+        screenshot = null
         animationController.cancel()
         isPendingSharedTransition = false
         viewModel.reset()

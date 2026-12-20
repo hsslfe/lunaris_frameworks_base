@@ -69,6 +69,9 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
         val previewView: ImageView = view.requireViewById(R.id.screenshot_preview)
         val previewViewBlur: ImageView = view.requireViewById(R.id.screenshot_preview_blur)
         val previewBorder = view.requireViewById<View>(R.id.screenshot_preview_border)
+        val previewBackground = previewView.background
+        val blurBackground = previewViewBlur.background
+        val borderBackground = previewBorder.background
         previewView.clipToOutline = true
         previewViewBlur.clipToOutline = true
         val actionsContainer: LinearLayout = view.requireViewById(R.id.screenshot_actions)
@@ -82,9 +85,21 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     launch {
                         viewModel.preview.collect { bitmap ->
+                            // Keep the border view for its layout constraints and animations.
+                            val framed = bitmap != null && bitmap !== viewModel.originalPreview
+                            previewView.clipToOutline = !framed
+                            previewViewBlur.clipToOutline = !framed
+                            previewView.background = if (framed) null else previewBackground
+                            previewViewBlur.background = if (framed) null else blurBackground
+                            previewBorder.background = if (framed) null else borderBackground
                             if (bitmap != null) {
-                                setScreenshotBitmap(previewView, bitmap)
-                                setScreenshotBitmap(previewViewBlur, bitmap)
+                                val original = viewModel.originalPreview
+                                if (framed && original != null) {
+                                    setFramedPreview(previewView, previewViewBlur, original, bitmap)
+                                } else {
+                                    setScreenshotBitmap(previewView, bitmap)
+                                    setScreenshotBitmap(previewViewBlur, bitmap)
+                                }
                                 previewView.visibility = View.VISIBLE
                                 previewBorder.visibility = View.VISIBLE
                             } else {
@@ -108,7 +123,7 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                             if (rect != null) {
                                 setScrollablePreview(
                                     scrollablePreview,
-                                    viewModel.preview.value,
+                                    viewModel.originalPreview,
                                     rect,
                                 )
                             } else {
@@ -129,8 +144,13 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                         }
                     }
                     launch {
-                        viewModel.isAnimating.collect { isAnimating ->
-                            previewView.isClickable = !isAnimating
+                        kotlinx.coroutines.flow.combine(viewModel.isAnimating, viewModel.animationState) {
+                            running, phase -> running to phase
+                        }.collect { (isAnimating, phase) ->
+                            // The thumbnail settles before the action buttons finish fading.
+                            // Keep taps deferrable while the image is still being written.
+                            previewView.isClickable = !isAnimating ||
+                                phase == AnimationState.ENTRANCE_REVEAL
                             for (child in actionsContainer.children) {
                                 child.isClickable = !isAnimating
                             }
@@ -176,9 +196,14 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                         it.showDuringEntrance)
             }
 
-        if (visibleActions.isNotEmpty()) {
-            view.requireViewById<View>(R.id.actions_container_background).visibility = View.VISIBLE
-        }
+        // Measure actions while the preview loads, but don't draw them until the entrance
+        // animator has positioned the container below the screen.
+        view.requireViewById<View>(R.id.actions_container_background).visibility =
+            when {
+                visibleActions.isEmpty() -> View.GONE
+                animationState == AnimationState.NOT_STARTED -> View.INVISIBLE
+                else -> View.VISIBLE
+            }
 
         // Remove any buttons not in the new list, then do another pass to add
         // any new actions and update any that are already there.
@@ -205,6 +230,41 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                 actionsContainer.addView(actionButton, index)
                 buttonViewBinder.bind(actionButton, action)
             }
+        }
+    }
+
+    private fun setFramedPreview(
+        preview: ImageView,
+        blur: ImageView,
+        original: Bitmap,
+        frame: Bitmap,
+    ) {
+        val fixed = preview.resources.getDimensionPixelSize(R.dimen.overlay_x_scale)
+        val originalScale = fixed.toFloat() / minOf(original.width, original.height)
+        val parent = preview.parent as ViewGroup
+        val start = if (preview.width == 0) {
+            parent.paddingStart + ((preview.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0)
+        } else if (preview.layoutDirection == LayoutDirection.RTL) {
+            parent.width - preview.right
+        } else {
+            preview.left
+        }
+        val margin = preview.resources.getDimensionPixelSize(
+            R.dimen.overlay_action_container_minimum_edge_spacing
+        )
+        val available = (parent.width - start - margin - parent.paddingEnd).coerceAtLeast(1)
+        val widthCap = maxOf(fixed * 2f, original.width * originalScale)
+        val maxWidth = if (parent.width > 0) minOf(widthCap, available.toFloat()) else widthCap
+        val maxHeight = original.height * originalScale
+        val scale = minOf(maxWidth / frame.width, maxHeight / frame.height)
+        for (image in listOf(preview, blur)) {
+            val params = image.layoutParams
+            params.width = (frame.width * scale).toInt().coerceAtLeast(1)
+            params.height = (frame.height * scale).toInt().coerceAtLeast(1)
+            image.layoutParams = params
+            image.scaleType = ImageView.ScaleType.FIT_CENTER
+            image.setImageBitmap(frame)
+            image.requestLayout()
         }
     }
 

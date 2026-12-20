@@ -45,8 +45,13 @@ class ScreenshotViewModel @Inject constructor() {
     private val _scrollableRect = MutableStateFlow<Rect?>(null)
     val scrollableRect: StateFlow<Rect?> = _scrollableRect
 
-    fun setScreenshotBitmap(bitmap: Bitmap?) {
-        _preview.value = bitmap
+    // Scroll capture needs the original pixels and coordinates, even with a device frame.
+    var originalPreview: Bitmap? = null
+        private set
+
+    fun setScreenshotBitmap(bitmap: Bitmap?, thumbnail: Bitmap? = null) {
+        originalPreview = bitmap
+        _preview.value = thumbnail ?: bitmap
     }
 
     fun setScrollingScrimBitmap(bitmap: Bitmap?) {
@@ -134,7 +139,7 @@ class ScreenshotViewModel @Inject constructor() {
     }
 
     fun reset() {
-        _preview.value = null
+        setScreenshotBitmap(null)
         _scrollingScrim.value = null
         _badge.value = null
         _previewAction.value = null
