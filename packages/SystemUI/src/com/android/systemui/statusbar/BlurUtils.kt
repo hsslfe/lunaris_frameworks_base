@@ -199,15 +199,12 @@ constructor(
                     earlyWakeupStartNextFrame(builder, APPLY_BLUR_TRACE_NAME)
                 }
             }
-            if (
-                earlyWakeupEnabled &&
-                    lastAppliedBlur != 0 &&
-                    radius == 0 &&
-                    !persistentEarlyWakeupRequired
-            ) {
-                earlyWakeupEndNextFrame(builder, APPLY_BLUR_TRACE_NAME)
-            }
             lastAppliedBlur = radius
+        }
+        // A cancelled gesture may go straight from prepareBlur to zero radius.
+        // End the vote even if cross-window blur was disabled in between.
+        if (earlyWakeupEnabled && radius == 0 && !persistentEarlyWakeupRequired) {
+            earlyWakeupEndNextFrame(builder, APPLY_BLUR_TRACE_NAME)
         }
         builder.withOpaque(opaque)
         transactionApplier.scheduleApply(builder.build())
@@ -318,10 +315,8 @@ constructor(
      */
     fun setPersistentEarlyWakeup(persistentWakeup: Boolean, viewRootImpl: ViewRootImpl?) {
         persistentEarlyWakeupRequired = persistentWakeup
-        if (viewRootImpl == null || !supportsBlursOnWindows()) return
-
         if (persistentEarlyWakeupRequired) {
-            if (earlyWakeupEnabled) return
+            if (earlyWakeupEnabled || viewRootImpl == null || !supportsBlursOnWindows()) return
             Trace.instantForTrack(
                 TRACE_TAG_APP,
                 TRACK_NAME,

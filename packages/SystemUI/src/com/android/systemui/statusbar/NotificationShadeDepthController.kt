@@ -121,7 +121,9 @@ constructor(
     private var keyguardAnimator: Animator? = null
     private var notificationAnimator: Animator? = null
     private var updateScheduled: Boolean = false
-    private var lastAppliedBlurTuple: Triple<Int, Boolean, Float>? = null
+    private var lastSubmittedRadius = -1
+    private var lastSubmittedOpaque = false
+    private var lastSubmittedScale = 0f
     private var lastAppliedBlurVri: ViewRootImpl? = null
     @VisibleForTesting var shadeExpansion = 0f
     private var isClosed: Boolean = true
@@ -299,7 +301,7 @@ constructor(
         return max(combinedBlur, blurUtils.blurRadiusOfRatio(qsExpandedRatio))
     }
 
-    private fun computeBlurAndZoomOut(): Pair<Int, Float> {
+    private inline fun computeBlurAndZoomOut(apply: (Int, Float) -> Unit) {
         val combinedBlur =
             if (windowRootViewBlurInteractor.isShadeBlurEnabled.value) {
                 max(
@@ -341,7 +343,7 @@ constructor(
             blur = 0
         }
 
-        return Pair(blur, zoomOut)
+        apply(blur, zoomOut)
     }
 
     private fun blurRadiusToZoomOut(blurRadius: Float): Float {
@@ -397,18 +399,21 @@ constructor(
     val updateBlurCallback =
         Choreographer.FrameCallback {
             updateScheduled = false
-            val (blur, zoomOutFromShadeRadius) = computeBlurAndZoomOut()
-            val opaque = shouldBlurBeOpaque
-            val blurScale = zoomOutAsScale(zoomOutFromShadeRadius)
-            val cur = Triple(blur, opaque, blurScale)
-            val vri = root.viewRootImpl
-            TrackTracer.instantForGroup("shade", "shade_blur_radius", blur)
-            if (cur != lastAppliedBlurTuple || vri !== lastAppliedBlurVri) {
-                lastAppliedBlurTuple = cur
-                lastAppliedBlurVri = vri
-                blurUtils.applyBlur(vri, blur, opaque, blurScale)
+            computeBlurAndZoomOut { blur, zoomOutFromShadeRadius ->
+                val opaque = shouldBlurBeOpaque
+                val blurScale = zoomOutAsScale(zoomOutFromShadeRadius)
+                val vri = root.viewRootImpl
+                TrackTracer.instantForGroup("shade", "shade_blur_radius", blur)
+                if (blur != lastSubmittedRadius || opaque != lastSubmittedOpaque ||
+                    blurScale != lastSubmittedScale || vri !== lastAppliedBlurVri) {
+                    lastSubmittedRadius = blur
+                    lastSubmittedOpaque = opaque
+                    lastSubmittedScale = blurScale
+                    lastAppliedBlurVri = vri
+                    blurUtils.applyBlur(vri, blur, opaque, blurScale)
+                }
+                onBlurApplied(blur, zoomOutFromShadeRadius)
             }
-            onBlurApplied(blur, zoomOutFromShadeRadius)
         }
 
     private fun onBlurApplied(appliedBlurRadius: Int, zoomOutFromShadeRadius: Float) {
@@ -424,7 +429,6 @@ constructor(
 
     private fun onZoomOutChanged(zoomOutFromShadeRadius: Float) {
         TrackTracer.instantForGroup("shade", "zoom_out", zoomOutFromShadeRadius)
-        Log.v(TAG, "onZoomOutChanged $zoomOutFromShadeRadius")
         if (spatialModelAppPushback()) {
             keyguardInteractor.setZoomOut(zoomOutFromShadeRadius)
         }
@@ -433,8 +437,7 @@ constructor(
     private val applyZoomOutForFrame =
         Choreographer.FrameCallback {
             updateScheduled = false
-            val (_, zoomOutFromShadeRadius) = computeBlurAndZoomOut()
-            onZoomOutChanged(zoomOutFromShadeRadius)
+            computeBlurAndZoomOut { _, zoomOut -> onZoomOutChanged(zoomOut) }
         }
 
     /** Animate blurs when unlocking. */
@@ -759,15 +762,16 @@ constructor(
         }
 
         if (Flags.bouncerUiRevamp() || Flags.glanceableHubBlurredBackground()) {
-            val (blur, zoomOutFromShadeRadius) = computeBlurAndZoomOut()
-            zoomOutCalculatedFromShadeRadius = zoomOutFromShadeRadius
-            if (windowRootViewBlurInteractor.isBlurCurrentlySupported.value) {
-                updateScheduled =
-                    windowRootViewBlurInteractor.requestBlurForShade(
-                        blur,
-                        zoomOutAsScale(zoomOutFromShadeRadius),
-                    )
-                return
+            computeBlurAndZoomOut { blur, zoomOutFromShadeRadius ->
+                zoomOutCalculatedFromShadeRadius = zoomOutFromShadeRadius
+                if (windowRootViewBlurInteractor.isBlurCurrentlySupported.value) {
+                    updateScheduled =
+                        windowRootViewBlurInteractor.requestBlurForShade(
+                            blur,
+                            zoomOutAsScale(zoomOutFromShadeRadius),
+                        )
+                    return
+                }
             }
             // When blur is not supported, zoom out still needs to happen when scheduleUpdate
             // is invoked and a separate frame callback has to be wired-up to support that.
@@ -781,8 +785,7 @@ constructor(
             return
         }
         updateScheduled = true
-        val (blur, _) = computeBlurAndZoomOut()
-        blurUtils.prepareBlur(blur)
+        computeBlurAndZoomOut { blur, _ -> blurUtils.prepareBlur(blur) }
         choreographer.postFrameCallback(updateBlurCallback)
     }
 
