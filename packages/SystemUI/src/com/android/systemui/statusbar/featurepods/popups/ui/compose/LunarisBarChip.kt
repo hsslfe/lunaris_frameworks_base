@@ -47,6 +47,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -63,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -113,6 +115,8 @@ internal fun LunarisBarChip(
     originalExpansion: State<Float>? = null,
     originalHidden: Boolean = false,
     onMainSizeChanged: (IntSize) -> Unit = {},
+    glowRole: Int = if (companion) 2 else 1,
+    glowReveal: State<Float>? = shadeReveal,
 ) {
     LunarisBarContentTheme(viewModel.popupContent, viewModel.chipId) {
         LunarisBarChipContent(
@@ -132,6 +136,8 @@ internal fun LunarisBarChip(
             originalExpansion,
             originalHidden,
             onMainSizeChanged,
+            glowRole,
+            glowReveal,
         )
     }
 }
@@ -154,6 +160,8 @@ private fun LunarisBarChipContent(
     originalExpansion: State<Float>?,
     originalHidden: Boolean,
     onMainSizeChanged: (IntSize) -> Unit,
+    glowRole: Int,
+    glowReveal: State<Float>?,
 ) {
     val state = LocalLunarisBarState.current
     val settings = state.settings
@@ -275,6 +283,15 @@ private fun LunarisBarChipContent(
                 settings.animationStyle == LunarisBarSettings.ANIMATION_STYLE_COLOR_OS &&
                 !settings.isReducedMotion &&
                 popupAttached)
+    // Replay the existing edge sweep when the main chip returns from its popup.
+    var wasHiddenForPopup by remember(viewModel.chipId) { mutableStateOf(false) }
+    var collapseGlowGeneration by remember(viewModel.chipId) { mutableIntStateOf(0) }
+    LaunchedEffect(hideForPopup, companion, measuring, viewModel.chipId) {
+        if (!companion && !measuring) {
+            if (wasHiddenForPopup && !hideForPopup) collapseGlowGeneration++
+            wasHiddenForPopup = hideForPopup
+        }
+    }
     val originalContentActive = !original || (!hideForPopup && !resting)
     val chipInteractive = !collapseForShade && (!original || !hideForPopup)
     val compactGlow = original && resting && originalExpansion != null
@@ -423,6 +440,42 @@ private fun LunarisBarChipContent(
         if (state.alternativeAnimation && !settings.isReducedMotion && !measuring)
             rememberDynamicIslandCollapseState(viewModel.isPopupShown, popupAttached)
         else null
+    // The legacy compact morph clips the card body. Draw its halo outside
+    // that clip instead of inside the Surface modifier.
+    val glowHost = LocalBarGlowHost.current
+    val chipGlow = if (LocalBarGlowTargetsEnabled.current) {
+        BarChipGlow(glowHost, if (measuring) 0 else glowRole) {
+            val returning = if (original) originalPopup.returningChip(viewModel.chipId) else 0f
+            val opacity = when {
+                legacy != null -> legacy.surfaceAlpha
+                original && popupAttached -> returning
+                settings.enabled("mini_fade", true) -> collapse
+                hideForPopup -> 0f
+                else -> 1f
+            }
+            // The separate halo window does not inherit the pill layer's minimize fade.
+            opacity * (glowReveal?.value ?: 1f)
+        }
+    } else null
+    val morphGlow = if (legacy != null && !measuring)
+        rememberBarEffects(settings, true, colors).takeIf { it.outerGlow && it.glowStrength > 0f }
+    else null
+    val morphRotation = morphGlow?.let {
+        rememberBarOutlineRotation(it, if (resting) settings.collapsedBorder.toFloat() else it.outlineWidth)
+    }
+    val bodyShape =
+        if (companion) CircleShape else LunarisBarSquircle(settings.cornerRadius.dp)
+    // Clipping a full-width border loses both end caps as the pill contracts.
+    // Use the same moving contour for the surface, its effects and the window halo.
+    val morphShape = if (legacy != null) {
+        remember(legacy.widthFraction, legacy.heightFraction, legacy.restDiameterPx, bodyShape) {
+            barLegacyMorphShape(legacy, bodyShape)
+        }
+    } else bodyShape
+    val legacyGlowModifier = if (legacy != null && chipGlow != null && morphGlow != null) {
+        barWindowOuterGlow(chipGlow, morphGlow, morphShape,
+            morphRotation)
+    } else Modifier
     val artwork = media?.artworkIcon ?: viewModel.icons.firstOrNull()?.icon
     val dimensions =
         (if (resting) settings.integer("camera_height", 24, 8, 64).dp else 32.dp) *
@@ -431,63 +484,66 @@ private fun LunarisBarChipContent(
     val iconSize = (if (companion) 18.dp else 20.dp) * heightScale * scale
     @Composable
     fun ChipSurface(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
-        if (original && originalExpansion != null) {
-            LunarisBarOriginalChipSurface(
-                progress = originalExpansion,
-                diameter = DynamicIslandCompanionDiameter * heightScale * scale,
-                resting = resting,
-                modifier = modifier,
-                onMainSizeChanged = onMainSizeChanged,
-                compactContent = {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .combinedClickable(
-                                enabled = chipInteractive && originalExpansion.value < 0.5f,
-                                interactionSource = interactionSource,
-                                indication = LocalIndication.current,
-                                onClick = { perform("expand") },
-                            ),
-                        contentAlignment = androidx.compose.ui.Alignment.Center,
-                    ) {
-                        if (utility != null) {
-                            androidx.compose.material3.Icon(
-                                lunarisBarUtilityGlyph(utility.type),
-                                null,
-                                Modifier.size(18.dp * heightScale * scale)
-                                    .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
-                                    .clip(shape),
-                                tint = colors.miniContent,
-                            )
-                        } else if (artwork != null) {
-                            Icon(
-                                artwork,
-                                Modifier.size(18.dp * heightScale * scale)
-                                    .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
-                                    .clip(shape),
-                                tint =
-                                    if (statusIconTint != null) statusIconTint
-                                    else if (
-                                        media != null ||
-                                            viewModel.icons.firstOrNull()?.tint == false
-                                    )
-                                        Color.Unspecified
-                                    else colors.miniContent,
-                            )
+        CompositionLocalProvider(LocalBarChipGlow provides chipGlow) {
+            if (original && originalExpansion != null) {
+                LunarisBarOriginalChipSurface(
+                    progress = originalExpansion,
+                    diameter = DynamicIslandCompanionDiameter * heightScale * scale,
+                    resting = resting,
+                    modifier = modifier,
+                    onMainSizeChanged = onMainSizeChanged,
+                    compactContent = {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .combinedClickable(
+                                    enabled = chipInteractive && originalExpansion.value < 0.5f,
+                                    interactionSource = interactionSource,
+                                    indication = LocalIndication.current,
+                                    onClick = { perform("expand") },
+                                ),
+                            contentAlignment = androidx.compose.ui.Alignment.Center,
+                        ) {
+                            if (utility != null) {
+                                androidx.compose.material3.Icon(
+                                    lunarisBarUtilityGlyph(utility.type),
+                                    null,
+                                    Modifier.size(18.dp * heightScale * scale)
+                                        .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
+                                        .clip(shape),
+                                    tint = colors.miniContent,
+                                )
+                            } else if (artwork != null) {
+                                Icon(
+                                    artwork,
+                                    Modifier.size(18.dp * heightScale * scale)
+                                        .lunarisBarStatusPulse(pulseIcon && !mainContentVisible)
+                                        .clip(shape),
+                                    tint =
+                                        if (statusIconTint != null) statusIconTint
+                                        else if (
+                                            media != null ||
+                                                viewModel.icons.firstOrNull()?.tint == false
+                                        )
+                                            Color.Unspecified
+                                        else colors.miniContent,
+                                )
+                            }
                         }
-                    }
-                },
-            ) {
-                Box { content() }
+                    },
+                ) {
+                    Box { content() }
+                }
+            } else {
+                LunarisBarSurface(
+                    mini = true,
+                    resting = resting,
+                    shape = if (companion) bodyShape else morphShape,
+                    modifier = modifier,
+                    drawOuterGlow = legacy == null,
+                    outlineRotationOverride = morphRotation,
+                    content = content,
+                )
             }
-        } else {
-            LunarisBarSurface(
-                mini = true,
-                resting = resting,
-                shape =
-                    if (companion) CircleShape else LunarisBarSquircle(settings.cornerRadius.dp),
-                modifier = modifier,
-                content = content,
-            )
         }
     }
     ChipSurface(
@@ -520,6 +576,11 @@ private fun LunarisBarChipContent(
                         else if (original && popupAttached) returning
                         else if (settings.enabled("mini_fade", true)) reveal
                         else if (hideForPopup) 0f else 1f
+                    // Avoid an offscreen alpha buffer cutting off the halo
+                    // while the compact chip fades back into the status bar.
+                    if (settings.enabled(barEffectKey(true, colors.dark, "outer_glow"), false)) {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
                     if (original) {
                         val rebound = 4f * returning * (1f - returning)
                         scaleX =
@@ -545,11 +606,16 @@ private fun LunarisBarChipContent(
                 }
                 .then(
                     if (legacy != null)
-                        Modifier.islandCompactMorph(legacy, colors.outline, drawBackground = false)
+                        Modifier.islandCompactMorph(
+                            legacy, colors.outline, drawBackground = false,
+                            outerGlow = if (chipGlow == null) morphGlow else null,
+                            glowRotation = morphRotation, glowModifier = legacyGlowModifier,
+                        )
                     else Modifier
                 )
                 .cosStatusGlow(
-                    trigger = viewModel.statusGlowKey(),
+                    trigger = if (companion) viewModel.statusGlowKey()
+                        else viewModel.statusGlowKey() to collapseGlowGeneration,
                     cornerRadius =
                         if (originalExpansion != null) {
                             val compactRadius =
@@ -725,6 +791,10 @@ private fun LunarisBarChipContent(
                                     !isShadeCollapsed &&
                                         mainContentVisible &&
                                         originalContentActive,
+                                barCount = settings.integer("equalizer_count", 4, 2, 6),
+                                barStyle = settings.integer("equalizer_style", 0, 0, 5),
+                                glow = settings.enabled("equalizer_glow", false),
+                                motionEnabled = !settings.isReducedMotion && !measuring,
                             )
                         }
                     } else if (appIcon != null) {

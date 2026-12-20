@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -638,39 +639,62 @@ private fun CollapsedGlyphBadge(
     badgeSize: Dp = 20.dp,
     iconSize: Dp = 13.dp,
 ) {
-    val transition = rememberInfiniteTransition(label = "collapsed_glyph")
-    val breathe by
-        transition.animateFloat(
-            initialValue = 0.92f,
-            targetValue = 1.08f,
-            animationSpec =
-                infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "breathe",
-        )
-    val recScale by
-        transition.animateFloat(
-            initialValue = 0.9f,
-            targetValue = 1.12f,
-            animationSpec =
-                infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "rec_scale",
-        )
-    val recAlpha by
-        transition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "rec_alpha",
-        )
-    val spin by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec =
-                infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart),
-            label = "spin",
-        )
+    val glyph = Modifier.size(iconSize)
+    val animatedGlyph =
+        when (content) {
+            is PopupContentModel.ScreenRecord -> {
+                val transition = rememberInfiniteTransition(label = "collapsed_glyph")
+                val recScale by
+                    transition.animateFloat(
+                        initialValue = 0.9f,
+                        targetValue = 1.12f,
+                        animationSpec =
+                            infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "rec_scale",
+                    )
+                val recAlpha by
+                    transition.animateFloat(
+                        initialValue = 0.45f,
+                        targetValue = 1f,
+                        animationSpec =
+                            infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "rec_alpha",
+                    )
+                glyph.graphicsLayer {
+                    scaleX = recScale
+                    scaleY = recScale
+                    alpha = recAlpha
+                }
+            }
+            is PopupContentModel.Stopwatch -> {
+                val transition = rememberInfiniteTransition(label = "collapsed_glyph")
+                val spin by
+                    transition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec =
+                            infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart),
+                        label = "spin",
+                    )
+                glyph.graphicsLayer { rotationZ = spin }
+            }
+            is PopupContentModel.Alarm -> {
+                val transition = rememberInfiniteTransition(label = "collapsed_glyph")
+                val breathe by
+                    transition.animateFloat(
+                        initialValue = 0.92f,
+                        targetValue = 1.08f,
+                        animationSpec =
+                            infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "breathe",
+                    )
+                glyph.graphicsLayer {
+                    scaleX = breathe
+                    scaleY = breathe
+                }
+            }
+            else -> glyph
+        }
 
     Box(
         modifier =
@@ -679,22 +703,7 @@ private fun CollapsedGlyphBadge(
     ) {
         Icon(
             icon = icon,
-            modifier =
-                Modifier.size(iconSize).graphicsLayer {
-                    when (content) {
-                        is PopupContentModel.ScreenRecord -> {
-                            scaleX = recScale
-                            scaleY = recScale
-                            alpha = recAlpha
-                        }
-                        is PopupContentModel.Stopwatch -> rotationZ = spin
-                        is PopupContentModel.Alarm -> {
-                            scaleX = breathe
-                            scaleY = breathe
-                        }
-                        else -> Unit
-                    }
-                },
+            modifier = animatedGlyph,
             tint = accent,
         )
     }
@@ -804,11 +813,15 @@ internal fun Modifier.islandCompactMorph(
     state: DynamicIslandCollapseState,
     outline: Color,
     drawBackground: Boolean = true,
+    outerGlow: BarEffects? = null,
+    glowRotation: State<Float>? = null,
+    glowModifier: Modifier = Modifier,
 ): Modifier =
     graphicsLayer {
             scaleX = state.pulseScale
             scaleY = state.pulseScale
         }
+        .then(glowModifier)
         .drawWithContent {
             val rest =
                 (state.restDiameterPx ?: (size.height * 0.45f)).coerceAtMost(
@@ -847,6 +860,14 @@ internal fun Modifier.islandCompactMorph(
                         RoundRect(left, top, left + width, top + height, CornerRadius(radius))
                     )
                 }
+            if (outerGlow != null) {
+                // The body still morphs and clips exactly as before; only the
+                // ambient halo is rendered on the outside of the moving path.
+                clipPath(path, clipOp = androidx.compose.ui.graphics.ClipOp.Difference) {
+                    drawBarMorphOuterGlow(path, outerGlow, width, height, glowRotation,
+                        state.surfaceAlpha.coerceIn(0f, 1f))
+                }
+            }
             clipPath(path) { this@drawWithContent.drawContent() }
         }
 
