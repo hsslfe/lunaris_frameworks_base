@@ -98,8 +98,6 @@ class MediaViewController @VisibleForTesting internal constructor(
     private var framedAlbumShowing = false
     private var aodEnabled = false
     private var artworkDrawable: Drawable? = null
-    private var highResArtworkDrawable: Drawable? = null
-    private var artworkSource: MediaSessionManager.ArtworkSource? = null
     private var isMediaPlaying = false
     private var bouncerShowing = false
     private var keyguardGoingAway = false
@@ -582,7 +580,7 @@ class MediaViewController @VisibleForTesting internal constructor(
                 return@launch
             }
             if (drawable == null) {
-                cleanupResources(isAlbumArtVisible)
+                cleanupResources(false)
                 return@launch
             }
 
@@ -591,7 +589,7 @@ class MediaViewController @VisibleForTesting internal constructor(
                     mediaScrim.visibility == View.VISIBLE &&
                     mediaBackground.drawable != null
             if (!isAlbumArtVisible) mediaScrim.alpha = 0f
-            applyBackgroundDrawable(drawable, shouldCrossfade)
+            mediaBackground.setImageDrawable(drawable)
             mediaScrim.visibility = View.VISIBLE
             scrimState = STATE_SCRIM_VISIBLE
             // Depth wallpaper and notification blur must only react to successfully applied art.
@@ -1262,7 +1260,6 @@ class MediaViewController @VisibleForTesting internal constructor(
                 }
             }
         } else if (shouldShow && scrimState == STATE_SCRIM_VISIBLE) {
-            maybeLoadHighResArtwork()
             updateAodAlpha()
         }
     }

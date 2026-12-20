@@ -104,11 +104,14 @@ constructor(
     private val hiddenViews = mutableMapOf<View, ContentPresentation>()
     private var panelOriginalTranslationZ: Float? = null
     private var dismissOriginalTranslationZ: Float? = null
+    private var expandedExitPending = false
     private var notificationStackOccluded = false
 
     override fun addViews(constraintLayout: ConstraintLayout) {
         val dismissView =
             View(context).apply {
+                setBackgroundColor(0x66000000)
+                alpha = 0f
                 id = dismissViewId
                 visibility = View.GONE
                 isFocusable = false
@@ -176,8 +179,10 @@ constructor(
                     scope.launch {
                         viewModel.keyguardExpansion.collapseSettled.collect {
                             if (!viewModel.keyguardExpansion.isExpanded.value) {
+                                expandedExitPending = false
                                 rebindPreDrawAction(constraintLayout, false)
                                 MediaViewController.getOrNull()?.setExpandedMusicOpen(false)
+                                WallpaperDepthUtils.get()?.setDynamicBarExpanded(false)
                                 applyCollapsedLp(composeView, viewModel.isLowUdfps.value)
                                 setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
                                 updateNotificationStackOcclusion(constraintLayout)
@@ -247,15 +252,27 @@ constructor(
         expanded: Boolean,
         lowUdfps: Boolean,
     ) {
+        val scrim = constraintLayout.requireViewById<View>(dismissViewId)
+        scrim.animate().cancel()
+        scrim.isClickable = expanded
+        if (expanded) {
+            expandedExitPending = true
             updateNotificationStackOcclusion(constraintLayout)
-        WallpaperDepthUtils.get()?.setDynamicBarExpanded(expanded)
+            WallpaperDepthUtils.get()?.setDynamicBarExpanded(true)
+            scrim.visibility = View.VISIBLE
+            scrim.animate().alpha(1f).setDuration(200L).withEndAction(null).start()
+        } else {
+            scrim.animate().alpha(0f).setDuration(200L).withEndAction {
+                if (!viewModel.isKeyguardExpanded.value) scrim.visibility = View.GONE
+            }.start()
+        }
         if (expanded || !expandedExitPending || !viewModel.keyguardExpansion.canShow.value) {
             rebindPreDrawAction(constraintLayout, expanded)
         }
         TransitionManager.endTransitions(constraintLayout)
-        constraintLayout.requireViewById<View>(dismissViewId).visibility =
-            if (expanded) View.VISIBLE else View.GONE
-        if (!expanded && !viewModel.keyguardExpansion.canShow.value) {
+        if (!expanded && (!expandedExitPending || !viewModel.keyguardExpansion.canShow.value)) {
+            expandedExitPending = false
+            WallpaperDepthUtils.get()?.setDynamicBarExpanded(false)
             setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
         }
         updateNotificationStackOcclusion(constraintLayout)
@@ -329,10 +346,6 @@ constructor(
         constraintLayout.findViewById<View>(dismissViewId)?.let { view ->
             dismissOriginalTranslationZ?.let { view.translationZ = it }
         }
-        WallpaperDepthUtils.get()?.let {
-            if (visibility == View.INVISIBLE) it.hideDepthWallpaper()
-            else it.updateDepthWallpaperVisibility()
-        }
         panelOriginalTranslationZ = null
         dismissOriginalTranslationZ = null
     }
@@ -350,7 +363,6 @@ constructor(
                 view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
         }
-        WallpaperDepthUtils.get()?.hideDepthWallpaper()
 
         // Elevated clock/widget sections otherwise render over the activity
         // even when it was added later.
@@ -358,13 +370,16 @@ constructor(
         val dismiss = constraintLayout.findViewById<View>(dismissViewId) ?: return
         if (panelOriginalTranslationZ == null) panelOriginalTranslationZ = panel.translationZ
         if (dismissOriginalTranslationZ == null) dismissOriginalTranslationZ = dismiss.translationZ
-        val topContentZ = targets.maxOfOrNull { target ->
+        val topWidgetZ = targets.maxOfOrNull { target ->
             var child = target
             while (child.parent is View && child.parent !== constraintLayout) {
                 child = child.parent as View
             }
             if (child.parent === constraintLayout) child.z else 0f
         } ?: 0f
+        // The depth subject is a separate sibling and stays visible behind the expanded bar.
+        val depthLayer = constraintLayout.findViewById<View>(R.id.keyguard_depth_wallpaper_layer)
+        val topContentZ = maxOf(topWidgetZ, depthLayer?.z ?: 0f)
         val dismissZ = maxOf(dismissOriginalTranslationZ ?: 0f, topContentZ + 1f - dismiss.elevation)
         if (dismiss.translationZ != dismissZ) dismiss.translationZ = dismissZ
         val panelZ = maxOf(panelOriginalTranslationZ ?: 0f, dismiss.z + 1f - panel.elevation)
@@ -519,10 +534,12 @@ constructor(
         TransitionManager.endTransitions(constraintLayout)
         stackControls.removeViews(constraintLayout)
         rebindPreDrawAction(constraintLayout, false)
+        expandedExitPending = false
         notificationStackOccluded = false
         constraintLayout.rootView
             .findViewById<SharedNotificationContainer>(R.id.shared_notification_container)
             ?.setKeyguardActivityOccluded(false)
+        constraintLayout.findViewById<View>(dismissViewId)?.animate()?.cancel()
         WallpaperDepthUtils.get()?.setDynamicBarExpanded(false)
         MediaViewController.getOrNull()?.setExpandedMusicOpen(false)
         expansionHandle?.dispose()
