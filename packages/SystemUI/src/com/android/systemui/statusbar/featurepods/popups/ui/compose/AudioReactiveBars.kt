@@ -16,12 +16,9 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
-import androidx.compose.runtime.State
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.NonCancellable
+import java.util.concurrent.atomic.AtomicReference
 import android.graphics.drawable.Drawable
 import android.media.audiofx.Visualizer
 import android.os.Handler
@@ -115,6 +112,11 @@ fun AudioReactiveBars(
     barStyle: Int = 0,
     glow: Boolean = false,
     motionEnabled: Boolean = true,
+    drawingHeight: Dp = maxBarHeight,
+    drawingHeightLimit: Dp = maxBarHeight,
+    horizontalOffset: Dp = 0.dp,
+    horizontalInset: Dp = 0.dp,
+    customColor: Color? = null,
 ) {
     val count = barCount.coerceIn(2, 6)
     val captureActive = active && isPlaying && motionEnabled
@@ -125,12 +127,13 @@ fun AudioReactiveBars(
 
     var rawAccentColor by remember { mutableStateOf<Color?>(null) }
 
-    LaunchedEffect(artworkDrawable) {
+    val paletteArtwork = if (customColor == null) artworkDrawable else null
+    LaunchedEffect(paletteArtwork) {
         rawAccentColor = null
-        if (artworkDrawable == null) return@LaunchedEffect
+        if (paletteArtwork == null) return@LaunchedEffect
         val extracted = withContext(Dispatchers.Default) {
             runCatching {
-                val bmp = artworkDrawable.toBitmap(width = 64, height = 64)
+                val bmp = paletteArtwork.toBitmap(width = 64, height = 64)
                 val palette = Palette.from(bmp).generate()
                 palette.vibrantSwatch?.rgb
                     ?: palette.lightVibrantSwatch?.rgb
@@ -142,7 +145,7 @@ fun AudioReactiveBars(
     }
 
     val accentColor by animateColorAsState(
-        targetValue = rawAccentColor?.let { accent ->
+        targetValue = customColor ?: rawAccentColor?.let { accent ->
             Color(
                 red = color.red * 0.70f + accent.red * 0.30f,
                 green = color.green * 0.70f + accent.green * 0.30f,
@@ -182,19 +185,14 @@ fun AudioReactiveBars(
                     val safe = waveform ?: return
                     if (safe.isEmpty()) return
 
-                    val bands = if (barStyle == 0) (count + 1) / 2 else count
-                    val sampleSize = if (barStyle == 0) safe.size / 2 else safe.size
-                    val energies = FloatArray(bands) { idx ->
-                        safe.windowEnergy(idx * sampleSize / bands, (idx + 1) * sampleSize / bands)
-                    }
-                    val mirrored = FloatArray(count) { i ->
-                        energies[if (barStyle == 0) minOf(i, count - 1 - i) else i]
+                    val energies = FloatArray(count) { idx ->
+                        safe.windowEnergy(idx * safe.size / count, (idx + 1) * safe.size / count)
                     }
                     mainHandler.post {
                         if (captureJob?.isActive != true) return@post
                         lastCaptureUptimeMs = SystemClock.uptimeMillis()
-                        for (i in mirrored.indices) {
-                            rawLevels[i] = (rawLevels[i] * 0.55f + mirrored[i] * 0.45f)
+                        for (i in energies.indices) {
+                            rawLevels[i] = (rawLevels[i] * 0.55f + energies[i] * 0.45f)
                                 .coerceIn(0.08f, 1f)
                         }
                     }
@@ -258,7 +256,7 @@ fun AudioReactiveBars(
             }
     }
 
-    val idleFloats = if (motionEnabled && active) {
+    val idleFloats = if (active && motionEnabled) {
         val idleTransition = rememberInfiniteTransition(label = "visualizer_idle")
         List(count) { index ->
             val cfg = IdleConfigs[index * (BAR_COUNT - 1) / (count - 1)]
@@ -297,12 +295,25 @@ fun AudioReactiveBars(
             .padding(start = startPadding)
             .size(width = totalWidth, height = maxBarHeight),
     ) {
-        val spacingPx = (spacing.toPx() * (4f / count)).coerceAtMost(size.width / (count * 2f))
-        val barPx = ((size.width - spacingPx * (count - 1)) / count)
-            .coerceAtLeast(0.5f).coerceAtMost(barWidth.toPx() * 1.35f)
-        val maxH = size.height
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
+        // Keep the measured footprint unchanged. Insets and offsets are draw-only.
+        val inset = horizontalInset.toPx().coerceIn(0f, size.width / 4f)
+        val usableWidth = size.width - 2f * inset
+        val spacingPx = (spacing.toPx() * (4f / count)).coerceAtMost(usableWidth / (count * 2f))
+        val barPx = ((usableWidth - spacingPx * (count - 1)) / count)
+            .coerceAtLeast(0f).coerceAtMost(barWidth.toPx() * 1.35f)
+        if (barPx <= 0f) return@Canvas
+        // A compact caller may draw taller inside its already reserved row height.
+        // If the canvas itself was constrained, do not draw outside that constraint.
+        val heightLimit = if (size.height + 0.5f < maxBarHeight.toPx()) size.height
+            else drawingHeightLimit.toPx()
+        val maxH = drawingHeight.toPx().coerceIn(0f, heightLimit.coerceAtLeast(0f))
+        if (maxH <= 0f) return@Canvas
+        val originY = (size.height - maxH) / 2f
         val groupWidth = count * barPx + (count - 1) * spacingPx
-        val startX = (size.width - groupWidth) / 2f
+        val maxShift = ((size.width - groupWidth) / 2f).coerceAtLeast(0f)
+        val startX = maxShift + horizontalOffset.toPx().coerceIn(-maxShift, maxShift)
+        val rootColor = customColor ?: color
         for (index in 0 until count) {
             val idle = idleFloats.getOrNull(index)?.value ?: rest[index]
             val level = (if (captureActive && reactiveActive) animatedLevels[index].value else idle)
@@ -319,14 +330,14 @@ fun AudioReactiveBars(
             }.coerceIn(0.04f, 1f)
             val barH = (maxH * heightLevel).coerceAtLeast(barPx * 0.45f).coerceAtMost(maxH)
             val left = startX + index * (barPx + spacingPx)
-            val top = if (barStyle == 4) maxH - barH else (maxH - barH) / 2f
+            val top = originY + if (barStyle == 4) maxH - barH else (maxH - barH) / 2f
             val radius = CornerRadius(if (barStyle == 4) barPx * 0.2f else barPx / 2f)
             val peakAlpha = if (barStyle == 2) (0.5f + level * 0.5f) else (0.65f + level * 0.35f)
             val rootAlpha = if (barStyle == 1 || barStyle == 5) peakAlpha * 0.85f else (0.22f + level * 0.18f)
             val brush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0f to accentColor.copy(alpha = peakAlpha * accentColor.alpha),
-                    1f to color.copy(alpha = rootAlpha * color.alpha),
+                    1f to rootColor.copy(alpha = rootAlpha * rootColor.alpha),
                 ),
                 startY = top, endY = top + barH,
             )
