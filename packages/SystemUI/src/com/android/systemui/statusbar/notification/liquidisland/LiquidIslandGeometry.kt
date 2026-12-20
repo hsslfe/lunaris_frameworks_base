@@ -46,7 +46,11 @@ data class LiquidIslandGeometry(
         private const val MIN_SOURCE_RADIUS_DP = 4f
         private const val MAX_CARD_HEIGHT_FRACTION = 0.8f
 
-        fun compute(windowManager: WindowManager, res: Resources): LiquidIslandGeometry {
+        fun compute(
+            windowManager: WindowManager,
+            res: Resources,
+            verticalOffsetDp: Int = 0,
+        ): LiquidIslandGeometry {
             val metrics = windowManager.currentWindowMetrics
             val bounds = metrics.bounds
             val width = bounds.width()
@@ -79,6 +83,10 @@ data class LiquidIslandGeometry(
                 top = res.getDimension(R.dimen.liquid_island_top_without_cutout)
             }
 
+            val pillHeight = res.getDimension(R.dimen.liquid_island_pill_height)
+            val padding = res.getDimension(R.dimen.liquid_island_window_padding)
+            val maxOffset = (bounds.height() - top - pillHeight - padding).coerceAtLeast(0f)
+            val bodyTop = top + (verticalOffsetDp * density).coerceIn(0f, maxOffset)
             val available = (width - 2f * sideMargin).coerceAtLeast(0f)
             val pillMaxWidth = min(res.getDimension(R.dimen.liquid_island_pill_max_width), available)
             return LiquidIslandGeometry(
@@ -87,19 +95,22 @@ data class LiquidIslandGeometry(
                 sourceY = sourceY,
                 sourceRadius = sourceRadius,
                 fromCutout = cutout != null,
-                top = top,
-                pillHeight = res.getDimension(R.dimen.liquid_island_pill_height),
+                top = bodyTop,
+                pillHeight = pillHeight,
                 pillMinWidth = min(res.getDimension(R.dimen.liquid_island_pill_min_width), pillMaxWidth),
                 pillMaxWidth = pillMaxWidth,
                 cardWidth = min(res.getDimension(R.dimen.liquid_island_card_max_width), available),
                 cardMaxHeight =
                     min(
                         res.getDimension(R.dimen.liquid_island_card_max_height),
-                        bounds.height() * MAX_CARD_HEIGHT_FRACTION,
+                        min(
+                            bounds.height() * MAX_CARD_HEIGHT_FRACTION,
+                            (bounds.height() - bodyTop - padding).coerceAtLeast(pillHeight),
+                        ),
                     ),
                 cardRadius = res.getDimension(R.dimen.liquid_island_card_radius),
                 sideMargin = sideMargin,
-                windowPadding = res.getDimension(R.dimen.liquid_island_window_padding),
+                windowPadding = padding,
             )
         }
     }

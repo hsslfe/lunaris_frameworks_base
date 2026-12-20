@@ -32,8 +32,10 @@ data class LiquidIslandConfig(
     val style: LiquidIslandStyle,
     val timeoutMs: Long,
     val hideWhileGaming: Boolean,
+    val verticalOffsetDp: Int = 0,
 ) {
     companion object {
+        const val VERTICAL_OFFSET = "heads_up_liquid_island_vertical_offset"
         const val NEVER = -1L
         private const val TIMEOUT_FOLLOW_HEADS_UP = 0
         private const val TIMEOUT_NEVER = -1
@@ -75,7 +77,9 @@ data class LiquidIslandConfig(
                     1,
                     userId,
                 ) != 0
-            return LiquidIslandConfig(enabled, style, timeoutMs, hideWhileGaming)
+            val verticalOffsetDp =
+                Settings.System.getIntForUser(resolver, VERTICAL_OFFSET, 0, userId).coerceIn(0, 96)
+            return LiquidIslandConfig(enabled, style, timeoutMs, hideWhileGaming, verticalOffsetDp)
         }
 
         private fun headsUpTimeoutMs(
