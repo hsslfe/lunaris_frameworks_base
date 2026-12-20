@@ -500,7 +500,6 @@ class MediaViewController @VisibleForTesting internal constructor(
             }
 
             cancelScrimAnim()
-            setupMediaFilter()
             if (!isAlbumArtVisible) mediaScrim.alpha = 0f
             mediaBackground.setImageDrawable(drawable)
             appliedArtworkSource = source
@@ -709,24 +708,17 @@ class MediaViewController @VisibleForTesting internal constructor(
             return Bitmap.createBitmap(bitmap, xPixelShift, yPixelShift, cropWidth, cropHeight)
         }
 
-        val scaledBitmap = Bitmap.createScaledBitmap(bitmap, desiredWidth, desiredHeight, true)
-
-        val xPixelShift = max((desiredWidth - displayBounds.width()) / 2, 0)
-        val yPixelShift = max((desiredHeight - displayBounds.height()) / 2, 0)
-        val cropWidth = min(displayBounds.width(), scaledBitmap.width - xPixelShift)
-        val cropHeight = min(displayBounds.height(), scaledBitmap.height - yPixelShift)
-
-        val cropped = Bitmap.createBitmap(
-            scaledBitmap,
-            xPixelShift,
-            yPixelShift,
-            cropWidth,
-            cropHeight
-        )
-        if (scaledBitmap != cropped && !scaledBitmap.isRecycled) {
-            scaledBitmap.recycle()
-        }
-        return cropped
+        // Draw only the visible part of the scaled cover. A square cover scaled
+        // to a tall lock screen can otherwise exceed twice the display area.
+        val width = displayBounds.width().coerceAtLeast(1)
+        val height = displayBounds.height().coerceAtLeast(1)
+        val left = -((desiredWidth - width).coerceAtLeast(0) / 2)
+        val top = -((desiredHeight - height).coerceAtLeast(0) / 2)
+        val dest = Rect(left, top, left + desiredWidth, top + desiredHeight)
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        result.density = bitmap.density
+        Canvas(result).drawBitmap(bitmap, null, dest, Paint(Paint.FILTER_BITMAP_FLAG))
+        return result
     }
 
     private fun clearResources() {
