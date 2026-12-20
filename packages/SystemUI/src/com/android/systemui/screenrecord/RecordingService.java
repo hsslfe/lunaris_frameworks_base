@@ -896,10 +896,12 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
         mNotificationManager.notifyAsUser(null, PROGRESS_NOTIF_ID,
                 createProcessingNotification(), currentUser);
 
+        // A new capture can start before the previous export reaches the worker.
+        final ScreenMediaRecorder recorder = getRecorder();
         mLongExecutor.execute(() -> {
             try {
                 Log.d(getTag(), "saving recording");
-                SavedRecording savedRecording = getRecorder() != null ? getRecorder().save() : null;
+                SavedRecording savedRecording = recorder != null ? recorder.save() : null;
                 mNotificationManager.cancelAsUser(null, PROGRESS_NOTIF_ID, currentUser);
                 postGroupSummaryNotification(
                         currentUser,
