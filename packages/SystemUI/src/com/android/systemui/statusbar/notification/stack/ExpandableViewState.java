@@ -178,6 +178,11 @@ public class ExpandableViewState extends ViewState {
             if (height != newHeight) {
                 if (AxAmbientStateEx.getHideShelfForNotificationPanelExpandingNotComplete()) {
                     expandableView.setActualHeight(newHeight, false);
+                    if (mUsePhysicsForMovement) {
+                        // This shade-opening path deliberately bypasses the property setter.
+                        // Keep the idle height spring in sync without notifying listeners.
+                        HEIGHT_PROPERTY.synchronizeIdleValue(expandableView);
+                    }
                 } else {
                     expandableView.setFinalActualHeight(newHeight);
                 }
@@ -222,6 +227,10 @@ public class ExpandableViewState extends ViewState {
                 boolean animateHeight = properties.getAnimationFilter().animateHeight;
                 float maxOvershoot = Float.POSITIVE_INFINITY;
                 if (animateHeight) {
+                    // Direct height changes during layout and shade opening may leave an
+                    // idle spring's endpoint stale. Start from the height actually drawn,
+                    // rather than briefly shrinking to that obsolete endpoint.
+                    HEIGHT_PROPERTY.synchronizeIdleValue(expandableView);
                     expandableView.setActualHeightAnimating(true);
                     if (this.height > 0 && this.height < expandableView.getActualHeight()) {
                         maxOvershoot = this.height / 4f;

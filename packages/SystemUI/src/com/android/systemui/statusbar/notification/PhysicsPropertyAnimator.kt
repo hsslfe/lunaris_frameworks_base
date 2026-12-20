@@ -62,6 +62,18 @@ constructor(
             }
         }
 
+    /**
+     * Reconcile an idle spring's cached endpoint with the displayed property after a direct
+     * view update. Do not touch a running or delayed spring, or dispatch a property setter.
+     */
+    fun synchronizeIdleValue(view: View) {
+        val data = view.getTag(tag) as? PropertyData ?: return
+        if (data.animator != null || data.delayRunnable != null) return
+        data.finalValue = property.get(view)
+        data.offset = 0f
+        data.startOffset = 0f
+    }
+
     fun setFinalValue(view: View, finalValue: Float) {
         val propertyData = obtainPropertyData(view, this)
         propertyData.finalValue = finalValue
