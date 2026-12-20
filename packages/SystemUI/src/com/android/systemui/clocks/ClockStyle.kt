@@ -1733,6 +1733,13 @@ class ClockStyle @JvmOverloads constructor(
                 root.setTag(R.id.original_text_color, root.currentTextColor)
                 root.setTag(R.id.original_alpha, root.alpha)
                 styledTextViews.add(root)
+                if (root is com.android.systemui.weather.WeatherTextView) {
+                    // Weather can get its first nonzero bounds after the clock has settled.
+                    root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, oldRight, ob ->
+                        if (gradientEnabled && r > l && b > t &&
+                            (l != ol || t != ot || r != oldRight || b != ob)) applyClockColors()
+                    }
+                }
             }
             is HyperClockView -> {
                 root.wallpaperFlags = textGlass.wallpaperFlags

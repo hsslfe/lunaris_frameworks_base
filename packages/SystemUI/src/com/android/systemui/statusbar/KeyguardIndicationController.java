@@ -560,7 +560,7 @@ public class KeyguardIndicationController {
         // bottom hints. Apply the current suppression to the new text views
         // before any message or visibility update can make them appear.
         if (mTopIndicationView != null) {
-            mTopIndicationView.setSuppressVisibility(mSuppressIndication);
+            mTopIndicationView.setSuppressVisibility(mSuppressIndication && !mDozing);
         }
         if (mLockScreenIndicationView != null) {
             mLockScreenIndicationView.setSuppressVisibility(mSuppressIndication);
@@ -1085,7 +1085,7 @@ public class KeyguardIndicationController {
     public void setSuppressIndication(boolean suppress) {
         mSuppressIndication = suppress;
         if (mTopIndicationView != null) {
-            mTopIndicationView.setSuppressVisibility(suppress);
+            mTopIndicationView.setSuppressVisibility(suppress && !mDozing);
         }
         if (mLockScreenIndicationView != null) {
             mLockScreenIndicationView.setSuppressVisibility(suppress);
@@ -2166,6 +2166,9 @@ public class KeyguardIndicationController {
                 return;
             }
             mDozing = dozing;
+            if (mTopIndicationView != null) {
+                mTopIndicationView.setSuppressVisibility(mSuppressIndication && !dozing);
+            }
 
             if (mDozing) {
                 hideBiometricMessage();
