@@ -254,10 +254,17 @@ internal fun IndependentNowBarKeyguardChip(
         // null immediately. Keep the last expanded content through the exit
         // animation rather than collapsing an empty panel down to the pill.
         var lastExpandedState by remember { mutableStateOf<AxDynamicBarChipState?>(null) }
+        // Keep the request in the host, since the button leaves composition during exit.
+        var pendingOpen by remember(isOnKeyguard, isDozing, isBouncerShowing) {
+            mutableStateOf<Pair<String, android.app.PendingIntent>?>(null)
+        }
         var collapsedHostReady by remember { mutableStateOf(!isKeyguardExpanded) }
         var activityCollapseGeneration by remember { mutableStateOf(0) }
         LaunchedEffect(isKeyguardExpanded) {
-            if (isKeyguardExpanded) collapsedHostReady = false
+            if (isKeyguardExpanded) {
+                pendingOpen = null
+                collapsedHostReady = false
+            }
         }
         if (isKeyguardChipVisible && isKeyguardExpanded && state != null) {
             lastExpandedState = state
@@ -272,6 +279,18 @@ internal fun IndependentNowBarKeyguardChip(
                 // Wait for the collapsed native anchor before drawing the pill.
                 withFrameNanos { }
                 if (!viewModel.keyguardExpansion.isExpanded.value) {
+                    // Let the full-screen host release its scrim and input before requesting auth.
+                    val request = pendingOpen
+                    pendingOpen = null
+                    if (request != null && viewModel.isOnKeyguard.value &&
+                        !viewModel.interactor.isDozing.value && !viewModel.isBouncerShowing.value
+                    ) {
+                        val current = viewModel.chipState.value?.allEvents
+                            ?.filterIsInstance<IslandEvent.Notification>()
+                            ?.firstOrNull { it.sbn.key == request.first &&
+                                it.sbn.notification?.contentIntent == request.second }
+                        if (current != null) viewModel.launchNotificationFromKeyguard(current)
+                    }
                     // Only a completed activity exit can trigger the landing motion.
                     // Initial composition and cancelled exits must not bounce the pill.
                     if (!collapsedHostReady && viewModel.keyguardExpansion.canShow.value) {
@@ -299,6 +318,13 @@ internal fun IndependentNowBarKeyguardChip(
                     } else it.allEvents,
                     interactor = viewModel.interactor,
                     onCollapse = { viewModel.keyguardExpansion.collapse() },
+                    onOpenNotification = { notification ->
+                        val intent = notification.sbn.notification?.contentIntent
+                        if (intent != null && pendingOpen == null && viewModel.isKeyguardExpanded.value) {
+                            pendingOpen = notification.sbn.key to intent
+                            viewModel.keyguardExpansion.collapse()
+                        }
+                    },
                     hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
                     hideNotificationContent = nowBarStyle.enabled && nowBarStyle.hideNotificationContent,
                     cosTileBackground = nowBarStyle.enabled &&
