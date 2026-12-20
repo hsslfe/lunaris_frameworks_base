@@ -105,7 +105,6 @@ constructor(
 
     private var udfpsController: UdfpsController? = null
     private var udfpsRadius: Float = -1f
-    private var udfpsIconsInstalled = false
 
     private val isRippleEnabled: Boolean
         get() = Settings.System.getIntForUser(context.contentResolver,
@@ -149,9 +148,6 @@ constructor(
 
     @VisibleForTesting
     public override fun onViewAttached() {
-        udfpsIconsInstalled = com.android.internal.util.lunaris.Utils.isPackageInstalled(
-            sysuiContext, "com.lunaris.udfps.icons"
-        )
         authController.addCallback(authControllerCallback)
         updateRippleColor()
         updateUdfpsDependentParams()
@@ -348,8 +344,7 @@ constructor(
     }
 
     private fun shouldShowPressRipple(): Boolean =
-        !statusBarStateController.isDozing &&
-            UdfpsGlowRingDrawable.isDefaultIcon(sysuiContext, udfpsIconsInstalled)
+        !statusBarStateController.isDozing && UdfpsThemes.isDefaultIcon(sysuiContext)
 
     private fun showPressRipple() {
         updateSensorLocation()
