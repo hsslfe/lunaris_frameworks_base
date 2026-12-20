@@ -12,11 +12,13 @@ import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemProperties;
 import android.provider.Settings;
 import android.util.ArraySet;
 
 /** @hide */
 public final class AxBlurCustomization {
+    public static final String EFFECTS_WITHOUT_BLUR = "ax_blur_effects_without_blur";
     public static final String TINT_ENABLED = "ax_blur_tint_override_enabled";
     public static final String TINT_MODE = "ax_blur_tint_override_mode";
     public static final String TINT_COLOR = "ax_blur_tint_override_color";
@@ -68,6 +70,7 @@ public final class AxBlurCustomization {
     public static final int DEFAULT_RIM_GLASS_EDGE_POW_TENTHS = 30;
 
     private static final String[] KEYS = {
+            EFFECTS_WITHOUT_BLUR, Settings.Global.DISABLE_WINDOW_BLURS,
             TINT_ENABLED, TINT_MODE, TINT_COLOR, TINT_ALPHA, RADIUS_ENABLED, RADIUS_DP,
             RIM_ENABLED, RIM_COLOR, RIM_STRENGTH, RIM_TOP_ALPHA, RIM_BOTTOM_ALPHA,
             RIM_SIDE_ALPHA, RIM_EDGE_WIDTH, RIM_GLOW_DEPTH, RIM_GLOW_ALPHA,
@@ -183,7 +186,10 @@ public final class AxBlurCustomization {
                 ? Settings.Global.getFloat(mResolver, RADIUS_DP, 34f) : 0f;
         return new State(tintEnabled, mode, color, alpha, radiusEnabled,
                 Float.isFinite(radius) ? Math.max(0f, Math.min(60f, radius)) : 34f,
-                readRim());
+                readRim(), Settings.Global.getInt(mResolver, EFFECTS_WITHOUT_BLUR, 0) != 0,
+                Settings.Global.getInt(mResolver, Settings.Global.DISABLE_WINDOW_BLURS,
+                        SystemProperties.getBoolean("ro.custom.blur.enable", true) ? 0 : 1) != 0
+                        || SystemProperties.getBoolean("persist.sysui.disableBlur", false));
     }
 
     private Rim readRim() {
@@ -319,6 +325,8 @@ public final class AxBlurCustomization {
     }
 
     public static final class State {
+        public final boolean effectsWithoutBlur;
+        public final boolean windowBlurDisabled;
         public final boolean tintEnabled;
         public final boolean radiusEnabled;
         public final Rim rim;
@@ -329,7 +337,10 @@ public final class AxBlurCustomization {
         private final float mRadiusDp;
 
         private State(boolean tintEnabled, int mode, int color, int alpha,
-                boolean radiusEnabled, float radiusDp, Rim rim) {
+                boolean radiusEnabled, float radiusDp, Rim rim,
+                boolean effectsWithoutBlur, boolean windowBlurDisabled) {
+            this.effectsWithoutBlur = effectsWithoutBlur;
+            this.windowBlurDisabled = windowBlurDisabled;
             this.tintEnabled = tintEnabled;
             this.radiusEnabled = radiusEnabled;
             mTintMode = mode;
@@ -375,7 +386,9 @@ public final class AxBlurCustomization {
         }
 
         private boolean matches(State other) {
-            return tintEnabled == other.tintEnabled && radiusEnabled == other.radiusEnabled
+            return effectsWithoutBlur == other.effectsWithoutBlur
+                    && windowBlurDisabled == other.windowBlurDisabled
+                    && tintEnabled == other.tintEnabled && radiusEnabled == other.radiusEnabled
                     && mTintMode == other.mTintMode && mTintColor == other.mTintColor
                     && mTintAlpha == other.mTintAlpha && mRadiusDp == other.mRadiusDp
                     && rim.matches(other.rim);
