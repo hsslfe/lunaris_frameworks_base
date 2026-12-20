@@ -1691,11 +1691,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
      * @param visible either the view is visible or not.
      */
     public void updateVisibility(boolean visible) {
-        if (com.android.systemui.qs.flags.MistQsMode.isEnabled()) {
-            mAxNotificationStackVisibility.update(mView, visible);
-        } else {
-            mView.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
-        }
+        // Stock QS and Modular QS share the direct-keyguard-QS visibility gate.
+        mAxNotificationStackVisibility.update(mView, visible);
     }
 
     public void setQuickQsHidden(boolean hidden) {
