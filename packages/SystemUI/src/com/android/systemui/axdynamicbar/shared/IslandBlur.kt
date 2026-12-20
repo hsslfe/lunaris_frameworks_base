@@ -19,6 +19,7 @@ package com.android.systemui.axdynamicbar.shared
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -64,15 +65,25 @@ import kotlin.math.roundToInt
  * Draws frost inside the surface's clip, before its tint and padding. Uses the renderer directly
  * because this branch's axBlurBackground modifier does not expose a surface alpha parameter.
  */
+internal val LocalStatusBarIslandBlur = staticCompositionLocalOf { true }
+
 @Composable
 internal fun Modifier.islandBlur(
     cornerRadius: Dp,
     fallbackColor: Color,
+    allowBlur: Boolean = LocalStatusBarIslandBlur.current,
 ): Modifier {
+    val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
+    if (!allowBlur) {
+        // The classic surface allocates no renderer, backdrop or pre-draw observer.
+        return drawWithContent {
+            drawRoundRect(color = fallbackColor, cornerRadius = CornerRadius(radiusPx))
+            drawContent()
+        }
+    }
     val view = LocalView.current
     val enabled = LocalAxBlurEnabled.current
     val blur = remember(view) { AxBlurBackgroundRenderer(view) }
-    val radiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
     val tintArgb = AxBlurSurfaceDefaults.tintColor(fallbackColor).toArgb()
     var sourceCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val sourceMatrix = remember { androidx.compose.ui.graphics.Matrix() }
