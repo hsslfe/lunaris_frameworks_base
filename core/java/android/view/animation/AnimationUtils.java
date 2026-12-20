@@ -325,6 +325,34 @@ public class AnimationUtils {
         return loadAnimationFromXml(context, id);
     }
     
+    /**
+     * Build a private animation for a miniature activity transition. Initializing or
+     * seeking the shared activity animations would overwrite their window dimensions
+     * and playback state in the caller's process.
+     * @hide
+     */
+    public static Animation createActivityPreviewAnimation(Context context, int style,
+            boolean opening, boolean entering) {
+        if (style == 4) {
+            if (opening) {
+                return entering ? ActivityAnimations.getOpenEnter() : ActivityAnimations.getOpenExit();
+            }
+            return entering ? ActivityAnimations.getCloseEnter() : ActivityAnimations.getCloseExit();
+        }
+        if (style >= 1 && style <= 3) {
+            if (opening) {
+                return entering ? createActivityOpenEnterAnim(style)
+                        : createActivityOpenExitAnim(style);
+            }
+            return entering ? createActivityCloseEnterAnim(style)
+                    : createActivityCloseExitAnim(style);
+        }
+        final int id = opening
+                ? (entering ? R.anim.activity_open_enter : R.anim.activity_open_exit)
+                : (entering ? R.anim.activity_close_enter : R.anim.activity_close_exit);
+        return loadAnimationFromXml(context, id);
+    }
+
     private static void clearCachedAnimations() {
         activityOpenEnterAnim = null;
         activityOpenExitAnim = null;
