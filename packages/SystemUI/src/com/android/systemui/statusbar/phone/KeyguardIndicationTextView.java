@@ -59,6 +59,16 @@ public class KeyguardIndicationTextView extends DoubleShadowTextView {
     private KeyguardIndication mKeyguardIndicationInfo;
 
     private Animator mLastAnimator;
+    private Runnable mIndicationChangeListener;
+
+    /** Observe a selected indication before its first animated text frame. */
+    public void setIndicationChangeListener(Runnable listener) {
+        mIndicationChangeListener = listener;
+    }
+
+    private void notifyIndicationChange() {
+        if (mIndicationChangeListener != null) mIndicationChangeListener.run();
+    }
 
     public void setSuppressVisibility(boolean suppress) {
         mSuppressVisibility = suppress;
@@ -69,11 +79,10 @@ public class KeyguardIndicationTextView extends DoubleShadowTextView {
 
     @Override
     public void setVisibility(int visibility) {
-        if (mSuppressVisibility && visibility == View.VISIBLE) {
-            super.setVisibility(View.INVISIBLE);
-            return;
-        }
-        super.setVisibility(visibility);
+        int previous = getVisibility();
+        super.setVisibility(mSuppressVisibility && visibility == View.VISIBLE
+                ? View.INVISIBLE : visibility);
+        if (previous != getVisibility()) notifyIndicationChange();
     }
     public KeyguardIndicationTextView(Context context) {
         super(context);
@@ -102,6 +111,7 @@ public class KeyguardIndicationTextView extends DoubleShadowTextView {
         mMessage = "";
         setText("");
         clearBackgroundAndIcon();
+        notifyIndicationChange();
     }
 
     /**
@@ -144,6 +154,7 @@ public class KeyguardIndicationTextView extends DoubleShadowTextView {
             boolean animate, Runnable onAnimationEndCallback) {
         mMessage = text;
         mKeyguardIndicationInfo = indication;
+        notifyIndicationChange();
 
         if (animate) {
             final boolean hasIcon = indication != null && indication.getIcon() != null;

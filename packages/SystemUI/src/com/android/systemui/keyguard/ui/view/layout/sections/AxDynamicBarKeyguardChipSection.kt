@@ -134,9 +134,11 @@ constructor(
     override fun bindData(constraintLayout: ConstraintLayout) {
         val composeView: AxComposeView = constraintLayout.requireViewById(chipViewId)
 
+        stackControls.bind()
         val pillVisible = viewModel.isLockscreenPillActivityVisible.value
         indicationController.setSuppressIndication(pillVisible || viewModel.shouldSuppressKeyguardIndication.value)
         indicationController.setSuppressNowBarIndications(pillVisible)
+        indicationController.setNowBarOwnsCustomText(viewModel.shouldAdaptCustomLockscreenText.value)
 
         composeView.setContent { PlatformTheme { AxDynamicBarKeyguardChip(viewModel = viewModel) } }
 
@@ -148,6 +150,11 @@ constructor(
                             viewModel.isLockscreenPillActivityVisible) { reserved, visible ->
                             reserved || visible
                         }.distinctUntilChanged().collect { indicationController.setSuppressIndication(it) }
+                    }
+                    launch {
+                        viewModel.shouldAdaptCustomLockscreenText.collect {
+                            indicationController.setNowBarOwnsCustomText(it)
+                        }
                     }
                     viewModel.isLockscreenPillActivityVisible.collect {
                         indicationController.setSuppressNowBarIndications(it)
@@ -551,6 +558,7 @@ constructor(
         expansionHandle = null
         bindHandle?.dispose()
         bindHandle = null
+        indicationController.setNowBarOwnsCustomText(false)
         indicationController.setSuppressNowBarIndications(false)
         indicationController.setSuppressIndication(false)
         setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
