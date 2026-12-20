@@ -22,6 +22,7 @@ data class PopupActionModel(
     val onClick: () -> Unit,
     val emphasized: Boolean = false,
     val role: PopupActionRole = PopupActionRole.Default,
+    val dismissOnLaunch: Boolean = role == PopupActionRole.OpenApp,
 )
 
 enum class PopupActionRole {
