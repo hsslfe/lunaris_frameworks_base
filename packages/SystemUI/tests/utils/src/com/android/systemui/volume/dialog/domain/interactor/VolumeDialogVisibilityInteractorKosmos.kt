@@ -17,6 +17,9 @@
 package com.android.systemui.volume.dialog.domain.interactor
 
 import com.android.systemui.accessibility.data.repository.accessibilityRepository
+import com.android.systemui.keyguard.domain.interactor.keyguardInteractor
+import com.android.systemui.shared.settings.data.repository.systemSettingsRepository
+import com.android.systemui.volume.VolumePanelVisibilityPolicy
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.applicationCoroutineScope
 import com.android.systemui.plugins.volumeDialogController
@@ -36,7 +39,7 @@ val Kosmos.volumeDialogVisibilityInteractor by
             accessibilityRepository,
             volumeDialogController,
             secureSettingsRepository,
-            shadeInteractor,
-            desktopAudioTileDetailsFeatureInteractor,
+            VolumePanelVisibilityPolicy(shadeInteractor, keyguardInteractor,
+                systemSettingsRepository, applicationCoroutineScope),
         )
     }
