@@ -19,6 +19,8 @@ package com.android.systemui.cutoutprogress.dagger;
 import com.android.systemui.CoreStartable;
 import com.android.systemui.cutoutprogress.CutoutProgressController;
 
+import com.android.systemui.cutoutprogress.NotchStyleController;
+
 import dagger.Binds;
 import dagger.Module;
 import dagger.multibindings.ClassKey;
@@ -26,6 +28,10 @@ import dagger.multibindings.IntoMap;
 
 @Module
 public abstract class CutoutProgressModule {
+    @Binds
+    @IntoMap
+    @ClassKey(NotchStyleController.class)
+    abstract CoreStartable bindNotchStyleController(NotchStyleController controller);
 
     @Binds
     @IntoMap

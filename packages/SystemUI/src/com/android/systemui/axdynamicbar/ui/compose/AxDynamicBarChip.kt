@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.ui.graphics.graphicsLayer
+import com.android.systemui.cutoutprogress.NotchIslandVisibility
 import com.android.systemui.axdynamicbar.shared.IslandMorphMotion
 import com.android.systemui.axdynamicbar.shared.boundsOnScreen
 import androidx.compose.runtime.remember
@@ -224,11 +226,19 @@ fun AxDynamicBarChip(
         derivedStateOf { (morphScale.value / MORPH_FADE_SCALE).coerceIn(0f, 1f) }
     }
 
+    // Keep the independent lockscreen Now Bar out of the status bar handoff.
+    val showChip = state != null && displayEvent != null &&
+        (!isOnKeyguard || (ignoreKeyguard && !nowBarStyle.enabled))
+    val claimsCutout = showChip && view.display?.displayId == android.view.Display.DEFAULT_DISPLAY
+    DisposableEffect(view, claimsCutout) {
+        if (claimsCutout) NotchIslandVisibility.change(NotchIslandVisibility.BAR, true)
+        onDispose {
+            if (claimsCutout) NotchIslandVisibility.change(NotchIslandVisibility.BAR, false)
+        }
+    }
     AnimatedVisibility(
-        // ignoreKeyguard is used by some status-bar hosts, but it must not
-        // duplicate the independent Now Bar on the actual lockscreen.
-        visible = state != null && displayEvent != null &&
-            (!isOnKeyguard || (ignoreKeyguard && !nowBarStyle.enabled)),
+        visible = showChip && (!claimsCutout ||
+            !NotchIslandVisibility.waitingForOverlay(NotchIslandVisibility.BAR)),
         enter = fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(initialScale = 0.8f, animationSpec = motionScheme.defaultSpatialSpec()),
         exit = if (isOnKeyguard && nowBarStyle.enabled) ExitTransition.None else
             fadeOut(motionScheme.fastEffectsSpec()) +
