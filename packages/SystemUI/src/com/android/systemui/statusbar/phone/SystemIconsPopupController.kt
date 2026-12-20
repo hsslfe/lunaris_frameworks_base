@@ -1604,8 +1604,14 @@ class SystemIconsPopupController(
                 content = cards
             )
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                // Keep touch targets independent of the visual thickness of the tracks.
-                val fits = constraints.maxHeight >= with(LocalDensity.current) { 48.dp.roundToPx() * 2 }
+                // Follow the animated card height without a second, lagging animation.
+                // Split in pixels so rounding never steals space from the second slider.
+                val halfHeightPx = constraints.maxHeight / 2
+                val density = LocalDensity.current
+                val fits = halfHeightPx >= with(density) { 36.dp.roundToPx() }
+                val rowHeight = with(density) {
+                    halfHeightPx.toDp().coerceIn(36.dp, 48.dp)
+                }
                 val room = ((maxHeight.value - 104f) / 28f).coerceIn(0f, 1f)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = fits,
@@ -1614,8 +1620,14 @@ class SystemIconsPopupController(
                     exit = fadeOut(tween(100)) + scaleOut(targetScale = .94f)
                 ) {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
-                        PopupBrightness(room, fits)
-                        PopupVolume(room, fits)
+                        // Bound each slider's expanded touch area to its own row.
+                        val row = Modifier.fillMaxWidth().height(rowHeight).clipToBounds()
+                        Box(row, contentAlignment = Alignment.Center) {
+                            PopupBrightness(room, fits)
+                        }
+                        Box(row, contentAlignment = Alignment.Center) {
+                            PopupVolume(room, fits)
+                        }
                     }
                 }
             }
