@@ -37,6 +37,7 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.media.IAudioService;
+import android.media.IVolumeController;
 import android.media.session.MediaSession;
 import android.os.Handler;
 import android.os.Process;
@@ -56,6 +57,7 @@ import com.android.systemui.keyguard.WakefulnessLifecycle;
 import com.android.systemui.kosmos.Kosmos;
 import com.android.systemui.plugins.VolumeDialogController;
 import com.android.systemui.settings.UserTracker;
+import com.android.systemui.shade.domain.interactor.ShadeInteractor;
 import com.android.systemui.statusbar.VibratorHelper;
 import com.android.systemui.util.RingerModeLiveData;
 import com.android.systemui.util.RingerModeTracker;
@@ -69,6 +71,8 @@ import com.android.systemui.volume.domain.interactor.FakeAudioSharingInteractor;
 import com.android.systemui.volume.shared.VolumeLogger;
 
 import kotlinx.coroutines.test.TestScope;
+import kotlinx.coroutines.flow.MutableStateFlow;
+import kotlinx.coroutines.flow.StateFlowKt;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -194,6 +198,42 @@ public class VolumeDialogControllerImplTest extends SysuiTestCase {
         mVolumeController.onVolumeChangedW(0, AudioManager.FLAG_SHOW_UI, true);
         verify(mCallback, times(1)).onShowRequested(Events.SHOW_REASON_VOLUME_CHANGED, false,
                 LOCK_TASK_MODE_NONE);
+    }
+
+    @Test
+    public void testVolumeChangeW_qsExpandedSuppressesShowUntilClosed() {
+        MutableStateFlow<Boolean> qsExpanded = StateFlowKt.MutableStateFlow(true);
+        mVolumeController.observeQsExpansion(qsExpanded);
+        mVolumeController.setDeviceInteractive(true);
+        when(mWakefullnessLifcycle.getWakefulness()).thenReturn(
+                WakefulnessLifecycle.WAKEFULNESS_AWAKE);
+
+        mVolumeController.onVolumeChangedW(AudioManager.STREAM_MUSIC,
+                AudioManager.FLAG_SHOW_UI, true);
+        verify(mCallback, never()).onShowRequested(Events.SHOW_REASON_VOLUME_CHANGED, false,
+                LOCK_TASK_MODE_NONE);
+
+        qsExpanded.setValue(false);
+        mVolumeController.onVolumeChangedW(AudioManager.STREAM_MUSIC,
+                AudioManager.FLAG_SHOW_UI, true);
+        verify(mCallback, times(1)).onShowRequested(Events.SHOW_REASON_VOLUME_CHANGED, false,
+                LOCK_TASK_MODE_NONE);
+    }
+
+    @Test
+    public void testQsExpansion_updatesAudioServiceSuppression() throws Exception {
+        IVolumeController registered = mock(IVolumeController.class);
+        when(mIAudioService.getVolumeController()).thenReturn(registered);
+        MutableStateFlow<Boolean> qsExpanded = StateFlowKt.MutableStateFlow(true);
+        mVolumeController.observeQsExpansion(qsExpanded);
+        mTestScope.getTestScheduler().advanceUntilIdle();
+        Objects.requireNonNull(TestableLooper.get(this)).processAllMessages();
+        verify(mIAudioService).setVolumeControllerUiSuppressed(registered, true);
+
+        qsExpanded.setValue(false);
+        mTestScope.getTestScheduler().advanceUntilIdle();
+        Objects.requireNonNull(TestableLooper.get(this)).processAllMessages();
+        verify(mIAudioService).setVolumeControllerUiSuppressed(registered, false);
     }
 
     @Test
@@ -368,7 +408,8 @@ public class VolumeDialogControllerImplTest extends SysuiTestCase {
                     dumpManager,
                     audioSharingInteractor,
                     javaAdapter,
-                    volumeLogger);
+                    volumeLogger,
+                    () -> mock(ShadeInteractor.class));
             mCallbacks = callback;
 
             ArgumentCaptor<WakefulnessLifecycle.Observer> observerCaptor =
