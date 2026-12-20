@@ -10,6 +10,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -37,6 +38,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 // Only the lockscreen media host can opt transport controls into the
 // explicitly revealed ColorOS tap path. Other media surfaces retain falsing.
 internal val LocalLockscreenMediaTransport = staticCompositionLocalOf { false }
+internal val LocalLockscreenArtworkGradient = staticCompositionLocalOf { false }
 
 internal fun isRevealedColorOsLockscreenMedia(): Boolean {
     val controller = AxDynamicBarColorOsController.getOrNull() ?: return false
@@ -58,6 +60,7 @@ fun LockscreenMedia(
     val active = transition.to == KeyguardState.LOCKSCREEN
     val style by lockscreenViewModel.lockscreenStyle.collectAsStateWithLifecycle()
     val selectedStyle = style
+    val artworkGradient by lockscreenViewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
     val visibilityState = remember { MutableTransitionState(false) }
     visibilityState.targetState = visible && allowed
     val currentOnVisibilityChanged by rememberUpdatedState(onVisibilityChanged)
@@ -79,6 +82,7 @@ fun LockscreenMedia(
         CompositionLocalProvider(
             LocalMediaButtonSquish provides true,
             LocalLockscreenMediaTransport provides true,
+            LocalLockscreenArtworkGradient provides artworkGradient,
             LocalMediaAnimationsEnabled provides (visible && allowed && active),
         ) {
             Media(
@@ -94,14 +98,17 @@ fun LockscreenMedia(
                     ) {
                         { pagerState ->
                             val useSurfaceColors = selectedStyle == LockscreenMediaStyle.ALBUM_ART
+                            val albumArtForeground =
+                                if (isSystemInDarkTheme() || artworkGradient) Color.White
+                                else MaterialTheme.colorScheme.onSurface
                             PagerDots(
                                 pagerState = pagerState,
                                 activeColor =
-                                    if (useSurfaceColors) MaterialTheme.colorScheme.onSurface
+                                    if (useSurfaceColors) albumArtForeground
                                     else Color(0xffdee0ff),
                                 nonActiveColor =
                                     if (useSurfaceColors)
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                        albumArtForeground.copy(alpha = 0.38f)
                                     else Color(0xffa7a9ca),
                                 dotSize = 5.dp,
                                 spaceSize = 5.dp,

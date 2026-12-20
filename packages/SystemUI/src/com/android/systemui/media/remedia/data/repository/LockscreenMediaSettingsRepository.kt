@@ -30,6 +30,12 @@ constructor(
             .map(LockscreenMediaStyle::fromSetting)
             .stateIn(applicationScope, SharingStarted.Eagerly, LockscreenMediaStyle.DEFAULT)
 
+    val artworkGradient =
+        systemSettingsRepository
+            .intSetting("lockscreen_media_artwork_gradient", 0)
+            .map { it != 0 }
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
     val seekBarStyle =
         systemSettingsRepository
             .intSetting(Settings.System.MEDIA_WAVEFORM_SEEKBAR, MediaSeekBarStyle.DEFAULT.value)

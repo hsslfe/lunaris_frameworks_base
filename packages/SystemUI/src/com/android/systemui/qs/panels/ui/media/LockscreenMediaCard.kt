@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -243,10 +244,12 @@ internal fun LockscreenMediaCard(
     val interactive = isCurrentCard && animationsEnabled
     val blurVisible = isCurrentCard || isVisibleCard
     val motionArtEnabled by viewModel.mediaMotionArt.collectAsStateWithLifecycle()
+    val artworkGradient by viewModel.lockscreenArtworkGradient.collectAsStateWithLifecycle()
     val isShadeInteracting by viewModel.isShadeInteracting.collectAsStateWithLifecycle()
     val keyguardState by viewModel.currentKeyguardState.collectAsStateWithLifecycle()
     val motionArtActive =
-        (style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.ONE_UI) &&
+        (style == LockscreenMediaStyle.ALBUM_ART ||
+            (style == LockscreenMediaStyle.ONE_UI && !artworkGradient)) &&
             interactive &&
             session.state == MediaSessionState.Playing &&
             keyguardState != KeyguardState.OFF &&
@@ -282,6 +285,9 @@ internal fun LockscreenMediaCard(
         )
     val foreground = Color.White
     val colors = AxMediaColors(primary, Color.Black, background, foreground)
+    val isDarkMode = isSystemInDarkTheme()
+    val glass = style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.COS
+    val useGlassGradient = artworkGradient || (glass && isDarkMode)
     val cornerRadius = lockscreenMediaCornerRadius(style)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val hasMultipleSessions = viewModel.sessionCount > 1
@@ -303,12 +309,10 @@ internal fun LockscreenMediaCard(
                         } +
                         maxOf(seekBarHeight, timestampHeight) - 20.dp
             }
-        AxBlurLifecycle(enabled = blurVisible) {
+        AxBlurLifecycle(enabled = blurVisible && !useGlassGradient) {
             val themeColors = MaterialTheme.colorScheme
-            val blurEnabled = blurVisible && LocalAxBlurEnabled.current
-            var solidSurface by remember(style, blurEnabled) { mutableStateOf(true) }
-            val colorOsBlurFraction by
-                AxDynamicBarColorOsController.mediaBlurFractionFlow.collectAsStateWithLifecycle()
+            val blurEnabled = blurVisible && !useGlassGradient && LocalAxBlurEnabled.current
+            var solidSurface by remember(style, blurEnabled, useGlassGradient) { mutableStateOf(true) }
             Expandable(
                 controller =
                     rememberExpandableController(color = { Color.Transparent }, shape = shape),
@@ -324,13 +328,20 @@ internal fun LockscreenMediaCard(
                 defaultMinSize = false,
                 useModifierBasedImplementation = true,
             ) { expandable ->
-                val glass =
-                    style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.COS
                 Box(
                     Modifier.fillMaxSize()
-                        .then(if (glass) Modifier else Modifier.background(background))
+                        .then(if (glass || useGlassGradient) Modifier else Modifier.background(background))
                 ) {
-                    if (glass) {
+                    if (useGlassGradient) {
+                        MediaGlassBackground(
+                            session = session,
+                            artworkColors = artworkGradient,
+                            shape = shape,
+                        )
+                    } else if (glass) {
+                        val colorOsBlurFraction by
+                            AxDynamicBarColorOsController.mediaBlurFractionFlow
+                                .collectAsStateWithLifecycle()
                         LockscreenMediaBlurBackground(
                             cornerRadius = cornerRadius,
                             overlayColor = Color.Black.copy(alpha = 0.32f).toArgb(),
@@ -342,7 +353,7 @@ internal fun LockscreenMediaCard(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (style == LockscreenMediaStyle.ONE_UI) {
+                    if (style == LockscreenMediaStyle.ONE_UI && !useGlassGradient) {
                         MediaArtwork(
                             artwork =
                                 rememberAxMediaArtwork(
@@ -374,7 +385,7 @@ internal fun LockscreenMediaCard(
                             label = "LockscreenMediaStyle",
                         ) { currentStyle ->
                             val useSurfaceColors =
-                                solidSurface &&
+                                !useGlassGradient && !isDarkMode && solidSurface &&
                                     (currentStyle == LockscreenMediaStyle.ALBUM_ART ||
                                         currentStyle == LockscreenMediaStyle.COS)
                             val contentColor =
@@ -391,6 +402,7 @@ internal fun LockscreenMediaCard(
                                         foreground = contentColor,
                                         secondaryForeground =
                                             if (useSurfaceColors) themeColors.onSurfaceVariant
+                                            else if (useGlassGradient) contentColor.copy(alpha = 0.7f)
                                             else contentColor,
                                     )
                                 LockscreenMediaStyle.ONE_UI ->
@@ -411,6 +423,11 @@ internal fun LockscreenMediaCard(
                                                     primary = themeColors.primary,
                                                     background = themeColors.surface,
                                                     foreground = contentColor,
+                                                )
+                                            } else if (useGlassGradient && currentStyle == LockscreenMediaStyle.COS) {
+                                                colors.copy(
+                                                    primary = Color(0xFF80DEEA),
+                                                    background = Color.Black,
                                                 )
                                             } else {
                                                 colors.copy(primary = Color(0xFF80DEEA))
