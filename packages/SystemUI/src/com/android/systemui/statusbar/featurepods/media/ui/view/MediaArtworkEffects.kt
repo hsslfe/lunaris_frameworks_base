@@ -74,21 +74,38 @@ internal class MediaArtworkEffects(private val resources: Resources) {
 
     fun bind(image: Drawable?, key: String, isPlaying: Boolean, now: Long) {
         val imageKey = (image as? BitmapDrawable)?.bitmap ?: image
-        if (!primed || imageKey !== artworkKey || key != trackKey) {
+        val trackChanged = primed && key != trackKey
+        val imageChanged = !primed || imageKey !== artworkKey
+        // A track's metadata and cover can arrive in separate callbacks.
+        // Only the logical track change owns the full-panel glow; artwork-only
+        // updates must never restart it or replay an unfinished cover flip.
+        if (trackChanged) {
+            waveStart = now
+        }
+        if (imageChanged) {
             val changed = primed && artwork != null && image != null
-            previousArtwork = if (changed) artwork else null
-            previousBlurred = if (changed) blurred else null
-            flipStart = if (changed) now else now - 340L
-            waveStart = if (changed) now else now - 1150L
+            val flipping = previousArtwork != null && now - flipStart < 340L
+            if (changed && !flipping) {
+                previousArtwork = artwork
+                previousBlurred = blurred
+                flipStart = now
+            } else if (!changed) {
+                previousArtwork = null
+                previousBlurred = null
+                flipStart = now - 340L
+            }
             artwork = image
             artworkKey = imageKey
-            trackKey = key
             val pixels = sample(image)
             blurred = pixels?.let { blur(it) }
-            accentFrom = if (primed) accent(now) else vibrant(pixels)
-            accentTo = vibrant(pixels)
-            accentStart = if (primed) now else now - 500L
+            val target = vibrant(pixels)
+            if (!primed || target != accentTo) {
+                accentFrom = if (primed) accent(now) else target
+                accentTo = target
+                accentStart = if (primed) now else now - 500L
+            }
         }
+        trackKey = key
         if (!primed || playing != isPlaying) {
             liveFrom = if (primed) liveness(now) else if (isPlaying) 1f else 0f
             liveStart = now
@@ -192,26 +209,18 @@ internal class MediaArtworkEffects(private val resources: Resources) {
         val outer = ring + band
         val inner = ((ring - band) / outer).coerceIn(0f, 1f)
         val color = blend(tone, Color.WHITE, .35f)
-        val bloom = (1 - 3 * t).coerceIn(0f, 1f)
         paint.shader =
             RadialGradient(
                 center,
                 center,
                 outer,
                 intArrayOf(
-                    alpha(color, .45f * bloom * bloom),
                     alpha(color, 0f),
                     alpha(color, 0f),
                     alpha(color, .55f * (1 - t).pow(2)),
                     alpha(color, 0f),
                 ),
-                floatArrayOf(
-                    0f,
-                    minOf(inner, maxOf(.001f, 56f * density / outer)),
-                    inner,
-                    ring / outer,
-                    1f,
-                ),
+                floatArrayOf(0f, inner, ring / outer, 1f),
                 Shader.TileMode.CLAMP,
             )
         paint.blendMode = BlendMode.PLUS

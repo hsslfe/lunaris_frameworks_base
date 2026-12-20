@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.compose
 import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -127,10 +128,20 @@ fun StatusBarDynamicIslandContainer(
     collapseForShade: Boolean = false,
     onIslandSwipeBoundsChanged: ((Rect?, Boolean) -> Unit)? = null,
     eventTransitionChip: PopupChipModel.Shown? = null,
+    externalGlow: Boolean = true,
 ) {
     LunarisBarTheme {
         val originalPopup = remember { LunarisBarOriginalPopupState() }
-        CompositionLocalProvider(LocalLunarisBarOriginalPopupState provides originalPopup) {
+        val hostView = LocalView.current
+        val glowHost = remember(hostView, externalGlow) {
+            if (externalGlow) BarWindowGlowHost(hostView) else null
+        }
+        DisposableEffect(glowHost) { onDispose { glowHost?.dispose() } }
+        CompositionLocalProvider(
+            LocalLunarisBarOriginalPopupState provides originalPopup,
+            LocalBarGlowHost provides glowHost,
+            LocalBarGlowTargetsEnabled provides true,
+        ) {
             LunarisBarContainer(
                 chips,
                 onMediaControlPopupVisibilityChanged,
@@ -896,7 +907,9 @@ private fun LunarisBarContainer(
                         popupAttached = attachedChipId == chip.chipId || stackedModeActive,
                         collapseForShade = collapseForShade || minimized,
                         shadeReveal = shadeReveal,
+                        glowReveal = pillReveal,
                         originalExpansion = expansion,
+                        glowRole = if (chip.chipId == selectedChip.chipId) 1 else if (peek) 2 else 0,
                         originalHidden =
                             peek &&
                                 !showCompanionChip &&
@@ -937,6 +950,7 @@ private fun LunarisBarContainer(
                             viewModel = launchableCompanion,
                             collapseForShade = collapseForShade || minimized,
                             shadeReveal = shadeReveal,
+                            glowReveal = pillReveal,
                             popupAttached = popupAnchorChip?.chipId == companionChip.chipId,
                             pageCount = 1,
                             cutoutSpec = cutoutSpec,
@@ -1010,7 +1024,9 @@ private fun LunarisBarContainer(
                                 } else {
                                     -1
                                 }
-                            (slideInHorizontally(
+                            // Keep the sliding pill's rounded contour intact outside the
+                            // animated size bounds; its own surface still clips its content.
+                            ((slideInHorizontally(
                                 animationSpec =
                                     tween(
                                         if (settings.isReducedMotion) 0
@@ -1039,7 +1055,7 @@ private fun LunarisBarContainer(
                                                 if (settings.isReducedMotion) 0
                                                 else (140 / settings.animationSpeed).toInt()
                                             )
-                                    ))
+                                    ))).using(SizeTransform(clip = false))
                         }
                     },
                     label = "dynamic_island_chip",
@@ -1058,8 +1074,10 @@ private fun LunarisBarContainer(
 
                     LunarisBarChip(
                         viewModel = launchableChip,
+                        glowRole = if (chipId == selectedChip.chipId) 1 else 0,
                         collapseForShade = collapseForShade || minimized,
                         shadeReveal = shadeReveal,
+                        glowReveal = pillReveal,
                         popupAttached =
                             popupAnchorChip?.chipId == chip.chipId || stackedModeActive,
                         pageCount = effectivePageCount,
@@ -1204,6 +1222,7 @@ private fun LunarisBarContainer(
                                 viewModel = launchableCompanion,
                                 collapseForShade = collapseForShade || minimized,
                                 shadeReveal = shadeReveal,
+                                glowReveal = pillReveal,
                                 popupAttached = popupAnchorChip?.chipId == companionChip.chipId,
                                 pageCount = 1,
                                 cutoutSpec = cutoutSpec,

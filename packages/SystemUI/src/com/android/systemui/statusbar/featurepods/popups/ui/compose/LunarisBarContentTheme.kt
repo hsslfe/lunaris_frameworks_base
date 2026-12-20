@@ -58,13 +58,9 @@ internal fun LunarisBarContentTheme(
     val media = (model as? PopupContentModel.Media)?.model
     val hasMedia = media != null
     val feature = model.lunarisBarFeature(chipId)?.let { "feature_$it" }
-    val needsArtworkColor =
-        hasMedia &&
-            (state.settings.enabled("media_artwork_colors", false) ||
-                state.settings.enabled("media_mini_artwork_colors", false))
-    val artwork = if (needsArtworkColor) (media?.artworkIcon as? Icon.Loaded)?.drawable else null
-    val artworkColor by
-        produceState<Color?>(null, artwork) {
+    val artwork = (media?.artworkIcon as? Icon.Loaded)?.drawable
+    val artworkPalette by
+        produceState<Pair<Color, Color>?>(null, artwork) {
             value =
                 artwork?.let {
                     withContext(Dispatchers.Default) {
@@ -72,12 +68,15 @@ internal fun LunarisBarContentTheme(
                                 val copy =
                                     it.constantState?.newDrawable()?.mutate()
                                         ?: return@runCatching null
-                                Color(WallpaperColors.fromDrawable(copy).primaryColor.toArgb())
+                                val palette = WallpaperColors.fromDrawable(copy)
+                                val primary = Color(palette.primaryColor.toArgb())
+                                primary to (palette.secondaryColor?.let { Color(it.toArgb()) } ?: primary)
                             }
                             .getOrNull()
                     }
                 }
         }
+    val artworkColor = artworkPalette?.first
     val baseColorScheme = MaterialTheme.colorScheme
     val dynamicSchemes =
         LocalLunarisBarDynamicSchemes.current
@@ -369,12 +368,27 @@ internal fun LunarisBarContentTheme(
                     cover
                 else if ((card != null || feature != null) && palette >= 0) selected
                 else inherited.miniSurface to inherited.miniContent
+            // Explicit global surface effects take precedence over activity palettes.
+            // Custom foregrounds remain available through the existing per-theme color controls.
+            fun effectPalette(isMini: Boolean, original: Pair<Color, Color>): Pair<Color, Color> {
+                val style = resolveBarBackgroundStyle(settings.integer(barEffectKey(isMini, inherited.dark, "background_style"), 0, 0, 6))
+                if (style == 0) return original
+                val base = if (isMini) inherited.miniSurface else inherited.surface
+                val foreground = if (isMini) inherited.miniContent else inherited.content
+                if (style == 3 || style == 6) {
+                    val customForeground = settings.palette(isMini, inherited.dark) == 6
+                    return Color(0xFF09090B) to if (customForeground) foreground else Color.White
+                }
+                return base to foreground
+            }
+            val expandedEffect = effectPalette(false, expanded)
+            val miniEffect = effectPalette(true, mini)
             val colors =
                 inherited.copy(
-                    surface = expanded.first.copy(alpha = inherited.surface.alpha),
-                    content = expanded.second,
-                    miniSurface = mini.first.copy(alpha = inherited.miniSurface.alpha),
-                    miniContent = mini.second,
+                    surface = expandedEffect.first.copy(alpha = inherited.surface.alpha),
+                    content = expandedEffect.second,
+                    miniSurface = miniEffect.first.copy(alpha = inherited.miniSurface.alpha),
+                    miniContent = miniEffect.second,
                     accent =
                         if (
                             cover != null &&
@@ -396,7 +410,7 @@ internal fun LunarisBarContentTheme(
                                 )
                             )
                         else if (palette >= 0) selected.second else inherited.accent,
-                    outline = if (baseSettings.outlineColor != 0) inherited.outline else expanded.second.copy(alpha = if (inherited.dark) 0.22f else 0.14f),
+                    outline = if (baseSettings.outlineColor != 0) inherited.outline else expandedEffect.second.copy(alpha = if (inherited.dark) 0.22f else 0.14f),
                 )
             val scheme =
                 baseColorScheme.copy(
@@ -415,6 +429,8 @@ internal fun LunarisBarContentTheme(
     CompositionLocalProvider(
         LocalLunarisBarState provides resolved.state,
         LocalLunarisBarColors provides resolved.colors,
+        LocalBarEffectsArtwork provides artworkPalette,
+        LocalBarEffectsActivity provides model,
     ) {
         MaterialTheme(colorScheme = resolved.colorScheme, content = content)
     }

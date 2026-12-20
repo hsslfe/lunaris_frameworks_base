@@ -79,6 +79,7 @@ constructor(
                     PlatformTheme {
                         StatusBarDynamicIslandContainer(
                             chips = viewModel.lockscreenPopupChips,
+                            externalGlow = false,
                             collapseForShade = viewModel.isShadeVisible,
                             onIslandBoundsChanged = iconFader::update,
                             onIslandActiveChanged = { active ->
