@@ -15,6 +15,8 @@
  */
 package com.android.systemui.statusbar.phone
 
+import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.graphics.Bitmap
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -44,7 +46,17 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.android.settingslib.display.BrightnessUtils
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -1477,11 +1489,7 @@ class SystemIconsPopupController(
             onDispose { context.unregisterReceiver(receiver) }
         }
 
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        NetworkControls {
             if (isAirplaneModeOn) {
                 NetworkCard(
                     label = "Airplane",
@@ -1545,6 +1553,7 @@ class SystemIconsPopupController(
                         sublabel = if (subId == defaultDataSubId && mobileDataEnabled) networkType else "No data",
                         strength = signalStrength,
                         icon = Icons.Default.SignalCellularAlt,
+                        compact = activeSubscriptions.size > 1,
                         isDataOn = subId == defaultDataSubId && mobileDataEnabled,
                         onClick = {
                             val simLabel = subscription.carrierName?.toString()
@@ -1581,6 +1590,187 @@ class SystemIconsPopupController(
 
             ConnectionStatusCard()
         }
+    }
+
+    @Composable
+    private fun NetworkControls(cards: @Composable ColumnScope.() -> Unit) {
+        Column(Modifier.fillMaxSize()) {
+            // Measure cards first. Even with large fonts, every connection stays reachable.
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .animateContentSize(tween(220, easing = FastOutSlowInEasing))
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                content = cards
+            )
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
+                // Keep touch targets independent of the visual thickness of the tracks.
+                val fits = constraints.maxHeight >= with(LocalDensity.current) { 48.dp.roundToPx() * 2 }
+                val room = ((maxHeight.value - 104f) / 28f).coerceIn(0f, 1f)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = fits,
+                    modifier = Modifier.fillMaxSize(),
+                    enter = fadeIn(tween(160)) + scaleIn(initialScale = .94f),
+                    exit = fadeOut(tween(100)) + scaleOut(targetScale = .94f)
+                ) {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+                        PopupBrightness(room, fits)
+                        PopupVolume(room, fits)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun PopupBrightness(room: Float, active: Boolean) {
+        val manager = remember { context.getSystemService(DisplayManager::class.java) }
+        val display = remember { context.display }
+        val id = display.displayId
+        var info by remember { mutableStateOf(display.brightnessInfo) }
+        var pending by remember { mutableStateOf<Float?>(null) }
+        DisposableEffect(active, display) {
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {}
+                override fun onDisplayRemoved(displayId: Int) {}
+                override fun onDisplayChanged(displayId: Int) {
+                    if (displayId == id && pending == null) info = display.brightnessInfo
+                }
+            }
+            if (active) {
+                manager.registerDisplayListener(
+                    context.mainExecutor, DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS, listener
+                )
+                info = display.brightnessInfo
+            }
+            onDispose {
+                if (active) manager.unregisterDisplayListener(listener)
+                // A rotation or loss of space can interrupt an in-progress drag.
+                if (pending != null) {
+                    manager.setTemporaryBrightness(id, Float.NaN)
+                    pending = null
+                }
+            }
+        }
+        val low = info?.brightnessMinimum ?: 0f
+        val high = info?.brightnessMaximum ?: 1f
+        val current = info?.brightness ?: Float.NaN
+        val available = current.isFinite() && high > low && info?.isBrightnessOverrideByWindow == false
+        val level = if (available) {
+            BrightnessUtils.convertLinearToGammaFloat(current.coerceIn(low, high), low, high) /
+                BrightnessUtils.GAMMA_SPACE_MAX.toFloat()
+        } else 0f
+        fun linear(progress: Float) = BrightnessUtils.convertGammaToLinearFloat(
+            (progress * BrightnessUtils.GAMMA_SPACE_MAX).roundToInt(), low, high
+        ).coerceIn(low, high)
+
+        PopupSlider(
+            room, Icons.Default.BrightnessHigh, context.getString(R.string.accessibility_brightness),
+            pending ?: level, active && available,
+            onChange = {
+                pending = it
+                manager.setTemporaryBrightness(id, linear(it))
+            },
+            onFinish = {
+                pending?.let {
+                    if (available) manager.setBrightness(id, linear(it))
+                    else manager.setTemporaryBrightness(id, Float.NaN)
+                    pending = null
+                    info = display.brightnessInfo
+                }
+            }
+        )
+    }
+
+    @Composable
+    private fun PopupVolume(room: Float, active: Boolean) {
+        val audio = remember { context.getSystemService(AudioManager::class.java) }
+        val stream = AudioManager.STREAM_MUSIC
+        val low = remember { audio.getStreamMinVolume(stream) }
+        val high = remember { audio.getStreamMaxVolume(stream) }
+        val fixed = remember { audio.isVolumeFixed }
+        var volume by remember { mutableIntStateOf(audio.getStreamVolume(stream)) }
+        var drag by remember { mutableStateOf<Float?>(null) }
+        DisposableEffect(active, audio) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.getIntExtra(AudioManager.EXTRA_VOLUME_STREAM_TYPE, stream) == stream) {
+                        volume = audio.getStreamVolume(stream)
+                    }
+                }
+            }
+            if (active) {
+                val filter = IntentFilter(AudioManager.VOLUME_CHANGED_ACTION).apply {
+                    addAction(AudioManager.STREAM_MUTE_CHANGED_ACTION)
+                    addAction(AudioManager.STREAM_DEVICES_CHANGED_ACTION)
+                }
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                volume = audio.getStreamVolume(stream)
+            }
+            onDispose {
+                if (active) context.unregisterReceiver(receiver)
+                drag = null
+            }
+        }
+        val range = (high - low).coerceAtLeast(1)
+        PopupSlider(
+            room, if (volume <= low) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+            context.getString(com.android.internal.R.string.volume_icon_description_media),
+            drag ?: (volume - low).toFloat() / range, active && !fixed && high > low,
+            onChange = {
+                drag = it
+                val next = low + (it * range).roundToInt()
+                if (next != volume) {
+                    audio.setStreamVolume(stream, next, 0)
+                    volume = next
+                }
+            },
+            onFinish = {
+                drag = null
+                volume = audio.getStreamVolume(stream)
+            }
+        )
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun PopupSlider(
+        room: Float, icon: ImageVector, label: String, value: Float, enabled: Boolean,
+        onChange: (Float) -> Unit, onFinish: () -> Unit
+    ) {
+        val progress = value.coerceIn(0f, 1f)
+        val accent = MaterialTheme.colorScheme.primary
+        val track = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f)
+        Slider(
+            value = progress,
+            enabled = enabled,
+            onValueChange = onChange,
+            onValueChangeFinished = onFinish,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+                .alpha(if (enabled) 1f else .5f)
+                .semantics { contentDescription = label },
+            thumb = {},
+            track = {
+                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(
+                        Modifier.fillMaxWidth().height((6f + 34f * room).dp)
+                            .clip(CircleShape).background(track)
+                    ) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(progress)
+                            .clip(CircleShape).background(accent))
+                    }
+                    Box(
+                        Modifier.padding(start = (8f * room).dp)
+                            .size((24f + 4f * room).dp).background(accent, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = null,
+                            tint = if (accent.luminance() > .4f) Color.Black else Color.White,
+                            modifier = Modifier.size((16f + 4f * room).dp))
+                    }
+                }
+            }
+        )
     }
 
     private val bluetoothIsConnectedMethod by lazy(LazyThreadSafetyMode.NONE) {
@@ -1728,7 +1918,7 @@ class SystemIconsPopupController(
         sublabel: String,
         strength: Int,
         icon: ImageVector,
-        isActiveData: Boolean = false,
+        compact: Boolean = false,
         isDataOn: Boolean = false,
         onClick: (() -> Unit)? = null
     ) {
@@ -1736,7 +1926,7 @@ class SystemIconsPopupController(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp),
+                .heightIn(min = if (compact) 48.dp else 56.dp),
             onClick = onClick?.let { click ->
                 {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1750,8 +1940,8 @@ class SystemIconsPopupController(
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
