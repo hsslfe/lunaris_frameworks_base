@@ -90,6 +90,7 @@ public final class AxDialogBlurController {
     private boolean mBlurEnabled;
     private boolean mDimReduced;
     private float mOriginalDimAmount;
+    private boolean mEffectsEnabled;
     private int mRadius;
     private int mGeneration;
 
@@ -118,7 +119,12 @@ public final class AxDialogBlurController {
         final ApplicationInfo app = context.getApplicationInfo();
         return (app.isSystemApp() || app.isUpdatedSystemApp())
                 && !ArrayUtils.contains(BLUR_EXCLUDED_PACKAGES, app.packageName)
-                && CrossWindowBlurListeners.CROSS_WINDOW_BLUR_SUPPORTED
+                && (supportsBlur() || AxBlurCustomization.getInstance(context)
+                        .getState().effectsWithoutBlur);
+    }
+
+    private static boolean supportsBlur() {
+        return CrossWindowBlurListeners.CROSS_WINDOW_BLUR_SUPPORTED
                 && ActivityManager.isHighEndGfx()
                 && !SystemProperties.getBoolean("persist.sysui.disableBlur", false);
     }
@@ -189,6 +195,7 @@ public final class AxDialogBlurController {
         }
         mRadius = 0;
         mBlurEnabled = false;
+        mEffectsEnabled = false;
         updateBackgrounds();
         for (int i = mActiveRenderers.size() - 1; i >= 0; i--) {
             final BackgroundRenderer renderer = mActiveRenderers.valueAt(i);
@@ -250,13 +257,12 @@ public final class AxDialogBlurController {
 
     private void readSettings() {
         mCustomizationState = mCustomization.getState();
-        final int defaultDisabled =
-                SystemProperties.getBoolean("ro.custom.blur.enable", true) ? 0 : 1;
-        final boolean enabled = mCrossWindowBlurEnabled
-                && Settings.Global.getInt(mResolver, Settings.Global.DISABLE_WINDOW_BLURS,
-                        defaultDisabled) == 0
-                && Settings.System.getInt(mResolver, mEnabledSettingKey, 1) != 0;
+        final boolean dialogs = Settings.System.getInt(
+                mResolver, mEnabledSettingKey, 1) != 0;
+        final boolean enabled = dialogs && supportsBlur() && mCrossWindowBlurEnabled
+                && !mCustomizationState.windowBlurDisabled;
         mBlurEnabled = enabled;
+        mEffectsEnabled = enabled || (dialogs && mCustomizationState.effectsWithoutBlur);
         final float maxRadius = MAX_BLUR_RADIUS_DP
                 * mContext.getResources().getDisplayMetrics().density;
         final float radius = Settings.Secure.getFloat(mResolver, BLUR_RADIUS, maxRadius);
@@ -270,7 +276,7 @@ public final class AxDialogBlurController {
         final boolean hadBackgrounds = hasBlurBackgrounds();
         mGeneration++;
         if (mRadius > 0
-                || (mBlurEnabled && (mCustomizationState.tintEnabled
+                || (mEffectsEnabled && (mCustomizationState.tintEnabled
                         || mCustomizationState.rim.enabled))) {
             addBackgrounds(mRootView);
         }
@@ -309,7 +315,7 @@ public final class AxDialogBlurController {
     }
 
     private boolean shouldDrawBlur() {
-        return mRadius > 0 || (mBlurEnabled
+        return mRadius > 0 || (mEffectsEnabled
                 && (mCustomizationState.tintEnabled || mCustomizationState.rim.isLiquidGlass()));
     }
 
@@ -397,7 +403,7 @@ public final class AxDialogBlurController {
             final ViewRootImpl root = mView.getViewRootImpl();
             final boolean hasLiquidGlass = mBlurEnabled && mCustomizationState.rim.isLiquidGlass();
             final boolean drawBlur = shouldDrawBlur();
-            final boolean drawRim = mBlurEnabled && mCustomizationState.rim.enabled;
+            final boolean drawRim = mEffectsEnabled && mCustomizationState.rim.enabled;
             if ((!drawBlur && !drawRim)
                     || !canvas.isHardwareAccelerated() || root == null
                     || background.getAlpha() == 0

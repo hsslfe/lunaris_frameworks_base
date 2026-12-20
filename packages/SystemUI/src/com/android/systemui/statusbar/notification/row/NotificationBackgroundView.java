@@ -414,7 +414,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     /** Draw a separately bounded blur surface, such as an individual compact shelf icon. */
     protected boolean drawAxBlurBackground(Canvas canvas, Rect bounds, Object key,
             float[] cornerRadii) {
-        if (!mAxBlurEnabled
+        if ((!mAxBlurEnabled && !mAxBlurRenderer.hasStaticEffects())
                 || !(mBackground instanceof LayerDrawable)
                 || bounds == null
                 || bounds.isEmpty()) {
