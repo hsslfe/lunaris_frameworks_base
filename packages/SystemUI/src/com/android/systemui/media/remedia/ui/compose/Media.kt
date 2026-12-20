@@ -99,6 +99,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -171,7 +172,9 @@ import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
 import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
 import com.android.systemui.media.remedia.shared.model.MediaCardActionButtonLayout
 import com.android.systemui.media.remedia.shared.model.MediaColorScheme
-import com.android.systemui.qs.panels.ui.media.MediaGlassBackground
+import com.android.systemui.qs.flags.MistQsMode
+import com.android.systemui.qs.panels.ui.media.MediaPlayerAppearanceBackground
+import com.android.systemui.media.remedia.shared.model.MediaPlayerAppearance
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardGutsViewModel
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
@@ -195,6 +198,8 @@ import kotlin.math.min
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filterNotNull
 
+private val LocalStockQsAppearance = staticCompositionLocalOf<MediaPlayerAppearance?> { null }
+
 /**
  * Renders a media controls UI element.
  *
@@ -212,6 +217,7 @@ fun Media(
     cardCornerRadius: Dp = 32.dp,
     pagerIndicator: (@Composable BoxScope.(PagerState) -> Unit)? = null,
     cardContent: (@Composable (MediaCardViewModel, Modifier, Boolean, Boolean) -> Unit)? = null,
+    useStockQsAppearance: Boolean = false,
 ) {
     val context = LocalContext.current
     val viewModel: MediaViewModel =
@@ -222,16 +228,22 @@ fun Media(
             )
         }
 
-    CardCarousel(
-        viewModel = viewModel,
-        presentationStyle = presentationStyle,
-        behavior = behavior,
-        onDismissed = onDismissed,
-        modifier = modifier,
-        cardCornerRadius = cardCornerRadius,
-        pagerIndicator = pagerIndicator,
-        cardContent = cardContent,
-    )
+    val stockQs = useStockQsAppearance && !MistQsMode.isEnabled &&
+        presentationStyle != MediaPresentationStyle.Lockscreen
+    CompositionLocalProvider(
+        LocalStockQsAppearance provides (if (stockQs) viewModel.stockQsAppearance else null),
+    ) {
+        CardCarousel(
+            viewModel = viewModel,
+            presentationStyle = presentationStyle,
+            behavior = behavior,
+            onDismissed = onDismissed,
+            modifier = modifier,
+            cardCornerRadius = cardCornerRadius,
+            pagerIndicator = pagerIndicator,
+            cardContent = cardContent,
+        )
+    }
 }
 
 /**
@@ -475,14 +487,14 @@ private fun Card(
     CompositionLocalProvider(LocalMediaPressWave provides pressWave) {
     Box(modifier.then(waveModifier)) {
         if (stlState.currentScene != Media.Scenes.Compact) {
-            if (presentationStyle == MediaPresentationStyle.Lockscreen &&
-                LocalLockscreenArtworkGradient.current
-            ) {
-                MediaGlassBackground(
+            val appearance = if (presentationStyle == MediaPresentationStyle.Lockscreen)
+                LocalLockscreenMediaAppearance.current else LocalStockQsAppearance.current
+            if (appearance != null) {
+                MediaPlayerAppearanceBackground(
+                    appearance = appearance,
                     artwork = viewModel.background,
-                    fallback = viewModel.colorScheme?.primary,
+                    fallback = viewModel.colorScheme?.background,
                     track = Triple(viewModel.key, viewModel.title, viewModel.subtitle),
-                    artworkColors = true,
                     shape = RoundedCornerShape(32.dp),
                     modifier = Modifier.matchParentSize().sysuiResTag(MediaRes.BACKGROUND),
                 )
@@ -1090,20 +1102,21 @@ private fun NavigationSeekBar(
         thumbColor = Color.White,
     )
     val currentNavigation by rememberUpdatedState(viewModel)
-    DisposableEffect(viewModel.seekBarStyle) {
+    val seekBarStyle = LocalLockscreenSeekBarStyle.current ?: viewModel.seekBarStyle
+    DisposableEffect(seekBarStyle) {
         onDispose {
             if (currentNavigation.isScrubbing) {
                 currentNavigation.onScrubFinished(Offset(0f, Float.MAX_VALUE))
             }
         }
     }
-    if (viewModel.seekBarStyle != MediaSeekBarStyle.DEFAULT) {
+    if (seekBarStyle != MediaSeekBarStyle.DEFAULT) {
         AndroidMediaSeekBar(
             progress = viewModel.progress,
             durationMs = viewModel.durationMs,
             onScrubChange = viewModel.onScrubChange,
             onScrubFinished = viewModel.onScrubFinished,
-            style = viewModel.seekBarStyle,
+            style = seekBarStyle,
             artwork = (artwork as? Icon.Loaded)?.drawable,
             isPlaying = viewModel.isPlaying,
             isScrubbing = viewModel.isScrubbing,

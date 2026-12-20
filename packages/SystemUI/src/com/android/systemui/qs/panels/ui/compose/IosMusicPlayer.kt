@@ -186,20 +186,17 @@ private fun IosMusicPlayerContent(
     }
 
     // Pulsing icon alpha when playing
-    val pulseAlpha =
-        if (hasMedia && mediaState.isPlaying) {
-            rememberInfiniteTransition(label = "audio_pulse").animateFloat(
-                initialValue = 0.4f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(800, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "audio_pulse_alpha",
-            )
-        } else {
-            null
-        }
+    val iconPulse = if (hasMedia && mediaState.isPlaying) {
+        rememberInfiniteTransition(label = "audio_pulse").animateFloat(
+            initialValue = 0.4f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(800, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "audio_pulse_alpha",
+        )
+    } else null
 
     // Optimistic play/pause state so the UI responds immediately.
     var localIsPlaying by remember(mediaState.controller, mediaState.isPlaying) {
@@ -379,7 +376,7 @@ private fun IosMusicPlayerContent(
                         contentDescription = "Audio Output",
                         tint = if (hasMedia) Color.White else onVariant,
                         modifier = Modifier.size(14.dp).graphicsLayer {
-                            alpha = if (hasMedia) pulseAlpha?.value ?: 0.5f else 1f
+                            alpha = iconPulse?.value ?: if (hasMedia) 0.5f else 1f
                         },
                     )
                 }

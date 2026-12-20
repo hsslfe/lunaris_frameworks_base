@@ -28,6 +28,7 @@ import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.shared.MediaSeekBarSettings
 
 data class NowPlayingSettings(
     val isEnabled: Boolean,
@@ -46,7 +47,7 @@ data class NowPlayingSettings(
     val customColor: Int = Color.WHITE
 )
 
-class NowPlayingSettingsRepository(context: Context) {
+class NowPlayingSettingsRepository(private val context: Context) {
 
     private val resolver: ContentResolver = context.contentResolver
 
@@ -68,7 +69,7 @@ class NowPlayingSettingsRepository(context: Context) {
         observeSettingInt(SETTING_SHOW_ON_AOD, 1),
         observeSettingInt(SETTING_SHOW_ON_LOCKSCREEN, 1),
         observeSettingInt(SETTING_TAP_TO_EXPAND, 1),
-        MediaSeekBarStyle.observe(context),
+        MediaSeekBarSettings.observe(context, MediaSeekBarStyle.NOW_PLAYING_SETTING),
         observeSettingInt(SETTING_LYRICS_MODE, 0),
         observeSettingInt(SETTING_CUSTOM_COLOR, Color.WHITE),
     ) { flows: Array<Any?> ->
@@ -166,9 +167,7 @@ class NowPlayingSettingsRepository(context: Context) {
             tapToExpand = Settings.System.getIntForUser(
                 resolver, SETTING_TAP_TO_EXPAND, 1, UserHandle.USER_CURRENT
             ) == 1,
-            seekBarStyle = MediaSeekBarStyle.fromValue(Settings.System.getIntForUser(
-                resolver, SETTING_WAVEFORM_SEEKBAR, 0, UserHandle.USER_CURRENT
-            )),
+            seekBarStyle = MediaSeekBarSettings.read(context, MediaSeekBarStyle.NOW_PLAYING_SETTING),
             useLyricsMode = Settings.System.getIntForUser(
                 resolver, SETTING_LYRICS_MODE, 0, UserHandle.USER_CURRENT
             ) == 1,
@@ -219,7 +218,6 @@ class NowPlayingSettingsRepository(context: Context) {
         private const val SETTING_SHOW_ON_AOD = "nowplaying_show_on_aod"
         private const val SETTING_SHOW_ON_LOCKSCREEN = "nowplaying_show_on_lockscreen"
         private const val SETTING_TAP_TO_EXPAND = "nowplaying_tap_to_expand"
-        private const val SETTING_WAVEFORM_SEEKBAR = "media_waveform_seekbar"
         private const val SETTING_LYRICS_MODE = "nowplaying_lyrics_mode"
 
         const val COLOR_MODE_WHITE = 0

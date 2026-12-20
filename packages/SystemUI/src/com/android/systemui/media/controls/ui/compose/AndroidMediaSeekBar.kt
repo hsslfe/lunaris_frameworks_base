@@ -39,6 +39,7 @@ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.drawable.SquigglyProgress
 import com.android.systemui.media.controls.ui.view.CometTrailSeekBar
 import com.android.systemui.media.controls.ui.view.CosSeekBar
+import com.android.systemui.media.controls.ui.view.ArtworkStyleSeekBar
 import com.android.systemui.media.controls.ui.view.GlowingSeekBar
 import com.android.systemui.media.controls.ui.view.GradientWaveSeekBar
 import com.android.systemui.media.controls.ui.view.WaveformSeekBar
@@ -83,13 +84,16 @@ internal fun AndroidMediaSeekBar(
                         MediaSeekBarStyle.GLOWING -> GlowingSeekBar(context)
                         MediaSeekBarStyle.COMET_TRAIL -> CometTrailSeekBar(context)
                         MediaSeekBarStyle.COS -> CosSeekBar(context)
+                        MediaSeekBarStyle.DUAL_TONE_GLASS,
+                        MediaSeekBarStyle.SOFT_GRADIENT,
+                        MediaSeekBarStyle.SEGMENTED_BARS -> ArtworkStyleSeekBar(context, style)
                         MediaSeekBarStyle.WAVEFORM ->
                             WaveformSeekBar(context).apply {
                                 followsMediaColors = false
                                 setWaveformColor(tint.defaultColor)
                                 setThumbColor(tint.defaultColor)
                             }
-                        MediaSeekBarStyle.DEFAULT ->
+                        MediaSeekBarStyle.PLAIN, MediaSeekBarStyle.DEFAULT ->
                             SeekBar(context).apply {
                                 thumb = context.getDrawable(R.drawable.media_seekbar_thumb)
                                 progressDrawable =
@@ -121,7 +125,7 @@ internal fun AndroidMediaSeekBar(
                     splitTrack = false
                     setPadding(0, 0, 0, 0)
                     thumbOffset =
-                        if (style == MediaSeekBarStyle.DEFAULT) (thumb?.intrinsicWidth ?: 0) / 2
+                        if (style == MediaSeekBarStyle.DEFAULT || style == MediaSeekBarStyle.PLAIN) (thumb?.intrinsicWidth ?: 0) / 2
                         else 0
                     setOnTouchListener { view, event ->
                         val position = Offset(event.x, event.y)
@@ -197,11 +201,17 @@ internal fun AndroidMediaSeekBar(
                     seekBar.progressBackgroundTintList = backgroundTint
                 }
                 val scrubbing = isScrubbing || isTrackingTouch
-                val animate = isPlaying && !scrubbing && animationsAllowed
+                val animate = style != MediaSeekBarStyle.PLAIN && isPlaying && !scrubbing && animationsAllowed
                 val artworkChanged = !artworkApplied[0] || lastArtwork[0] !== artwork
                 if (artworkChanged) {
                     artworkApplied[0] = true
                     lastArtwork[0] = artwork
+                }
+                (seekBar as? ArtworkStyleSeekBar)?.apply {
+                    setBarColor(tint.defaultColor)
+                    if (artworkChanged) setArtwork(artwork)
+                    this.isScrubbing = scrubbing
+                    setPlaybackState(isPlaying, animate = animationsAllowed)
                 }
                 (seekBar as? GradientWaveSeekBar)?.apply {
                     if (artworkChanged) setArtwork(artwork)
@@ -240,6 +250,10 @@ internal fun AndroidMediaSeekBar(
                 (seekBar as? GlowingSeekBar)?.setPlaybackState(false, animate = false)
                 (seekBar as? CometTrailSeekBar)?.setPlaybackState(false, animate = false)
                 (seekBar as? CosSeekBar)?.setPlaybackState(false, animate = false)
+                (seekBar as? ArtworkStyleSeekBar)?.apply {
+                    this.isScrubbing = false
+                    setPlaybackState(false, animate = false)
+                }
                 if (isTrackingTouch) {
                     seekBar.parent?.requestDisallowInterceptTouchEvent(false)
                     currentOnScrubFinished(CANCELLED_DRAG)

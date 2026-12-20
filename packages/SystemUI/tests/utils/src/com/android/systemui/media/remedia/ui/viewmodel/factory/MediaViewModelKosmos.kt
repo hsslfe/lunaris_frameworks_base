@@ -27,6 +27,7 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.media.remedia.ui.viewmodel.mediaFalsingSystem
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
+import com.android.systemui.shared.settings.data.repository.secureSettingsRepository
 import com.android.systemui.shared.settings.data.repository.systemSettingsRepository
 import com.android.systemui.statusbar.notification.collection.provider.visualStabilityProvider
 import org.mockito.kotlin.mock
@@ -34,7 +35,7 @@ import org.mockito.kotlin.whenever
 
 val Kosmos.lockscreenMediaSettingsRepository by
     Kosmos.Fixture {
-        LockscreenMediaSettingsRepository(systemSettingsRepository, applicationCoroutineScope)
+        LockscreenMediaSettingsRepository(systemSettingsRepository, applicationCoroutineScope, secureSettingsRepository)
     }
 
 val Kosmos.lockscreenMediaViewModel by
@@ -44,6 +45,8 @@ val Kosmos.lockscreenMediaViewModel by
             whenever(it.lockscreenTransition)
                 .thenReturn(keyguardTransitionInteractor.startedKeyguardTransitionStep)
             whenever(it.lockscreenStyle).thenReturn(lockscreenMediaSettingsRepository.style)
+            whenever(it.qsSeekBarStyle).thenReturn(lockscreenMediaSettingsRepository.qsSeekBarStyle)
+            whenever(it.lockscreenSeekBarStyle).thenReturn(lockscreenMediaSettingsRepository.lockscreenSeekBarStyle)
             whenever(it.seekBarStyle).thenReturn(lockscreenMediaSettingsRepository.seekBarStyle)
         }
     }

@@ -98,6 +98,7 @@ import com.android.axion.blur.AxBlurSurfaceDefaults
 import com.android.axion.blur.axBlurBackground
 import com.android.settingslib.media.MediaOutputConstants
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.shared.MediaSeekBarSettings
 import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
 import com.android.systemui.media.dialog.MediaOutputDialogReceiver
 import com.android.systemui.media.remedia.motionart.FadingLunarisMotionArtVideo
@@ -580,10 +581,10 @@ internal fun MaterialMediaExpandedPopup(
 @Composable
 private fun rememberMediaSeekBarStyle(): MediaSeekBarStyle {
     val context = LocalContext.current
-    val styleFlow = remember(context) { MediaSeekBarStyle.observe(context) }
+    val styleFlow = remember(context) { MediaSeekBarSettings.observe(context, MediaSeekBarStyle.QS_SETTING) }
     val style by
         styleFlow.collectAsStateWithLifecycle(
-            initialValue = remember(context) { MediaSeekBarStyle.read(context) }
+            initialValue = remember(context) { MediaSeekBarSettings.read(context, MediaSeekBarStyle.QS_SETTING) }
         )
     return style
 }

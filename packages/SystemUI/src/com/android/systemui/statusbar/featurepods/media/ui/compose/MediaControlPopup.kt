@@ -242,7 +242,10 @@ private fun MediaProgressSection(
             seekBarStyle == MediaSeekBarStyle.GLOWING ||
                 seekBarStyle == MediaSeekBarStyle.COMET_TRAIL ||
                 seekBarStyle == MediaSeekBarStyle.GRADIENT_WAVE ||
-                seekBarStyle == MediaSeekBarStyle.COS
+                seekBarStyle == MediaSeekBarStyle.COS ||
+                    seekBarStyle == MediaSeekBarStyle.DUAL_TONE_GLASS ||
+                    seekBarStyle == MediaSeekBarStyle.SOFT_GRADIENT ||
+                    seekBarStyle == MediaSeekBarStyle.SEGMENTED_BARS
         ) 34.dp else 28.dp
     var isScrubbing by remember { mutableStateOf(false) }
     var displayedPositionMs by remember { mutableStateOf(positionMs.coerceIn(0L, durationMs)) }
@@ -323,7 +326,10 @@ private fun MediaProgressSection(
                 seekBarStyle == MediaSeekBarStyle.GLOWING ||
                     seekBarStyle == MediaSeekBarStyle.COMET_TRAIL ||
                     seekBarStyle == MediaSeekBarStyle.GRADIENT_WAVE ||
-                    seekBarStyle == MediaSeekBarStyle.COS
+                    seekBarStyle == MediaSeekBarStyle.COS ||
+                    seekBarStyle == MediaSeekBarStyle.DUAL_TONE_GLASS ||
+                    seekBarStyle == MediaSeekBarStyle.SOFT_GRADIENT ||
+                    seekBarStyle == MediaSeekBarStyle.SEGMENTED_BARS
             ) {
                 StyledMediaSeekBar(
                     style = seekBarStyle,
@@ -426,7 +432,7 @@ private fun MediaProgressSection(
                         squiggle?.apply {
                             setTint(accentArgb)
                             setAlpha(if (canBeScrubbed) 255 else 120)
-                            animate = isPlaying && canBeScrubbed && !isScrubbing
+                            animate = seekBarStyle != MediaSeekBarStyle.PLAIN && isPlaying && canBeScrubbed && !isScrubbing
                         }
                     },
                 )
