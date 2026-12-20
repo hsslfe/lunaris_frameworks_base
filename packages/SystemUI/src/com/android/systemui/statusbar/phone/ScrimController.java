@@ -1145,7 +1145,10 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         if (Flags.notificationShadeBlur() || Flags.bouncerUiRevamp()) {
             // Never clip scrims when blur is enabled, colors of UI elements are supposed to "add"
             // up across the scrims.
-            mClipsQsScrim = false;
+            if (mClipsQsScrim) {
+                mClipsQsScrim = false;
+                ScrimUtils.get(mContext).applyDepthWallpaperLayer();
+            }
             return;
         }
         if (clipScrim == mClipsQsScrim) {
@@ -1163,9 +1166,9 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             mState.prepare(mState);
             applyAndDispatchState();
         }
+        ScrimUtils.get(mContext).applyDepthWallpaperLayer();
     }
 
-    @VisibleForTesting
     public boolean getClipQsScrim() {
         return mClipsQsScrim;
     }
