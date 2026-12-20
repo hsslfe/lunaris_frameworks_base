@@ -361,6 +361,7 @@
     <string name="ax_dynamic_bar_sports_halftime">Halftime</string>
     <string name="ax_dynamic_bar_sports_upcoming">Upcoming</string>
     <string name="ax_dynamic_bar_notification">Notification</string>
+    <string name="now_bar_new_message">New message</string>
     <string name="ax_dynamic_bar_sensitive_content">Sensitive content</string>
 
     <!-- Screenshot -->
