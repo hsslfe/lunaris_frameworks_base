@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.HapticFeedbackConstants
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -220,6 +221,7 @@ internal fun IndependentNowBarKeyguardChip(
     val musicPillEnabled by viewModel.isKeyguardMusicPillEnabled.collectAsStateWithLifecycle()
     val nowBarStyle by viewModel.nowBarAppearance.collectAsStateWithLifecycle()
     val isDozing by viewModel.interactor.isDozing.collectAsStateWithLifecycle()
+    val isBouncerShowing by viewModel.isBouncerShowing.collectAsStateWithLifecycle()
     val keyguardBatteryChipMode by viewModel.keyguardBatteryChipMode.collectAsStateWithLifecycle()
     val batteryInfo by viewModel.keyguardBatteryInfo.collectAsStateWithLifecycle()
     val isKeyguardExpanded by viewModel.isKeyguardExpanded.collectAsStateWithLifecycle()
@@ -244,7 +246,8 @@ internal fun IndependentNowBarKeyguardChip(
         // null immediately. Keep the last expanded content through the exit
         // animation rather than collapsing an empty panel down to the pill.
         var lastExpandedState by remember { mutableStateOf<AxDynamicBarChipState?>(null) }
-        var collapsedHostReady by remember { mutableStateOf(true) }
+        var collapsedHostReady by remember { mutableStateOf(!isKeyguardExpanded) }
+        var activityCollapseGeneration by remember { mutableStateOf(0) }
         LaunchedEffect(isKeyguardExpanded) {
             if (isKeyguardExpanded) collapsedHostReady = false
         }
@@ -261,6 +264,11 @@ internal fun IndependentNowBarKeyguardChip(
                 // Wait for the collapsed native anchor before drawing the pill.
                 withFrameNanos { }
                 if (!viewModel.keyguardExpansion.isExpanded.value) {
+                    // Only a completed activity exit can trigger the landing motion.
+                    // Initial composition and cancelled exits must not bounce the pill.
+                    if (!collapsedHostReady && viewModel.keyguardExpansion.canShow.value) {
+                        activityCollapseGeneration++
+                    }
                     collapsedHostReady = true
                 }
             }
@@ -292,12 +300,43 @@ internal fun IndependentNowBarKeyguardChip(
         val impactScaleY = remember { Animatable(1f) }
         val impactOffsetYDp = remember { Animatable(0f) }
         var wasColorOsRevealed by remember { mutableStateOf(false) }
+        var handledActivityCollapse by remember { mutableStateOf(0) }
 
-        LaunchedEffect(isKeyguardColorOsRevealed, isKeyguardColorOsActive, isKeyguardChipVisible) {
-            val justCollapsed = wasColorOsRevealed && !isKeyguardColorOsRevealed
+        LaunchedEffect(
+            isKeyguardColorOsRevealed,
+            isKeyguardColorOsActive,
+            isKeyguardChipVisible,
+            isKeyguardExpanded,
+            collapsedHostReady,
+            activityCollapseGeneration,
+            isBouncerShowing,
+            isDozing,
+        ) {
+            val colorOsCollapsed = wasColorOsRevealed && !isKeyguardColorOsRevealed
             wasColorOsRevealed = isKeyguardColorOsRevealed
-            if (justCollapsed && isKeyguardColorOsActive && isKeyguardChipVisible) {
-                delay(155L)
+            val activityCollapsed = handledActivityCollapse != activityCollapseGeneration
+            handledActivityCollapse = activityCollapseGeneration
+
+            // A rapid reopen or another keyguard transition cancels the old
+            // landing animation and restores neutral transforms.
+            impactScaleX.snapTo(1f)
+            impactScaleY.snapTo(1f)
+            impactOffsetYDp.snapTo(0f)
+
+            if (isKeyguardExpanded || !collapsedHostReady || !isKeyguardChipVisible ||
+                isKeyguardColorOsRevealed || isBouncerShowing || isDozing
+            ) return@LaunchedEffect
+
+            if (activityCollapsed || (colorOsCollapsed && isKeyguardColorOsActive)) {
+                // Start once the returning pill is visible, using the same
+                // impact and spring as the ColorOS notification collapse.
+                delay(if (isKeyguardColorOsActive) 155L else 110L)
+                if (viewModel.keyguardExpansion.isExpanded.value ||
+                    !viewModel.isKeyguardChipVisible.value ||
+                    viewModel.isBouncerShowing.value ||
+                    viewModel.interactor.isDozing.value ||
+                    viewModel.isKeyguardColorOsRevealed.value
+                ) return@LaunchedEffect
                 coroutineScope {
                     launch {
                         impactScaleX.animateTo(
@@ -330,10 +369,6 @@ internal fun IndependentNowBarKeyguardChip(
                         )
                     }
                 }
-            } else if (isKeyguardColorOsRevealed || !isKeyguardColorOsActive || !isKeyguardChipVisible) {
-                impactScaleX.snapTo(1f)
-                impactScaleY.snapTo(1f)
-                impactOffsetYDp.snapTo(0f)
             }
         }
 
@@ -343,6 +378,40 @@ internal fun IndependentNowBarKeyguardChip(
         if (!isKeyguardExpanded && collapsedHostReady && expandedVisibleState.isIdle &&
             !expandedVisibleState.currentState) {
         val swipe = remember(viewModel) { PillSwipeMotion(viewModel) }
+        var swipeLandingPage by remember { mutableStateOf<Any?>(null) }
+        val swipeLandingScaleX = remember { Animatable(1f) }
+        val swipeLandingScaleY = remember { Animatable(1f) }
+        LaunchedEffect(swipeLandingPage, isKeyguardChipVisible, isKeyguardColorOsRevealed, isDozing, isBouncerShowing) {
+            swipeLandingScaleX.snapTo(1f)
+            swipeLandingScaleY.snapTo(1f)
+            if (!isKeyguardChipVisible || isKeyguardColorOsRevealed || isDozing || isBouncerShowing) {
+                swipe.clearLanding()
+                swipeLandingPage = null
+                return@LaunchedEffect
+            }
+            if (swipeLandingPage == null) return@LaunchedEffect
+
+            // Compress around the pill center without changing its position,
+            // horizontal travel, drag spring, or fade timing.
+            coroutineScope {
+                launch {
+                    swipeLandingScaleX.animateTo(
+                        0.94f, tween(75, easing = FastOutSlowInEasing),
+                    )
+                    swipeLandingScaleX.animateTo(
+                        1f, spring(dampingRatio = 0.44f, stiffness = 420f),
+                    )
+                }
+                launch {
+                    swipeLandingScaleY.animateTo(
+                        0.91f, tween(75, easing = FastOutSlowInEasing),
+                    )
+                    swipeLandingScaleY.animateTo(
+                        1f, spring(dampingRatio = 0.44f, stiffness = 420f),
+                    )
+                }
+            }
+        }
         val pillVisibility = remember { MutableTransitionState(false) }
         pillVisibility.targetState = isKeyguardChipVisible && !isKeyguardColorOsRevealed
         AnimatedVisibility(
@@ -375,6 +444,8 @@ internal fun IndependentNowBarKeyguardChip(
                 .pointerInput(viewModel, touchView, touchSlop, state?.event?.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        swipe.clearLanding()
+                        swipeLandingPage = null
                         val start = down.position
                         val canSwipeUp = viewModel.colorOsController.canRevealFromNowBar()
                         val parent = if (canSwipeUp) touchView.parent else null
@@ -433,6 +504,11 @@ internal fun IndependentNowBarKeyguardChip(
                         }
                     }
                 }
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin.Center
+                    scaleX = swipeLandingScaleX.value
+                    scaleY = swipeLandingScaleY.value
+                }
                 .pillSwipeMotion(swipe),
         ) {
             val chipState = state
@@ -480,6 +556,17 @@ internal fun IndependentNowBarKeyguardChip(
                     travel = { 14.dp },
                     direction = { from, to -> swipe.direction(from, to, chipState.allEvents) },
                     durationMillis = 245,
+                    onSettled = { settledKey ->
+                        if (swipe.consumeLanding(settledKey) &&
+                            viewModel.isKeyguardChipVisible.value &&
+                            !viewModel.keyguardExpansion.isExpanded.value &&
+                            !viewModel.isKeyguardColorOsRevealed.value &&
+                            !viewModel.isBouncerShowing.value &&
+                            !viewModel.interactor.isDozing.value
+                        ) {
+                            swipeLandingPage = settledKey
+                        }
+                    },
                 ) { pageEvent, pageMotion ->
                     // Outgoing notification pages must use the current privacy-filtered event,
                     // never a stale snapshot during a swipe, removal, or redaction change.
