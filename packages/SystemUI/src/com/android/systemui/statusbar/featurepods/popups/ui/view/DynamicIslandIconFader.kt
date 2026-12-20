@@ -39,6 +39,8 @@ import android.view.ViewTreeObserver
 import android.view.animation.PathInterpolator
 import android.widget.Space
 import android.widget.TextView
+import com.android.systemui.statusbar.StatusBarIconView
+import com.android.systemui.statusbar.phone.NotificationIconContainer
 import kotlin.math.roundToInt
 
 data class DynamicIslandIconState(
@@ -222,6 +224,12 @@ class DynamicIslandIconFader(
         onCoverageChanged(state)
     }
 
+    private fun View.notificationDot(): StatusBarIconView? =
+        (this as? StatusBarIconView)?.takeIf {
+            it.visibleState == StatusBarIconView.STATE_DOT &&
+                (it.parent as? NotificationIconContainer)?.isDotOnlyMode == true
+        }
+
     private fun apply() {
         val active =
             attached &&
@@ -235,7 +243,9 @@ class DynamicIslandIconFader(
             if (!enabled || !root.isShown) {
                 resetFades()
             } else if (fades.isNotEmpty() || dateFades.isNotEmpty()) {
-                fades.values.forEach { it.animateTo(1f) }
+                fades.forEach { (view, fade) ->
+                    if (view.notificationDot() != null) fade.snapTo(1f) else fade.animateTo(1f)
+                }
                 dateFades.values.forEach { it.fade.animateTo(1f) }
                 pruneIdleFades()
             }
@@ -246,6 +256,7 @@ class DynamicIslandIconFader(
         val density = root.resources.displayMetrics.density
         for (view in candidates) {
             val fade = fades[view]
+            val dot = view.notificationDot()
             var covered = false
             var dateCovered = false
             val dateFade = if (view is TextView) dateFades[view] else null
@@ -257,7 +268,11 @@ class DynamicIslandIconFader(
                     location[0] + view.width * view.scaleX,
                     location[1] + view.height * view.scaleY,
                 )
-                if (view is TextView && clockRegions(view)) {
+                if (dot != null) {
+                    dot.getOverflowDotBounds(iconBounds)
+                    iconBounds.offset(location[0].toFloat(), location[1].toFloat())
+                    covered = dotTouchesIsland(iconBounds, coverage, density)
+                } else if (view is TextView && clockRegions(view)) {
                     val date = dateFade ?: DateFade(view).also { dateFades[view] = it }
                     if (date.region != dateBounds) {
                         date.region.set(dateBounds)
@@ -277,7 +292,7 @@ class DynamicIslandIconFader(
                 dateFades[view]?.fade?.animateTo(if (dateCovered && !covered) 0f else 1f)
             val target = if (covered) 0f else 1f
             if (fade != null) {
-                fade.animateTo(target)
+                if (dot != null) fade.snapTo(target) else fade.animateTo(target)
             } else if (covered) {
                 val initialAlpha = view.transitionAlpha
                 fades[view] =
@@ -297,7 +312,7 @@ class DynamicIslandIconFader(
                                     )
                             )
                         }
-                        .also { it.animateTo(target) }
+                        .also { if (dot != null) it.snapTo(target) else it.animateTo(target) }
             }
         }
     }
@@ -481,14 +496,17 @@ class DynamicIslandIconFader(
                 }
         }
 
-        fun reset() {
+        fun snapTo(next: Float) {
+            if (animator == null && value == next && target == next) return
             val prev = animator
             animator = null
             prev?.cancel()
-            value = 1f
-            target = 1f
-            apply(1f)
+            value = next
+            target = next
+            apply(next)
         }
+
+        fun reset() = snapTo(1f)
     }
 
     private inner class DateFade(private val view: TextView) : Drawable() {
@@ -565,6 +583,17 @@ class DynamicIslandIconFader(
                 "ongoing_activity_chip_secondary",
             )
         private val GROUPS = arrayOf("notificationIcons", "statusIcons", "system_icons")
+
+        // Use the painted circle, not its icon slot or the normal icon fade margins.
+        fun dotTouchesIsland(dot: RectF, island: Rect, density: Float): Boolean {
+            if (dot.isEmpty || island.isEmpty) return false
+            val cx = dot.centerX()
+            val cy = dot.centerY()
+            val dx = cx - cx.coerceIn(island.left.toFloat(), island.right.toFloat())
+            val dy = cy - cy.coerceIn(island.top.toFloat(), island.bottom.toFloat())
+            val limit = dot.width() / 2f + density
+            return dx * dx + dy * dy <= limit * limit
+        }
 
         fun overlaps(icon: RectF, island: Rect, density: Float, hidden: Boolean): Boolean {
             if (icon.isEmpty || island.isEmpty) return false
