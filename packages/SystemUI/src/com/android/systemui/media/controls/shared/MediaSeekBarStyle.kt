@@ -32,6 +32,7 @@ enum class MediaSeekBarStyle(val value: Int) {
     companion object {
         const val NOTIFICATION_SETTING = "media_waveform_seekbar"
         const val QS_SETTING = "qs_media_seekbar_style"
+        const val NOW_BAR_SETTING = "now_bar_media_seekbar_style"
         const val NOW_PLAYING_SETTING = "nowplaying_media_seekbar_style"
         const val DYNAMIC_SETTING = "ax_dynamic_bar_media_seekbar_style"
         const val LOCKSCREEN_SETTING = "lockscreen_media_seekbar_style"
