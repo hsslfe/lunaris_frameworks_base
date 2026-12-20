@@ -45,6 +45,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import com.android.systemui.axdynamicbar.ui.compose.mediaTapRipple
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -319,12 +321,12 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
                     fallbackIcon = Icons.Outlined.FavoriteBorder,
                     fallbackDescription = stringResource(R.string.lunaris_bar_media_favorite),
                 )
-                LunarisBarMediaButton(model.transportActions?.prevOrCustom ?: model.previousAction)
+                LunarisBarMediaButton(model.transportActions?.prevOrCustom ?: model.previousAction, transport = true)
                 LunarisBarMediaButton(
                     model.transportActions?.playOrPause ?: model.playOrPause,
                     primary = true,
                 )
-                LunarisBarMediaButton(model.transportActions?.nextOrCustom ?: model.nextAction)
+                LunarisBarMediaButton(model.transportActions?.nextOrCustom ?: model.nextAction, transport = true)
                 LunarisBarMediaButton(
                     action = null,
                     fallbackIcon = Icons.Outlined.Sensors,
@@ -340,6 +342,7 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
 private fun LunarisBarMediaButton(
     action: MediaAction?,
     primary: Boolean = false,
+    transport: Boolean = false,
     fallbackIcon: ImageVector? = null,
     fallbackDescription: String? = null,
     onClick: (() -> Unit)? = null,
@@ -348,8 +351,10 @@ private fun LunarisBarMediaButton(
     val colors = LocalLunarisBarColors.current
     val view = LocalView.current
     val enabled = onClick != null || action?.action != null
+    var taps by remember { mutableIntStateOf(0) }
+    val feedback = (primary || transport) && enabled && !settings.isReducedMotion
     Surface(
-        modifier = Modifier.size(if (primary) 56.dp else 48.dp),
+        modifier = Modifier.size(if (primary) 56.dp else 48.dp).mediaTapRipple(taps, feedback),
         shape = lunarisBarIconShape(settings.integer("media_button_shape", 2, 0, 31)),
         color = if (primary) colors.content.copy(alpha = 0.12f) else Color.Transparent,
         border = if (primary) BorderStroke(0.5.dp, colors.content.copy(alpha = 0.25f)) else null,
@@ -358,6 +363,7 @@ private fun LunarisBarMediaButton(
             onClick = {
                 if (settings.isHapticsEnabled)
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                if (feedback) taps++
                 if (onClick != null) onClick() else action?.action?.run()
             },
             enabled = enabled,

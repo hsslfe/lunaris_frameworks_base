@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RuntimeShader
 import android.util.Log
+import kotlin.math.hypot
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -48,7 +49,7 @@ fun Modifier.cosMediaRipple(
             return@LaunchedEffect
         }
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(MediaRipple.DURATION_MS.toInt(), easing = LinearEasing))
+        progress.animateTo(1f, tween(MediaRipple.DURATION_MS, easing = LinearEasing))
     }
 
     if (!enabled || trigger == null) return this
@@ -76,7 +77,7 @@ fun Modifier.cosMediaRipple(
     }
 }
 
-private class MediaRippleHolder {
+internal class MediaRippleHolder {
     private var ripple: MediaRipple? = null
     private var failed = false
 
@@ -95,15 +96,9 @@ private class MediaRippleHolder {
     }
 }
 
-private class MediaRipple {
+internal class MediaRipple {
     private val shader = RuntimeShader(SOURCE)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = this@MediaRipple.shader }
-
-    init {
-        shader.setFloatUniform("uRippleWave", RIPPLE_SPEED, RIPPLE_WAVELENGTH)
-        shader.setFloatUniform("uRippleAlpha", RIPPLE_ALPHA)
-        shader.setFloatUniform("uRippleWidth", RIPPLE_WIDTH_NEAR, RIPPLE_WIDTH_FAR)
-    }
 
     fun draw(
         canvas: Canvas,
@@ -117,65 +112,35 @@ private class MediaRipple {
         shader.setFloatUniform("uSize", width, height)
         shader.setFloatUniform("uRadius", cornerRadius)
         shader.setFloatUniform("uRippleCenter", centerX, centerY)
-        shader.setFloatUniform("uTime", RIPPLE_TIME_OFFSET + progress * DURATION_MS / 1000f)
-        shader.setFloatUniform(
-            "uRippleMask",
-            RIPPLE_MASK_RADIUS,
-            0f,
-            RIPPLE_MASK_IN_FROM + (RIPPLE_MASK_IN_TO - RIPPLE_MASK_IN_FROM) * progress,
-            RIPPLE_MASK_OUT,
-        )
+        // Move a single band completely past the farthest corner, including its tail.
+        val reach = hypot(maxOf(centerX, width - centerX), maxOf(centerY, height - centerY))
+        val halfWidth = width * 0.24f
+        shader.setFloatUniform("uBand", progress * (reach + 2f * halfWidth) - halfWidth, halfWidth)
         canvas.drawRect(0f, 0f, width, height, paint)
     }
 
     companion object {
-        private const val RIPPLE_SPEED = 0.6f
-        private const val RIPPLE_WAVELENGTH = 1000f
-        private const val RIPPLE_ALPHA = 0.8f
-        private const val RIPPLE_WIDTH_NEAR = 0.1f
-        private const val RIPPLE_WIDTH_FAR = -0.3f
-        private const val RIPPLE_MASK_RADIUS = 1200f
-        private const val RIPPLE_MASK_IN_FROM = 2000f
-        private const val RIPPLE_MASK_IN_TO = 200f
-        private const val RIPPLE_MASK_OUT = 50f
-        private const val RIPPLE_TIME_OFFSET = RIPPLE_WAVELENGTH * 3f / (RIPPLE_SPEED * 4000f)
-
-        const val DURATION_MS = (RIPPLE_WAVELENGTH / RIPPLE_SPEED).toLong()
+        const val DURATION_MS = 1666
 
         private val SOURCE =
             """
             uniform float2 uSize;
             uniform float uRadius;
             uniform float2 uRippleCenter;
-            uniform float2 uRippleWave;
-            uniform float uRippleAlpha;
-            uniform float2 uRippleWidth;
-            uniform float4 uRippleMask;
-            uniform float uTime;
+            uniform float2 uBand;
 
             ${LightShaders.ROUNDED_BOX}
 
             half4 main(float2 xy) {
                 float2 extent = uSize * 0.5;
                 float d = roundedBox(xy - extent, extent, uRadius);
-                float shape = smoothstep(1.0, -1.0, d);
+                float shape = 1.0 - smoothstep(-1.0, 1.0, d);
                 if (shape < 0.001) {
                     return half4(0.0);
                 }
                 float dist = length(xy - uRippleCenter);
-                float4 mask = uRippleMask * (uSize.x * 0.000926);
-                float ring = smoothstep(mask.x - mask.z, mask.x, dist)
-                    - smoothstep(mask.x + mask.y, mask.x + mask.y + mask.w, dist);
-                if (ring < 0.001) {
-                    return half4(0.0);
-                }
-                float width = mix(uRippleWidth.x, uRippleWidth.y, clamp(dist / uRippleMask.x, 0.0, 1.0));
-                float travelled = dist - uTime * uRippleWave.x * 1000.0;
-                float wave = clamp(sin(travelled * 6.2831285 / uRippleWave.y) + width, 0.0, 1.0);
-                wave = wave * wave * uRippleAlpha * ring;
-                if (wave < 0.001) {
-                    return half4(0.0);
-                }
+                float band = 1.0 - smoothstep(0.0, uBand.y, abs(dist - uBand.x));
+                float wave = 0.32 * band * band;
                 return half4(wave, wave, wave, wave) * shape;
             }
             """

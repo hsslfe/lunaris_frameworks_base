@@ -54,7 +54,9 @@ import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -80,6 +82,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.Expandable as ExpandableContainer
 import com.android.compose.animation.rememberExpandableController
+import com.android.systemui.media.remedia.ui.compose.LocalMediaAnimationsEnabled
+import com.android.systemui.axdynamicbar.ui.compose.mediaTapRipple
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.shared.model.asImageBitmap
 import com.android.systemui.common.ui.compose.Icon
@@ -433,6 +437,7 @@ private fun BoxMediaAction(
         return
     }
     val source = remember { MutableInteractionSource() }
+    var tapCount by remember { mutableIntStateOf(0) }
     val pressed by source.collectIsPressedAsState()
     val enabled = interactive && action is MediaActionModel.Action && action.onClick != null
     val scale by
@@ -443,12 +448,13 @@ private fun BoxMediaAction(
         )
     Box(
         modifier =
-            modifier.clickable(
+            modifier.mediaTapRipple(tapCount, enabled && LocalMediaAnimationsEnabled.current).clickable(
                 interactionSource = source,
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
             ) {
+                tapCount++
                 (action as? MediaActionModel.Action)?.let(viewModel::runAction)
             },
         contentAlignment = Alignment.Center,
