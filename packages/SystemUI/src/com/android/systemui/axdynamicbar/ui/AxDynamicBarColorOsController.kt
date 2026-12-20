@@ -186,7 +186,12 @@ constructor(
                 revealed, activityExpanded, bouncer ->
                 Triple(revealed, activityExpanded, bouncer)
             }
-        combine(lockscreenOrAod, shadeClosed, hasRevealableEvents, presentation, isHidingNotificationsOnly) {
+        val hasRevealAnchor = combine(interactor.uiState, interactor.settings.nowBarAppearance,
+            hasRevealableEvents) { state, nowBar, hasEvents ->
+            hasEvents || (nowBar.enabled && nowBar.colorOsSwipeUp && state.shouldShow &&
+                !state.manuallyHidden && state.topEvent != null)
+        }.distinctUntilChanged()
+        combine(lockscreenOrAod, shadeClosed, hasRevealAnchor, presentation, isHidingNotificationsOnly) {
             onKg, closed, hasEvents, (revealed, activityExpanded, bouncer), hideNotifsOnly ->
             // Opening the activity or authentication is not a request to reveal
             // the native stack. Keep the ColorOS animator in its tucked state
@@ -254,8 +259,9 @@ constructor(
             }.distinctUntilChanged(),
             interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
             interactor.isPanelExpanded,
-        ) { expanded, (enabled, amount), qsOpen, panelExpanded ->
-            Triple(expanded, enabled && !qsOpen && !panelExpanded, amount)
+            keyguardExpansion.isNowBarMediaPanel,
+        ) { expanded, (enabled, amount), qsOpen, panelExpanded, mediaPanel ->
+            Triple(expanded, enabled && !mediaPanel && !qsOpen && !panelExpanded, amount)
         }.distinctUntilChanged()
         combine(
             stackGatingState,
