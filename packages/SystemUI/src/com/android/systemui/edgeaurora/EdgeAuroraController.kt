@@ -27,6 +27,8 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -43,12 +45,14 @@ import android.provider.Settings
 import android.service.notification.NotificationStats
 import android.util.Log
 import android.view.ViewConfiguration
+import androidx.palette.graphics.Palette
 import com.android.internal.statusbar.IStatusBarService
 import com.android.internal.util.lunaris.EdgeAuroraConfig
 import com.android.internal.util.lunaris.EdgeAuroraConfig.Profile
 import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.doze.DozeHost
 import com.android.systemui.keyguard.WakefulnessLifecycle
@@ -109,6 +113,7 @@ constructor(
     private val edgeAuroraRepository: EdgeAuroraRepository,
     @Main private val handler: Handler,
     @Main private val executor: Executor,
+    @Background private val iconExecutor: Executor,
     @Application private val scope: CoroutineScope,
 ) : CoreStartable {
     private val resolver = context.contentResolver
@@ -123,6 +128,8 @@ constructor(
     private var config = EdgeAuroraConfig(resolver, userTracker.userId)
     private var windowConfiguration = Configuration(context.resources.configuration)
     private val window = EdgeAuroraWindow(context, handler, this)
+    // Only retain colors for active fallback glows. All map access is on the main thread.
+    private val appColors = mutableMapOf<String, Int?>()
     private val hiddenUntil = mutableMapOf<String, Long>()
     private val autoHideStates = mutableMapOf<String, AutoHideState>()
     private val contents = mutableMapOf<String, String>()
@@ -163,6 +170,7 @@ constructor(
                         autoHideStates.clear()
                         handler.removeCallbacks(autoHideTimeout)
                     }
+                    if (!updated.enabled) appColors.clear()
                     config = updated
                     if (uri == Settings.System.getUriFor(EdgeAuroraConfig.PREVIEW)) readPreview()
                     if (!config.enabled || !config.wake) finishDarkSession()
@@ -609,15 +617,20 @@ constructor(
                 .mapNotNull { entry ->
                     config.profileFor(entry.sbn.packageName)?.let { it to entry }
                 }
+                // Like custom groups, All apps owns one glow per Android user.
                 .groupBy { (profile, entry) -> "${entry.sbn.userId}:${profile.id}" }
+        val activeColorKeys = mutableSetOf<String>()
         val payloads =
             groups.map { (id, items) ->
-                AuroraPayload(
-                    id,
-                    items.first().first,
-                    items.map { it.second }.sortedByDescending { it.sbn.postTime },
-                )
+                val profile = items.first().first
+                val entries = items.map { it.second }.sortedByDescending { it.sbn.postTime }
+                if (profile.isAllApps && profile.useAppColor) {
+                    // Keep cached colors for older entries in case the newest is dismissed.
+                    entries.mapTo(activeColorKeys) { appColorKey(it) }
+                }
+                AuroraPayload(id, displayProfile(profile, entries.first()), entries)
             }
+        appColors.keys.retainAll(activeColorKeys)
         if (payloads.isEmpty()) {
             window.hide()
             finishDarkSession(animate = true)
@@ -800,6 +813,42 @@ constructor(
         }
     }
 
+    private fun appColorKey(entry: NotificationEntry): String =
+        "${entry.sbn.userId}:${entry.sbn.packageName}"
+
+    private fun displayProfile(profile: Profile, entry: NotificationEntry): Profile {
+        if (!profile.isAllApps) return profile
+        if (!profile.useAppColor) return profile.copyStyle()
+        val colorKey = appColorKey(entry)
+        if (!appColors.containsKey(colorKey)) {
+            appColors[colorKey] = null
+            val sbn = entry.sbn
+            iconExecutor.execute {
+                val color = runCatching {
+                    val app = sbn.getPackageContext(context) ?: return@runCatching 0
+                    val icon = app.applicationInfo.loadIcon(app.packageManager).mutate()
+                    val image = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+                    try {
+                        icon.setBounds(0, 0, image.width, image.height)
+                        icon.draw(Canvas(image))
+                        val palette = Palette.from(image).maximumColorCount(8).generate()
+                        palette.getVibrantColor(palette.getDominantColor(0))
+                    } finally {
+                        image.recycle()
+                    }
+                }.getOrDefault(0)
+                handler.post {
+                    if (appColors.containsKey(colorKey)) {
+                        appColors[colorKey] = color
+                        if (color != 0 && config.enabled) scheduleRefresh()
+                    }
+                }
+            }
+        }
+        val tint = appColors[colorKey] ?: 0
+        return profile.copyStyle().apply { if (tint != 0) color = tint }
+    }
+
     internal fun move(id: String, edge: EdgeAuroraConfig.Edge, position: Float) {
         if (keyguard.isShowing || switchingUser) return
         val profiles =
@@ -963,6 +1012,7 @@ constructor(
     }
 
     private fun reset() {
+        appColors.clear()
         finishDarkSession()
         previewId = null
         hiddenUntil.clear()
