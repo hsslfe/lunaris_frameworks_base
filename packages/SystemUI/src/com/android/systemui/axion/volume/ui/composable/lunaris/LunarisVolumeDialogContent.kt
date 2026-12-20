@@ -16,6 +16,8 @@
 
 package com.android.systemui.axion.volume.ui.composable.lunaris
 
+import com.android.systemui.volume.volumePanelEntrance
+import com.android.systemui.volume.rememberVolumeMotion
 import com.android.systemui.volume.dialog.sliders.ui.compose.LocalVolumeAccentBrush
 import android.content.res.Configuration
 import android.media.AudioManager
@@ -61,15 +63,7 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
     val isLeft = uiState.isLeftSide
     val isExpanded = uiState.isExpanded
 
-    var animateIn by remember { mutableStateOf(false) }
-    LaunchedEffect(isVisible) { animateIn = isVisible }
-
-    val visibilityProgress by animateFloatAsState(
-        targetValue = if (animateIn && isVisible) 1f else 0f,
-        animationSpec = tween(LunarisAnimDuration, easing = FastOutSlowInEasing),
-        label = "lunaris_visibility"
-    )
-
+    val motion = rememberVolumeMotion()
     val overscrollOffset by viewModel.overscrollOffset.collectAsStateWithLifecycle()
     val animatedOverscroll by animateFloatAsState(
         targetValue = overscrollOffset,
@@ -86,6 +80,38 @@ fun LunarisVolumeDialogContent(viewModel: AxionVolumeDialogViewModel) {
             }
         }
     }
+
+    if (motion) {
+        val exit = remember { androidx.compose.animation.core.Animatable(if (isVisible) 1f else 0f) }
+        LaunchedEffect(isVisible) {
+            if (isVisible) exit.snapTo(1f) else exit.animateTo(0f, tween(LunarisAnimDuration))
+        }
+        Box(
+            Modifier.volumePanelEntrance(
+                visible = isVisible,
+                expanded = isExpanded,
+                left = isLeft,
+                smoothExpansion = true,
+            )
+                .graphicsLayer {
+                    alpha = exit.value
+                    translationY = animatedOverscroll
+                }
+        ) {
+            if (isExpanded) LunarisExpandedPanel(viewModel)
+            else LunarisCollapsedPanel(viewModel)
+        }
+        return
+    }
+
+    var animateIn by remember { mutableStateOf(false) }
+    LaunchedEffect(isVisible) { animateIn = isVisible }
+
+    val visibilityProgress by animateFloatAsState(
+        targetValue = if (animateIn && isVisible) 1f else 0f,
+        animationSpec = tween(LunarisAnimDuration, easing = FastOutSlowInEasing),
+        label = "lunaris_visibility"
+    )
 
     val slideOffset = with(LocalDensity.current) { 56.dp.toPx() }
     val slideDirection = if (isLeft) -1 else 1

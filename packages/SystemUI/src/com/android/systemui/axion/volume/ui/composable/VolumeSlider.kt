@@ -16,6 +16,8 @@
 
 package com.android.systemui.axion.volume.ui.composable
 
+import com.android.systemui.volume.VolumeLevelSpring
+import com.android.systemui.volume.rememberVolumeMotion
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -171,15 +173,16 @@ fun VolumeSlider(
         }
     }
 
-    val animatedValue by remember {
-        derivedStateOf { if (isDragging) sliderValue else sliderValue }
-    }.let { derived ->
-        animateFloatAsState(
-            targetValue = derived.value,
-            animationSpec = if (isDragging) snap() else tween(50),
-            label = "v"
-        )
-    }
+    val motion = rememberVolumeMotion()
+    val animatedValue by animateFloatAsState(
+        targetValue = sliderValue,
+        animationSpec = when {
+            isDragging -> snap()
+            motion -> VolumeLevelSpring
+            else -> tween(50)
+        },
+        label = "Volume level"
+    )
 
     val fillBrush = LocalVolumeFillBrush.current ?: SolidColor(MaterialTheme.colorScheme.primary)
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -317,7 +320,7 @@ fun VolumeSlider(
                         }
 
                         val minHeight = w
-                        val ph = minHeight + (h - minHeight) * animatedValue
+                        val ph = minHeight + (h - minHeight) * animatedValue.coerceIn(0f, 1f)
                         inset(0f, h - ph, 0f, 0f) {
                             drawRoundRect(fillBrush, cornerRadius = CornerRadius(w / 2f))
                         }

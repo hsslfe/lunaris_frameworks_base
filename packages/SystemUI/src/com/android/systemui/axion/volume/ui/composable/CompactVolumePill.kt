@@ -5,6 +5,9 @@
 
 package com.android.systemui.axion.volume.ui.composable
 
+import com.android.systemui.volume.LocalCompactReveal
+import com.android.systemui.volume.rememberVolumeMotion
+import com.android.systemui.volume.VolumeLevelSpring
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
@@ -257,6 +260,7 @@ internal fun CompactVolumePill(
         stream == null || stream.isMuted -> 0f
         else -> stream.level
     }.coerceIn(0f, 1f)
+    val motion = rememberVolumeMotion(ui.isVisible)
     var dragging by remember { mutableStateOf(false) }
     var dragLevel by remember { mutableStateOf<Float?>(null) }
     var grown by remember { mutableStateOf(false) }
@@ -270,7 +274,7 @@ internal fun CompactVolumePill(
         if (dragging) {
             spring(dampingRatio = 1f, stiffness = 2600f)
         } else {
-            spring(dampingRatio = 0.82f, stiffness = 800f)
+            if (motion) VolumeLevelSpring else spring(dampingRatio = 0.82f, stiffness = 800f)
         }
     }
     val trailingLevel by rememberFollower(shownLevel) { spring(dampingRatio = 0.75f, stiffness = 160f) }
@@ -312,7 +316,8 @@ internal fun CompactVolumePill(
             withFrameNanos { }
             edgeProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
+                animationSpec = if (motion) spring(dampingRatio = 0.48f, stiffness = 115f)
+                    else spring(dampingRatio = 0.78f, stiffness = 480f),
             )
         } else {
             edgeProgress.animateTo(
@@ -390,15 +395,15 @@ internal fun CompactVolumePill(
         scope.launch {
             jiggleX.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.42f, stiffness = 1800f),
-                initialVelocity = -currentEdgeSign * jiggleVelocityPx,
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = if (motion) 510f else 1800f),
+                initialVelocity = -currentEdgeSign * jiggleVelocityPx * (if (motion) 0.45f else 1f),
             )
         }
         scope.launch {
             widthPulse.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.68f, stiffness = 800f),
-                initialVelocity = 3.5f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = if (motion) 240f else 800f),
+                initialVelocity = if (motion) 1.8f else 3.5f,
             )
         }
     }
@@ -407,8 +412,8 @@ internal fun CompactVolumePill(
         scope.launch {
             nudgeY.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
-                initialVelocity = direction * nudgeVelocityPx,
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = if (motion) 215f else 800f),
+                initialVelocity = direction * nudgeVelocityPx * (if (motion) 0.6f else 1f),
             )
         }
     }
@@ -524,7 +529,9 @@ internal fun CompactVolumePill(
                         child.placeRelativeWithLayer(x, (height - child.height) / 2) { alpha = p }
                     }
                 }
-            }) { panel() }
+            }) {
+                CompositionLocalProvider(LocalCompactReveal provides true) { panel() }
+            }
         }
 
         if (showTapTarget) {

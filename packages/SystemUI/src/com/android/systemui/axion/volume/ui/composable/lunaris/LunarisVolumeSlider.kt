@@ -16,6 +16,8 @@
 
 package com.android.systemui.axion.volume.ui.composable.lunaris
 
+import com.android.systemui.volume.VolumeLevelSpring
+import com.android.systemui.volume.rememberVolumeMotion
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -89,10 +91,15 @@ fun LunarisVolumeSlider(
         }
     }
 
+    val motion = rememberVolumeMotion()
     val animatedValue by animateFloatAsState(
         targetValue = sliderValue,
-        animationSpec = if (isDragging) snap() else tween(60, easing = FastOutSlowInEasing),
-        label = "lunaris_slider_value"
+        animationSpec = when {
+            isDragging -> snap()
+            motion -> VolumeLevelSpring
+            else -> tween(60, easing = FastOutSlowInEasing)
+        },
+        label = "Volume level"
     )
 
     val iconAlpha by animateFloatAsState(
@@ -189,7 +196,7 @@ fun LunarisVolumeSlider(
                         val r = w / 2f
                         drawRoundRect(color = surfaceVariant, size = Size(w, h), cornerRadius = CornerRadius(r))
                         val minFill = r * 2f
-                        val fillH = minFill + (h - minFill) * animatedValue
+                        val fillH = minFill + (h - minFill) * animatedValue.coerceIn(0f, 1f)
                         inset(0f, h - fillH, 0f, 0f) {
                             drawRoundRect(fillBrush, cornerRadius = CornerRadius(w / 2f))
                         }
