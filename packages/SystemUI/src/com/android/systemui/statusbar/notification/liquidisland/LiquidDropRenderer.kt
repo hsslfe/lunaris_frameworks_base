@@ -5,15 +5,58 @@
 
 package com.android.systemui.statusbar.notification.liquidisland
 
+import android.content.Context
+import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.RuntimeShader
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemProperties
+import android.provider.Settings
 import android.util.Log
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlin.math.max
 import kotlin.math.min
+
+/** Track the user switch independently of temporary compositor availability. */
+class IslandGlassMode(context: Context, private val onChange: () -> Unit) {
+    private val resolver = context.contentResolver
+    private val key = Settings.Global.DISABLE_WINDOW_BLURS
+    private val defaultDisabled = if (SystemProperties.getBoolean("ro.custom.blur.enable", true)) 0 else 1
+    var blurDisabled = false
+        private set
+    private var observing = false
+    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (observing) refresh()
+        }
+    }
+
+    private fun refresh() {
+        val disabled = Settings.Global.getInt(resolver, key, defaultDisabled) != 0
+        if (blurDisabled == disabled) return
+        blurDisabled = disabled
+        onChange()
+    }
+
+    fun start() {
+        if (observing) return
+        observing = true
+        resolver.registerContentObserver(Settings.Global.getUriFor(key), false, observer)
+        refresh()
+    }
+
+    fun stop() {
+        if (!observing) return
+        observing = false
+        resolver.unregisterContentObserver(observer)
+    }
+}
 
 class LiquidShape {
     var bodyCenterX = 0f
@@ -43,6 +86,55 @@ class LiquidShape {
 
     val isEmpty: Boolean
         get() = !hasBody && sourceRadius < 0.5f
+
+    /** Shared by the notification window and the Settings preview. */
+    fun updateDrop(
+        e: Float, anchorX: Float, anchorY: Float, anchorRadius: Float,
+        cx: Float, top: Float, w: Float, h: Float, radius: Float, pillH: Float,
+    ) {
+        if (e >= 1f) {
+            setBody(cx, top + h / 2f, w, h, radius)
+            sourceRadius = 0f
+            smoothing = 0f
+        } else {
+            val source = anchorRadius
+            val grow = smooth(0f, 0.42f, e)
+            val travel = smooth(0.2f, 0.78f, e)
+            val spread = smooth(0.56f, 1f, e)
+            val dropRadius = lerp(source * 0.55f, pillH * 0.5f, grow) * smooth(0f, 0.08f, e)
+            val stretch = sin(PI.toFloat() * travel) * 0.45f * (1f - spread)
+            val bodyW = lerp(2f * dropRadius * (1f - 0.3f * stretch), w, spread)
+            val bodyH = lerp(2f * dropRadius * (1f + stretch), h, spread)
+            val bodyRadius = lerp(min(bodyW, bodyH) / 2f, radius, spread)
+            val startY = anchorY + source * 0.2f
+            setBody(
+                lerp(anchorX, cx, travel),
+                lerp(startY, top + bodyH / 2f, travel),
+                bodyW,
+                bodyH,
+                bodyRadius,
+            )
+            sourceX = anchorX
+            sourceY = anchorY
+            sourceRadius = source * 0.95f * smooth(0f, 0.1f, e) * (1f - smooth(0.5f, 0.86f, e))
+            smoothing = (source * 2.6f + dropRadius) * (1f - smooth(0.4f, 0.7f, e))
+        }
+    }
+
+    private fun setBody(cx: Float, cy: Float, width: Float, height: Float, radius: Float) {
+        bodyCenterX = cx
+        bodyCenterY = cy
+        bodyHalfWidth = max(width, 0f) / 2f
+        bodyHalfHeight = max(height, 0f) / 2f
+        bodyRadius = radius
+    }
+
+    private fun lerp(start: Float, end: Float, t: Float) = start + (end - start) * t
+
+    private fun smooth(start: Float, end: Float, value: Float): Float {
+        val t = ((value - start) / (end - start)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
 
     fun bounds(out: RectF) {
         out.setEmpty()
@@ -77,7 +169,15 @@ class LiquidDropRenderer(private val highlightBand: Float) {
     private val body = RectF()
     private val neck = Path()
 
-    fun draw(canvas: Canvas, shape: LiquidShape, fillColor: Int, rim: Float, gloss: Float) {
+    fun drawGlass(canvas: Canvas, shape: LiquidShape, progress: Float) {
+        // Keep fill opacity fixed from drop to pill. Motion only changes the sheen.
+        draw(canvas, shape, 0xf21b273c.toInt(), 0.34f, 0.52f, 1f - progress.coerceIn(0f, 1f))
+    }
+
+    fun draw(
+        canvas: Canvas, shape: LiquidShape, fillColor: Int, rim: Float, gloss: Float,
+        glassMotion: Float = -1f,
+    ) {
         if (shape.isEmpty) return
         val shader = shader
         if (shader == null) {
@@ -107,6 +207,7 @@ class LiquidDropRenderer(private val highlightBand: Float) {
         )
         shader.setFloatUniform("uLight", rim, gloss)
         shader.setFloatUniform("uBand", highlightBand)
+        shader.setFloatUniform("uGlass", glassMotion)
         paint.shader = shader
         canvas.drawRect(bounds, paint)
     }
@@ -156,6 +257,7 @@ class LiquidDropRenderer(private val highlightBand: Float) {
             uniform float4 uFill;
             uniform float2 uLight;
             uniform float uBand;
+            uniform float uGlass;
 
             float roundBox(float2 p, float2 b, float r) {
                 float2 q = abs(p) - b + float2(r);
@@ -182,6 +284,14 @@ class LiquidDropRenderer(private val highlightBand: Float) {
                     return half4(0.0);
                 }
                 float4 color = float4(uFill.rgb * uFill.a, uFill.a);
+                if (uGlass >= 0.0) {
+                    float2 uv = (p - uBody.xy) / max(uBody.zw, float2(1.0));
+                    float top = 1.0 - smoothstep(-1.0, 0.1, uv.y);
+                    float2 spot = (uv + float2(0.37, 0.58)) * float2(2.4, 5.0);
+                    float shine = max(0.0, 1.0 - dot(spot, spot));
+                    float sheen = 0.085 * top + uGlass * (0.11 + 0.43 * shine * shine);
+                    color.rgb = mix(color.rgb, float3(0.83, 0.9, 1.0) * color.a, sheen);
+                }
                 if (d > -uBand) {
                     float2 g = float2(
                         liquid(p + float2(1.0, 0.0)) - liquid(p - float2(1.0, 0.0)),
