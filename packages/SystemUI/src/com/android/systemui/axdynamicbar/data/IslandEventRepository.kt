@@ -13,6 +13,7 @@ import com.android.systemui.axdynamicbar.data.source.SmartspaceIslandManager
 import com.android.systemui.axdynamicbar.data.source.SystemIslandManager
 import com.android.systemui.axdynamicbar.data.source.TorchIslandManager
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
+import com.android.systemui.islandevents.domain.DuplicateMediaActivityFilter
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.dagger.SysUISingleton
 import javax.inject.Inject
@@ -177,8 +178,9 @@ constructor(
         val promotedGroup = combine(
             notification.promotedOngoingEvents,
             sportsGroup,
-        ) { promoted, sports ->
-            promoted + sports
+            settings.hideDuplicateMedia,
+        ) { promoted, sports, hideDuplicateMedia ->
+            DuplicateMediaActivityFilter.filter(promoted, hideDuplicateMedia) + sports
         }
         val highGroup = combine(
             notification.callEvents,

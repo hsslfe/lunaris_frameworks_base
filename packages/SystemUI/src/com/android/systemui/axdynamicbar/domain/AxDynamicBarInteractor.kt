@@ -29,6 +29,7 @@ import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.featurepods.popups.data.repository.DynamicIslandStateRepository
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
@@ -87,6 +88,7 @@ constructor(
     private val notifCollection: CommonNotifCollection,
     private val activeNotificationsInteractor: ActiveNotificationsInteractor,
     private val keyguardNotificationVisibilityProvider: KeyguardNotificationVisibilityProvider,
+    private val dynamicIslandStateRepository: DynamicIslandStateRepository? = null,
 ) : IslandActions {
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
@@ -191,6 +193,34 @@ constructor(
                 if (alert != null && !alert.staysVisibleInOwnerApp() && alert.isOwnedBy(app)) {
                     dismissNotificationAlert()
                 }
+            }
+        }
+
+        // Suppress only the exact call notification represented by an enabled
+        // status-bar Dynamic Bar. Restore ordinary icons when it no longer owns the call.
+        applicationScope.launch {
+            combine(
+                uiState,
+                settings.isEnabled,
+                settings.disabledEventTypes,
+                isOnKeyguard,
+            ) { state, enabled, disabled, keyguard ->
+                if (!enabled || keyguard || "call" in disabled || !state.shouldShow) {
+                    emptySet<String>()
+                } else {
+                    state.events.mapNotNull { event ->
+                        when (event) {
+                            is IslandEvent.Call -> event.sbn.key
+                            is IslandEvent.AospChip -> event.active.key
+                                .takeIf { it.startsWith("callChip-") }
+                                ?.removePrefix("callChip-")
+                                ?.takeIf { it.isNotEmpty() }
+                            else -> null
+                        }
+                    }.toSet()
+                }
+            }.distinctUntilChanged().collect { keys ->
+                dynamicIslandStateRepository?.setDynamicBarCallKeys(keys)
             }
         }
 
