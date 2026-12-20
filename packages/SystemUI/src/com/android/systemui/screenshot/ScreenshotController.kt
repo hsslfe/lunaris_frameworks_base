@@ -53,6 +53,7 @@ import android.window.DesktopExperienceFlags
 import android.window.WindowContext
 import androidx.core.animation.doOnEnd
 import com.android.internal.logging.UiEventLogger
+import com.android.internal.util.lunaris.ScreenshotFrames
 import com.android.settingslib.applications.InterestingConfigChanges
 import com.android.systemui.Flags
 import com.android.systemui.Flags.screenshotAnnounceLiveRegion
@@ -108,6 +109,15 @@ internal constructor(
     private val viewProxy: ScreenshotShelfViewProxy
     private val notificationController =
         screenshotNotificationsControllerFactory.create(display.displayId)
+    private var previewRequest: UUID? = null
+    private var previewTimeout: Runnable? = null
+
+    private fun cancelPendingPreview() {
+        previewRequest = null
+        previewTimeout?.let { screenshotHandler.removeCallbacks(it) }
+        previewTimeout = null
+    }
+
     private val bgExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val actionsController: ScreenshotActionsController
     private val window: ScreenshotWindow
@@ -237,7 +247,53 @@ internal constructor(
 
         prepareViewForNewScreenshot(screenshot, oldPackageName)
         val requestId = actionsController.setCurrentScreenshot(screenshot)
-        saveScreenshotInBackground(screenshot, requestId, finisher) { result ->
+        var bounds =
+            screenshot.originalScreenBounds ?: Rect(0, 0, currentBitmap.width, currentBitmap.height)
+
+        val showFlash: Boolean
+        if (screenshot.type == TAKE_SCREENSHOT_PROVIDED_IMAGE) {
+            if (
+                aspectRatiosMatch(
+                    currentBitmap,
+                    screenshot.originalInsets,
+                    screenshot.originalScreenBounds,
+                )
+            ) {
+                showFlash = false
+            } else {
+                showFlash = true
+                bounds = Rect(0, 0, currentBitmap.width, currentBitmap.height)
+            }
+        } else {
+            showFlash = true
+        }
+
+        // Bind once, before layout measures the drop-in target. Ignore late exports.
+        var previewBound = false
+        previewRequest = requestId
+        fun reveal(thumbnail: Bitmap?) {
+            if (previewRequest != requestId || previewBound) return
+            previewBound = true
+            previewTimeout?.let { screenshotHandler.removeCallbacks(it) }
+            previewTimeout = null
+            viewProxy.prepareEntranceAnimation {
+                if (previewRequest == requestId && !viewProxy.isDismissing) {
+                    startAnimation(bounds, showFlash) {
+                        messageContainerController.onScreenshotTaken(screenshot)
+                    }
+                }
+            }
+            viewProxy.bindScreenshot(screenshot, thumbnail)
+        }
+
+        val framed = Settings.Global.getInt(context.contentResolver, ScreenshotFrames.ENABLED, 0) == 1
+        val onFramed = if (framed) {
+            Consumer<Bitmap> { image ->
+                val thumbnail = if (image === currentBitmap) null else makeFramePreview(image)
+                mainExecutor.execute { reveal(thumbnail) }
+            }
+        } else null
+        saveScreenshotInBackground(screenshot, requestId, finisher, onFramed) { result ->
             if (result.uri != null) {
                 val savedScreenshot =
                     ScreenshotSavedResult(result.uri, screenshot.userHandle, result.timestamp)
@@ -261,37 +317,18 @@ internal constructor(
 
         window.attachWindow()
 
-        var bounds =
-            screenshot.originalScreenBounds ?: Rect(0, 0, currentBitmap.width, currentBitmap.height)
-
-        val showFlash: Boolean
-        if (screenshot.type == TAKE_SCREENSHOT_PROVIDED_IMAGE) {
-            if (
-                aspectRatiosMatch(
-                    currentBitmap,
-                    screenshot.originalInsets,
-                    screenshot.originalScreenBounds,
-                )
-            ) {
-                showFlash = false
-            } else {
-                showFlash = true
-                bounds = Rect(0, 0, currentBitmap.width, currentBitmap.height)
-            }
-        } else {
-            showFlash = true
+        if (!framed) {
+            reveal(null)
+        } else if (!previewBound) {
+            // Storage can fail before the exporter delivers an image.
+            val fallback = Runnable { reveal(null) }
+            previewTimeout = fallback
+            screenshotHandler.postDelayed(fallback, 1500L)
         }
-
-        viewProxy.prepareEntranceAnimation {
-            startAnimation(bounds, showFlash) {
-                messageContainerController.onScreenshotTaken(screenshot)
-            }
-        }
-
-        viewProxy.screenshot = screenshot
     }
 
     private fun prepareViewForNewScreenshot(screenshot: ScreenshotData, oldPackageName: String?) {
+        cancelPendingPreview()
         window.whenWindowAttached {
             announcementResolver.getScreenshotAnnouncement(screenshot.userHandle.identifier) {
                 if (screenshotAnnounceLiveRegion()) {
@@ -335,6 +372,7 @@ internal constructor(
 
     // Any cleanup needed when the service is being destroyed.
     override fun onDestroy() {
+        cancelPendingPreview()
         screenshotAnimation?.cancel()
         screenshotAnimation = null
         removeWindow()
@@ -581,6 +619,7 @@ internal constructor(
 
     /** Reset screenshot view and then call onCompleteRunnable */
     private fun finishDismiss() {
+        cancelPendingPreview()
         Log.d(TAG, "finishDismiss")
         screenshotAnimation?.cancel()
         screenshotAnimation = null
@@ -593,10 +632,37 @@ internal constructor(
         screenshotHandler.cancelTimeout()
     }
 
+    // Both export paths recycle the full-size frame. Only post an independent thumbnail.
+    private fun makeFramePreview(frame: Bitmap): Bitmap? {
+        try {
+            val shortSide = minOf(frame.width, frame.height)
+            val size = context.resources.getDimensionPixelSize(R.dimen.overlay_x_scale)
+            val scale = minOf(1f, 2f * size / shortSide)
+            val thumbnail =
+                if (scale < 1f) {
+                    Bitmap.createScaledBitmap(
+                        frame,
+                        (frame.width * scale).toInt().coerceAtLeast(1),
+                        (frame.height * scale).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                } else {
+                    frame.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+                }
+            return thumbnail.takeUnless { it === frame }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Keeping original screenshot preview", e)
+        } catch (e: OutOfMemoryError) {
+            Log.w(TAG, "Insufficient memory for framed thumbnail", e)
+        }
+        return null
+    }
+
     private fun saveScreenshotInBackground(
         screenshot: ScreenshotData,
         requestId: UUID,
         finisher: Consumer<Uri?>,
+        onFramed: Consumer<Bitmap>? = null,
         onResult: Consumer<ImageExporter.Result>,
     ) {
         if (Settings.System.getInt(
@@ -613,8 +679,17 @@ internal constructor(
                     }
                     cacheDir.listFiles()?.forEach { it.delete() }
                     val file = File(cacheDir, "screenshot_${System.currentTimeMillis()}.png")
-                    FileOutputStream(file).use { out ->
-                        screenshot.bitmap?.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    val original = checkNotNull(screenshot.bitmap)
+                    val image = ScreenshotFrames.apply(
+                        context.contentResolver, screenshot.userHandle, original
+                    )
+                    try {
+                        onFramed?.accept(image)
+                        FileOutputStream(file).use { out ->
+                            check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
+                        }
+                    } finally {
+                        if (image !== original) image.recycle()
                     }
                     val uri = androidx.core.content.FileProvider.getUriForFile(
                         context,
@@ -648,22 +723,24 @@ internal constructor(
             }
             return
         }
-        exportToStorage(screenshot, requestId, finisher, onResult)
+        exportToStorage(screenshot, requestId, finisher, onFramed, onResult)
     }
     private fun exportToStorage(
         screenshot: ScreenshotData,
         requestId: UUID,
         finisher: Consumer<Uri?>,
+        onFramed: Consumer<Bitmap>? = null,
         onResult: Consumer<ImageExporter.Result>,
     ) {
         val future =
-            imageExporter.export(
+            imageExporter.exportScreenshot(
                 bgExecutor,
                 requestId,
                 screenshot.bitmap,
                 screenshot.userHandle,
                 display.displayId,
                 packageLabel,
+                onFramed,
             )
         future.addListener(
             {

@@ -50,7 +50,26 @@ constructor(
         private set
 
     fun startSharedTransition(intent: Intent, user: UserHandle, overrideTransition: Boolean) {
+        if (isPendingSharedTransition) return
         isPendingSharedTransition = true
+        if (intent.component?.packageName == "org.lunaris.markup") {
+            // Compose has no stable shared ImageView. Animate the editor window from
+            // the real thumbnail bounds instead of waiting for an element handoff.
+            val preview = viewProxy.screenshotPreview
+            val options = ActivityOptions.makeScaleUpAnimation(
+                preview, 0, 0, preview.width.coerceAtLeast(1), preview.height.coerceAtLeast(1)
+            )
+            viewProxy.fadeForSharedTransition()
+            applicationScope.launch("$TAG#openMarkup") {
+                try {
+                    intentExecutor.launchIntent(intent, user, false, options, null)
+                } finally {
+                    isPendingSharedTransition = false
+                    finishDismiss()
+                }
+            }
+            return
+        }
         viewProxy.fadeForSharedTransition()
         val windowTransition = createWindowTransition()
         applicationScope.launch("$TAG#launchIntentAsync") {

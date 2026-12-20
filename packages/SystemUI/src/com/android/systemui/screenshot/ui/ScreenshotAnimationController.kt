@@ -321,8 +321,12 @@ class ScreenshotAnimationController(
             nullAnimator.doOnStart { screenshotPreview.visibility = View.VISIBLE }
             return nullAnimator
         }
-        val startXScale = bounds.width() / targetPosition.width().toFloat()
-        val startYScale = bounds.height() / targetPosition.height().toFloat()
+        val scaleX = bounds.width() / targetPosition.width().toFloat()
+        val scaleY = bounds.height() / targetPosition.height().toFloat()
+        // A paired device frame is wider than the screen. Fit it without stretching.
+        val framed = viewModel.preview.value !== viewModel.originalPreview
+        val startXScale = if (framed) minOf(scaleX, scaleY) else scaleX
+        val startYScale = if (framed) startXScale else scaleY
         val startPos = PointF(bounds.exactCenterX(), bounds.exactCenterY())
         val endPos = PointF(targetPosition.exactCenterX(), targetPosition.exactCenterY())
 

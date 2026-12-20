@@ -85,7 +85,7 @@ constructor(
     ) {
         activityManagerWrapper.closeSystemWindows(CentralSurfaces.SYSTEM_DIALOG_REASON_SCREENSHOT)
         screenshotProxy.dismissKeyguard()
-        var transitionOptions: ActivityOptions? = null
+        var transitionOptions: ActivityOptions? = if (transitionCoordinator == null) options else null
         if (transitionCoordinator?.decor?.isAttachedToWindow == true) {
             transitionCoordinator.startExit()
             transitionOptions = options
