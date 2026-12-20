@@ -2487,7 +2487,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 triggerAmbientDisplay();
                 break;
             case SYSTEM_POPUP:
-                showSystemPopupFromGesture();
+                showSystemPopupFromGesture(event.getKeyCode() == KeyEvent.KEYCODE_HOME
+                        && (event.getFlags() & KeyEvent.FLAG_LONG_SWIPE_FROM_LEFT) != 0);
                 break;
             default:
                 break;
@@ -7953,10 +7954,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         mContext.sendBroadcastAsUser(intent, new UserHandle(UserHandle.USER_CURRENT));
     }
 
-    private void showSystemPopupFromGesture() {
+    private void showSystemPopupFromGesture(boolean fromLeft) {
         Intent intent = new Intent("com.android.systemui.action.SHOW_SYSTEM_ICONS_POPUP");
         intent.setPackage("com.android.systemui");
         intent.putExtra("at_bottom", true);
+        intent.putExtra("from_left", fromLeft);
         mContext.sendBroadcastAsUser(intent, new UserHandle(UserHandle.USER_CURRENT));
     }
 
