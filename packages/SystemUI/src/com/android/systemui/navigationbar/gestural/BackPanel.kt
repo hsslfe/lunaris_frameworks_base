@@ -16,12 +16,10 @@ import androidx.dynamicanimation.animation.SpringForce
 import com.android.internal.util.LatencyTracker
 import com.android.settingslib.Utils
 import com.android.systemui.navigationbar.gestural.BackPanelController.DelayedOnAnimationEndListener
-import android.provider.Settings
-import android.database.ContentObserver
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-
+import com.android.settingslib.backarrow.ArrowOptions
+import com.android.settingslib.backarrow.BackArrowFrame
+import com.android.settingslib.backarrow.BackArrowPalette
+import com.android.settingslib.backarrow.BackArrowRenderer
 import com.android.systemui.res.R
 
 private const val TAG = "BackPanel"
@@ -44,7 +42,7 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     // Arrow background color and shape
     private var arrowBackgroundRect = RectF()
     private var arrowBackgroundPaint = Paint()
-    
+
     private val arrowColorLight: Int
     private val arrowColorDark: Int
 
@@ -57,7 +55,33 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     private var trackingBackArrowLatency = false
 
     private var showBackgroundEnabled = false
-    private val settingsObserver: ContentObserver
+    private val renderer = BackArrowRenderer()
+    private val frame = BackArrowFrame()
+    private val palette = BackArrowPalette()
+    private val arm = AnimatedFloat("arm", .001f)
+    private var darkBackdrop = true
+    private var options: ArrowOptions? = null
+    var pullDistance = 0f
+    var committing = false
+
+    fun setArmed(active: Boolean, reset: Boolean) {
+        if (options == null || reset) arm.snapTo(0f)
+        else arm.updateRestingPosition(if (active) 1f else 0f)
+    }
+
+    fun setArrowOptions(value: String?) {
+        options = value?.takeIf { it.isNotBlank() }?.let { ArrowOptions.parse(it) }
+        refreshPalette()
+    }
+
+    fun refreshPalette() {
+        options?.let {
+            palette.set(context, it.style, it.tint, darkBackdrop)
+            renderer.configure(it, context.getColor(com.android.internal.R.color.materialColorPrimary),
+                showBackgroundEnabled)
+        }
+        invalidate()
+    }
 
     /** The length of the arrow measured horizontally. Used for animating [arrowPath] */
     private var arrowLength =
@@ -217,7 +241,14 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
             get() = animation.spring
             set(value) {
                 animation.cancel()
-                animation.spring = value
+                // Tune visual geometry only. Keep the alpha springs that drive the
+                // controller's completion callbacks and shared parameter objects intact.
+                val speed = options?.speed ?: 100
+                animation.spring = if (speed == 100 || this === arrowAlpha ||
+                        this === backgroundAlpha) value else SpringForce(value.finalPosition).apply {
+                    dampingRatio = value.dampingRatio
+                    stiffness = value.stiffness * speed * speed / 10000f
+                }
             }
 
         val isRunning: Boolean
@@ -324,30 +355,12 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
         }
-
-        settingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean, uri: Uri?) {
-                updateBackgroundVisibilitySetting()
-            }
-        }
-
-        context.contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(Settings.Secure.SHOW_BACK_GESTURE_BACKGROUND),
-            false,
-            settingsObserver
-        )
-
-        updateBackgroundVisibilitySetting()
     }
 
-    private fun updateBackgroundVisibilitySetting() {
-        showBackgroundEnabled = Settings.Secure.getInt(
-            context.contentResolver,
-            Settings.Secure.SHOW_BACK_GESTURE_BACKGROUND,
-            1
-        ) == 1
-        edgePanelParams?.setArrowSizeScale(showBackgroundEnabled)
-        invalidate()
+    fun setBackgroundEnabled(enabled: Boolean) {
+        showBackgroundEnabled = enabled
+        edgePanelParams?.setArrowSizeScale(enabled)
+        refreshPalette()
     }
 
     private fun calculateArrowPath(dx: Float, dy: Float): Path {
@@ -517,6 +530,44 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     override fun hasOverlappingRendering() = false
 
     override fun onDraw(canvas: Canvas) {
+        val selected = options
+        if (selected == null) drawOriginal(canvas) else drawStyled(canvas, selected)
+
+        if (trackingBackArrowLatency) {
+            latencyTracker.onActionEnd(LatencyTracker.ACTION_SHOW_BACK_ARROW)
+            trackingBackArrowLatency = false
+        }
+
+        if (DEBUG) drawDebugInfo?.invoke(canvas)
+    }
+
+    private fun drawStyled(canvas: Canvas, selected: ArrowOptions) {
+        val dp = resources.displayMetrics.density
+        val unit = dp * selected.size / 100f
+        frame.translation = horizontalTranslation.pos / dp
+        frame.scale = scale.pos
+        frame.arrowLength = arrowLength.pos / dp
+        frame.arrowHeight = arrowHeight.pos / dp
+        frame.arrowAlpha = arrowAlpha.pos
+        frame.width = backgroundWidth.pos / dp
+        frame.height = backgroundHeight.pos / dp
+        frame.edgeRadius = backgroundEdgeCornerRadius.pos / dp
+        frame.farRadius = backgroundFarCornerRadius.pos / dp
+        frame.alpha = backgroundAlpha.pos.coerceIn(0f, 1f)
+        frame.arm = arm.pos.coerceIn(0f, 1f)
+        frame.pull = pullDistance / dp
+        frame.out = if (committing) 1f - frame.alpha else 0f
+        frame.room = width / unit
+        frame.twin = triggerLongSwipe
+        canvas.save()
+        if (!isLeftPanel) canvas.scale(-1f, 1f, width / 2f, 0f)
+        canvas.translate(0f, height * .5f + verticalTranslation.pos)
+        canvas.scale(unit, unit)
+        renderer.draw(canvas, selected.style, frame, palette, arrowsPointLeft.xor(isLeftPanel))
+        canvas.restore()
+    }
+
+    private fun drawOriginal(canvas: Canvas) {
         val edgeCorner = backgroundEdgeCornerRadius.pos
         val farCorner = backgroundFarCornerRadius.pos
         val halfHeight = backgroundHeight.pos / 2
@@ -546,13 +597,13 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
                     topRight = farCorner,
                     bottomRight = farCorner,
                 )
-        
+
         val finalBackgroundAlpha = if (showBackgroundEnabled) {
             (255 * 0.8f * backgroundAlpha.pos).toInt()
         } else {
             0
         }
-        
+
         canvas.drawPath(
             arrowBackground,
             arrowBackgroundPaint.apply { alpha = finalBackgroundAlpha }
@@ -584,13 +635,6 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
         }
         canvas.drawPath(calculateArrowPathEx(arrowPath, arrowPaint, x = dx, y = dy), arrowPaint)
         canvas.restore()
-
-        if (trackingBackArrowLatency) {
-            latencyTracker.onActionEnd(LatencyTracker.ACTION_SHOW_BACK_ARROW)
-            trackingBackArrowLatency = false
-        }
-
-        if (DEBUG) drawDebugInfo?.invoke(canvas)
     }
 
     fun startTrackingShowBackArrowLatency() {
@@ -620,6 +664,8 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
         }
 
     fun setIsDark(isDark: Boolean) {
+        darkBackdrop = !isDark
+        refreshPalette()
         arrowPaint.setColor(getArrowColor(isDark))
         invalidate()
     }
@@ -629,11 +675,11 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     }
 
     fun getArrowBoundingBox(): RectF {
-        return getArrowBoundingBox(width, height, backgroundWidth.pos, scale.pos, 
-            scalePivotX.pos, arrowLength.pos, arrowHeight.pos, horizontalTranslation.pos, 
+        return getArrowBoundingBox(width, height, backgroundWidth.pos, scale.pos,
+            scalePivotX.pos, arrowLength.pos, arrowHeight.pos, horizontalTranslation.pos,
             verticalTranslation.pos, isLeftPanel, arrowsPointLeft, arrowPath)
     }
-    
+
     fun getArrowBoundingBox(
         width: Int,
         height: Int,
@@ -649,22 +695,22 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
         arrowPath: Path
     ): RectF {
         val matrix = Matrix()
-        
+
         if (!isLeftPanel) {
             matrix.preScale(-1f, 1f, width / 2f, 0f)
         }
-        
+
         matrix.preTranslate(hTranslation, (height * 0.5f) + vTranslation)
         matrix.preScale(scale, scale, scalePivotX, 0f)
-        
+
         val adjustedBackgroundWidth = if (dx > 0) backgroundWidth - dx else backgroundWidth
         matrix.preTranslate(adjustedBackgroundWidth / 2, 0f)
-        
+
         if (arrowsPointLeft xor isLeftPanel) {
             matrix.preScale(-1f, 1f, 0f, 0f)
             matrix.preTranslate(-dx, 0f)
         }
-        
+
         val rectF = RectF()
         arrowPath.computeBounds(rectF, true)
         matrix.mapRect(rectF)
@@ -680,28 +726,24 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
         arrowPath.reset()
         val strokeWidth = paint.strokeWidth
         val adjustedX = if (x < strokeWidth) 0f else x
-        
+
         arrowPath.addCircle(0f, 0f, strokeWidth, Path.Direction.CW)
-        
+
         for (i in 0 until 3) {
             val ratio = (i + 1).toFloat() / 3
             val xPos = (adjustedX * ratio)
             val yPos = (y * ratio)
-            
+
             arrowPath.addCircle(xPos, yPos, strokeWidth, Path.Direction.CW)
             arrowPath.addCircle(xPos, -yPos, strokeWidth, Path.Direction.CW)
         }
-        
+
         paint.style = Paint.Style.FILL
         return arrowPath
     }
-    
+
     fun getIsLeftPanel(): Boolean {
         return isLeftPanel
     }
 
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        context.contentResolver.unregisterContentObserver(settingsObserver)
-    }
 }
