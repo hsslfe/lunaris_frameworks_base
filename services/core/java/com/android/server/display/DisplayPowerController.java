@@ -516,6 +516,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
     static final int SCREEN_OFF_PEEL = 14;
     static final int SCREEN_OFF_RIPPLE = 15;
     private int mScreenOffAnimation = SCREEN_OFF_FADE;
+    private final java.util.ArrayList<Integer> mRemainingScreenOffStyles = new java.util.ArrayList<>();
 
     // True if this DisplayPowerController has been stopped and should no longer be running.
     private boolean mStopped;
@@ -797,6 +798,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         if (mAutomaticBrightnessController != null) {
             mAutomaticBrightnessController.resetShortTermModel();
         }
+        mRemainingScreenOffStyles.clear();
         mBrightnessClamperController.onUserSwitch();
         sendUpdatePowerState();
     }
@@ -1105,12 +1107,34 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         return turningOff ? ScreenStateAnimator.MODE_COOL_DOWN : ScreenStateAnimator.MODE_WARM_UP;
     }
 
+    // One cycle per display. The two families use disjoint style IDs.
+    private int nextScreenOffStyle() {
+        if (mRemainingScreenOffStyles.isEmpty()) {
+            for (int i = 0; i < ScreenOffShaders.LEGACY_COUNT; i++) {
+                mRemainingScreenOffStyles.add(i);
+            }
+            for (int i = 0; i < ScreenOffShaders.COUNT; i++) {
+                mRemainingScreenOffStyles.add(ScreenOffShaders.FIRST + i);
+            }
+            java.util.Collections.shuffle(mRemainingScreenOffStyles);
+            int last = mRemainingScreenOffStyles.size() - 1;
+            if (last > 0 && mRemainingScreenOffStyles.get(last) == mScreenOffAnimation) {
+                java.util.Collections.swap(mRemainingScreenOffStyles, 0, last);
+            }
+        }
+        return mRemainingScreenOffStyles.remove(mRemainingScreenOffStyles.size() - 1);
+    }
+
     private boolean prepareScreenOffAnimation() {
         if (!mColorFadeEnabled) return false;
         final android.content.ContentResolver resolver = mContext.getContentResolver();
         // Choose once per sleep transition. Never persist a random choice over the user's pick.
-        mScreenOffAnimation = ScreenOffShaders.shuffles(resolver)
-                ? ScreenOffShaders.nextStyle(mScreenOffAnimation) : readScreenOffAnimationSetting();
+        if (ScreenOffShaders.shuffles(resolver)) {
+            mScreenOffAnimation = nextScreenOffStyle();
+        } else {
+            mRemainingScreenOffStyles.clear();
+            mScreenOffAnimation = readScreenOffAnimationSetting();
+        }
         mColorFadeOffAnimator.setDuration(ScreenOffShaders.duration(mScreenOffAnimation)
                 * ScreenOffShaders.speed(resolver) / 100L);
         // Nothing is prepared at this point (screen is on, level is 1), so a pending

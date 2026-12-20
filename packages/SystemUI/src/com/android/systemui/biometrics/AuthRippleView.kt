@@ -55,10 +55,29 @@ object FingerprintMotion {
     fun shuffle(context: Context): Boolean =
         Settings.Secure.getIntForUser(context.contentResolver, SHUFFLE, 0, UserHandle.USER_CURRENT) == 1
 
-    fun nextStyle(previous: Int): Int {
-        val count = GlowRippleShader.EFFECT_RAINBOW_GLOW + 1
-        if (previous !in 0 until count) return kotlin.random.Random.nextInt(count)
-        return (previous + kotlin.random.Random.nextInt(1, count)) % count
+    fun newCycle() = AnimationCycle((0..GlowRippleShader.EFFECT_RAINBOW_GLOW).toList())
+}
+
+/** Each playback owner keeps its own bag. Previews never advance real unlocks. */
+class AnimationCycle(private val styles: List<Int>) {
+    private val remaining = ArrayList<Int>(styles.size)
+    private var last = -1
+
+    fun reset(selected: Int) {
+        remaining.clear()
+        last = selected
+    }
+
+    fun next(): Int {
+        if (remaining.isEmpty()) {
+            remaining.addAll(styles)
+            remaining.shuffle()
+            if (remaining.size > 1 && remaining.last() == last) {
+                java.util.Collections.swap(remaining, 0, remaining.lastIndex)
+            }
+        }
+        last = remaining.removeAt(remaining.lastIndex)
+        return last
     }
 }
 

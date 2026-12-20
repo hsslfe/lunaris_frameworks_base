@@ -111,7 +111,7 @@ constructor(
         get() = Settings.System.getIntForUser(context.contentResolver,
             Settings.System.ENABLE_RIPPLE_EFFECT, 1, UserHandle.USER_CURRENT) == 1
 
-    private var lastFingerprintStyle = -1
+    private val fingerprintCycle = FingerprintMotion.newCycle()
 
     private val unlockAnimation: Int
         get() {
@@ -204,11 +204,10 @@ constructor(
                     )
                 logger.showingUnlockRippleAt(it.x, it.y, "FP sensor radius: $udfpsRadius")
                 val style = if (FingerprintMotion.shuffle(context)) {
-                    FingerprintMotion.nextStyle(lastFingerprintStyle)
+                    fingerprintCycle.next()
                 } else {
-                    unlockAnimation
+                    unlockAnimation.also { fingerprintCycle.reset(it) }
                 }
-                lastFingerprintStyle = style
                 showUnlockedRipple(animation = style)
             }
         } else if (biometricSourceType == BiometricSourceType.FACE) {
