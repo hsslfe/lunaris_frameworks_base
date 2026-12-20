@@ -25,6 +25,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Point
 import android.os.SystemClock
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.AttributeSet
 import android.util.Log
 import android.view.View
@@ -38,6 +40,48 @@ import com.android.systemui.surfaceeffects.ripple.GlowRippleShader
 import com.android.systemui.surfaceeffects.ripple.RippleShader
 import kotlin.math.roundToInt
 
+/** Compiled into both the Settings preview and SystemUI. Percentages scale duration. */
+object FingerprintMotion {
+    const val SPEED = "lunaris_fp_unlock_speed"
+    const val SHUFFLE = "lunaris_fp_unlock_shuffle"
+    const val QUICK = 80
+    const val NORMAL = 100
+    const val SLOW = 130
+
+    fun speed(context: Context): Int =
+        Settings.Secure.getIntForUser(context.contentResolver, SPEED, NORMAL, UserHandle.USER_CURRENT)
+            .takeIf { it == QUICK || it == SLOW } ?: NORMAL
+
+    fun shuffle(context: Context): Boolean =
+        Settings.Secure.getIntForUser(context.contentResolver, SHUFFLE, 0, UserHandle.USER_CURRENT) == 1
+
+    fun newCycle() = AnimationCycle((0..GlowRippleShader.EFFECT_RAINBOW_GLOW).toList())
+}
+
+/** Each playback owner keeps its own bag. Previews never advance real unlocks. */
+class AnimationCycle(private val styles: List<Int>) {
+    private val remaining = ArrayList<Int>(styles.size)
+    private var last = -1
+
+    fun reset(selected: Int) {
+        remaining.clear()
+        last = selected
+    }
+
+    fun next(): Int {
+        if (remaining.isEmpty()) {
+            remaining.addAll(styles)
+            remaining.shuffle()
+            if (remaining.size > 1 && remaining.last() == last) {
+                java.util.Collections.swap(remaining, 0, remaining.lastIndex)
+            }
+        }
+        last = remaining.removeAt(remaining.lastIndex)
+        return last
+    }
+}
+
+internal const val UNLOCK_RIPPLE_DURATION = 800L
 private const val RIPPLE_SPARKLE_STRENGTH: Float = 0.7f
 private const val FULLSCREEN_WATER_DURATION: Long = 1400L
 private const val PRESS_WATER_DURATION: Long = 850L
@@ -340,14 +384,29 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         }
     }
 
-    /**
-     * Ripple that bursts outwards from the position of the sensor to the edges of the screen
-     */
-    fun startUnlockedRipple(onAnimationEnd: Runnable?) {
+    private fun fingerprintDuration(base: Long) =
+        base * FingerprintMotion.speed(context) / FingerprintMotion.NORMAL
+
+    /** Shared by biometric unlock and the Settings preview. */
+    fun playUnlockEffect(style: Int, highFrameRate: Boolean, fullscreen: Boolean, end: Runnable) {
+        when (style) {
+            WaterRippleView.EFFECT_WATER, WaterRippleView.EFFECT_WATERCOLOR ->
+                startWaterUnlockedRipple(end, style, highFrameRate,
+                    fullscreen && style == WaterRippleView.EFFECT_WATER)
+            GlowRippleShader.EFFECT_GLOW, GlowRippleShader.EFFECT_RAINBOW_GLOW ->
+                startGlowUnlockedRipple(end, style == GlowRippleShader.EFFECT_RAINBOW_GLOW,
+                    highFrameRate)
+            else -> startUnlockedRipple(end, highFrameRate)
+        }
+    }
+
+    fun startUnlockedRipple(onAnimationEnd: Runnable?) = startUnlockedRipple(onAnimationEnd, null)
+
+    private fun startUnlockedRipple(onAnimationEnd: Runnable?, highFrameRate: Boolean?) {
         cancelUnlockedRipple()
         removePressRipple()
         unlockCompletion = onAnimationEnd
-        startPlatformUnlockedRipple()
+        startPlatformUnlockedRipple(highFrameRate)
     }
 
     /** LLE effects share the existing authentication ripple's shade window and lifetime. */
@@ -368,9 +427,9 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
             origin.x.toFloat(),
             origin.y.toFloat(),
             if (fullscreen && animation == WaterRippleView.EFFECT_WATER) {
-                FULLSCREEN_WATER_DURATION
+                fingerprintDuration(FULLSCREEN_WATER_DURATION)
             } else {
-                AuthRippleController.RIPPLE_ANIMATION_DURATION
+                fingerprintDuration(UNLOCK_RIPPLE_DURATION)
             },
             animation,
             highFrameRate,
@@ -378,7 +437,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
             { finishUnlockedRipple() },
             {
                 removeWaterRipple()
-                startPlatformUnlockedRipple()
+                startPlatformUnlockedRipple(highFrameRate)
             },
         )
     }
@@ -396,7 +455,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
             return
         }
         if (!isHardwareAccelerated) {
-            startPlatformUnlockedRipple()
+            startPlatformUnlockedRipple(highFrameRate)
             return
         }
         val shader = runCatching {
@@ -405,17 +464,17 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
                 setProgress(0f)
             }
         }.onFailure {
-            Log.w(AuthRippleController.TAG, "Unable to create unlock glow; using default ripple", it)
+            Log.w("AuthRippleView", "Unable to create unlock glow; using default ripple", it)
         }.getOrNull()
         if (shader == null) {
-            startPlatformUnlockedRipple()
+            startPlatformUnlockedRipple(highFrameRate)
             return
         }
         glowPaint.shader = shader
         setRequestedFrameRate(if (highFrameRate) View.REQUESTED_FRAME_RATE_CATEGORY_HIGH else 60f)
         var lastFrame = -1L
         unlockedRippleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = GlowRippleShader.DURATION_MS
+            duration = fingerprintDuration(GlowRippleShader.DURATION_MS)
             interpolator = Interpolators.LINEAR
             addUpdateListener { animator ->
                 val frame = SystemClock.uptimeMillis() * 60L / 1000L
@@ -450,7 +509,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
 
     private fun finishUnlockedRipple() {
         removeWaterRipple()
-        if (drawGlow) setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT)
+        if (drawGlow || drawRipple) setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT)
         drawGlow = false
         glowPaint.shader = null
         drawRipple = false
@@ -472,10 +531,21 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         super.onDetachedFromWindow()
     }
 
-    private fun startPlatformUnlockedRipple() {
+    private fun startPlatformUnlockedRipple(highFrameRate: Boolean?) {
+        // Face unlock keeps the platform frame pacing policy.
+        if (highFrameRate != null) {
+            setRequestedFrameRate(if (highFrameRate) View.REQUESTED_FRAME_RATE_CATEGORY_HIGH else 60f)
+        }
+        var lastFrame = -1L
         val rippleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = AuthRippleController.RIPPLE_ANIMATION_DURATION
+            duration = if (highFrameRate == null) UNLOCK_RIPPLE_DURATION
+                else fingerprintDuration(UNLOCK_RIPPLE_DURATION)
             addUpdateListener { animator ->
+                val frame = SystemClock.uptimeMillis() * 60L / 1000L
+                if (highFrameRate == false && frame == lastFrame && animator.animatedFraction < 1f) {
+                    return@addUpdateListener
+                }
+                lastFrame = frame
                 val now = animator.currentPlayTime
                 rippleShader.rawProgress = animator.animatedValue as Float
                 rippleShader.time = now.toFloat()
