@@ -20148,6 +20148,18 @@ public class ActivityManagerService extends IActivityManager.Stub
     }
 
     @Override
+    public int getSandboxHideFlags(String packageName, int userId) {
+        enforceSandboxCaller("getSandboxHideFlags");
+        return AxSandboxService.getInstance().getHideFlags(packageName, userId);
+    }
+
+    @Override
+    public int updateSandboxHideFlags(String packageName, int userId, int mask, int values) {
+        enforceSandboxCaller("updateSandboxHideFlags");
+        return AxSandboxService.getInstance().updateHideFlags(packageName, userId, mask, values);
+    }
+
+    @Override
     public boolean isSandboxPackageHidden(String packageName, int userId) {
         enforceSandboxCallerOrSelf("isSandboxPackageHidden", packageName, userId);
         return AxSandboxService.getInstance().isPackageHidden(packageName, userId);

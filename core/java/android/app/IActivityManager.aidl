@@ -1122,4 +1122,7 @@ interface IActivityManager {
     String getSandboxSpoofedSetting(String callingPackage, String settingName, int userId);
 
     void setSpoofTrickyStoreKeyBox(String keybox);
+
+    int getSandboxHideFlags(String packageName, int userId);
+    int updateSandboxHideFlags(String packageName, int userId, int mask, int values);
 }

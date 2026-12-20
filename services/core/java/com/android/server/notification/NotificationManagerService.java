@@ -8696,9 +8696,9 @@ public class NotificationManagerService extends SystemService {
                     SmallHash.hash(Objects.hashCode(tag) ^ id));
         }
 
-        if (AxSandboxService.get().isPackageHidden(pkg, userId)) {
+        if (AxSandboxService.get().hidesNotifications(pkg, userId)) {
             try {
-                String key = pkg + "|" + (tag != null ? tag : "") + "|" + id;
+                String key = userId + "|" + pkg + "|" + (tag != null ? tag : "") + "|" + id;
                 AxSandboxService.get().onHiddenNotificationRemoved(key);
                 if (DBG) {
                     Slog.d(TAG, "Removed hidden app notification: " + key);
@@ -8799,10 +8799,10 @@ public class NotificationManagerService extends SystemService {
                 callingUid, incomingUserId, true, false, "enqueueNotification", pkg);
         final UserHandle user = UserHandle.of(userId);
 
-        final boolean isHiddenApp = AxSandboxService.get().isPackageHidden(pkg, userId);
+        final boolean isHiddenApp = AxSandboxService.get().hidesNotifications(pkg, userId);
         if (isHiddenApp) {
             try {
-                String key = pkg + "|" + (tag != null ? tag : "") + "|" + id;
+                String key = userId + "|" + pkg + "|" + (tag != null ? tag : "") + "|" + id;
                 Icon appIcon = notification.getSmallIcon();
                 CharSequence title = notification.extras.getCharSequence(Notification.EXTRA_TITLE);
                 CharSequence text = notification.extras.getCharSequence(Notification.EXTRA_TEXT);
