@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -244,6 +246,7 @@ internal fun BiometricUnlockExpanded(event: IslandEvent.BiometricUnlock) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CallExpanded(event: IslandEvent.Call, interactor: IslandActions) {
     val context = LocalContext.current
@@ -315,9 +318,12 @@ internal fun CallExpanded(event: IslandEvent.Call, interactor: IslandActions) {
         }
 
         if (event.actions.isNotEmpty()) {
-            Row(
+            // Let long localized labels take their natural width and move to
+            // another row if needed, instead of compressing all actions equally.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SpaceLg),
+                horizontalArrangement = Arrangement.spacedBy(SpaceMd),
+                verticalArrangement = Arrangement.spacedBy(SpaceMd),
             ) {
                 event.actions.forEach { action ->
                     val intent = action.action.actionIntent
@@ -341,7 +347,6 @@ internal fun CallExpanded(event: IslandEvent.Call, interactor: IslandActions) {
                         label = action.label.toString(),
                         contentColor = tint,
                         backgroundColor = tint.copy(alpha = AlphaIconBg),
-                        modifier = Modifier.weight(1f),
                         onClick = {
                             try { action.action.actionIntent?.sendWithBal(context) }
                             catch (_: Exception) {}
