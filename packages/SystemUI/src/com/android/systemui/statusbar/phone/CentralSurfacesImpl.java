@@ -514,9 +514,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
 
     private final DisplayMetrics mDisplayMetrics;
 
-    private static final long GC_INTERVAL_MS = 10 * 60 * 1000L; // 10 minutes
-    private long lastGcTime = 0L;
-
     // XXX: gesture research
     private final GestureRecorder mGestureRec = DEBUG_GESTURES
         ? new GestureRecorder("/sdcard/statusbar_gestures.dat")
@@ -2882,8 +2879,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
                         () -> mCommandQueueCallbacks.onEmergencyActionLaunchGestureDetected());
             }
             updateIsKeyguard();
-            // make sure we do garbage collection at screen off but delay it to avoid black wallpaper
-            mHandler.postDelayed(mSystemUiGcOpt, 5000);
         }
 
         @Override
@@ -2940,7 +2935,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
                 }
             });
             DejankUtils.stopDetectingBlockingIpcs(tag);
-            mHandler.removeCallbacks(mSystemUiGcOpt);
             LunarisIdleManager mgr = LunarisIdleManager.getInstance();
             if (mgr != null) {
                 mgr.haltManager();
@@ -3010,20 +3004,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
             }
             updateScrimController();
             mBurnInProtectionController.startShiftTimer();
-        }
-    };
-
-    private final Runnable mSystemUiGcOpt = new Runnable() {
-        @Override
-        public void run() {
-            long currentTime = System.currentTimeMillis();
-            if (lastGcTime == 0L || currentTime - lastGcTime > GC_INTERVAL_MS) {
-                Log.v("GcOpt", "performing garbage collection for SystemUI");
-                System.gc();
-                System.runFinalization();
-                System.gc();
-                lastGcTime = currentTime;
-            }
         }
     };
 
