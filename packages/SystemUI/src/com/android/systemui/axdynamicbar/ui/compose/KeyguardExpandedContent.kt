@@ -5,7 +5,6 @@ package com.android.systemui.axdynamicbar.ui.compose
 import androidx.compose.animation.AnimatedVisibilityScope
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -68,6 +67,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.graphics.drawable.Drawable
+import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,6 +91,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -253,13 +257,31 @@ private fun TonalBanner(
     }
 }
 
+/** No artwork from the untagged shared callbacks or previous track may enter this player. */
+@Composable
+internal fun legacyKeyguardMediaArtwork(
+    event: IslandEvent.Media,
+    interactor: IslandActions,
+): Drawable? {
+    val source = (interactor as? AxDynamicBarInteractor)?.legacyKeyguardArtwork ?: return null
+    val snapshot by source.collectAsStateWithLifecycle()
+    return snapshot?.takeIf { it.matches(event) }?.drawable
+}
+
 @Composable
 private fun KeyguardMediaPanel(
     event: IslandEvent.Media,
     interactor: IslandActions,
     modifier: Modifier,
 ) {
-    val colors = rememberMediaColors(event, useAlbumArt = true)
+    val matchedArtwork = legacyKeyguardMediaArtwork(event, interactor)
+    // Use the same stable artwork frame as Now Bar, but only feed it session-matched
+    // images. Reset on a source change; bridge short metadata gaps within that source.
+    val artworkFrame = key(event.packageName) {
+        rememberKeyguardMediaArtwork(event.copy(albumArt = matchedArtwork))
+    }
+    val art = artworkFrame.drawable
+    val colors = rememberMediaColors(event.copy(albumArt = art), useAlbumArt = true)
     val motionScheme = MaterialTheme.motionScheme
 
     BoxWithConstraints(
@@ -282,13 +304,8 @@ private fun KeyguardMediaPanel(
         val panelPadding = if (compact) SpaceLg else SpaceSection
         val sectionSpacing = if (compact) SpaceMd else SpaceLg
 
-        Crossfade(
-            targetState = event.albumArt,
-            modifier = Modifier.matchParentSize(),
-            animationSpec = motionScheme.defaultEffectsSpec(),
-            label = "kg_media_backdrop",
-        ) { art ->
-            Box(modifier = Modifier.fillMaxSize()) {
+        // Keep the backdrop and cover on the same retained frame during metadata updates.
+        Box(modifier = Modifier.matchParentSize()) {
                 if (art != null) {
                     Image(
                         bitmap = art.toSquareScaledBitmap(350.dp),
@@ -309,26 +326,20 @@ private fun KeyguardMediaPanel(
                             .background(Brush.verticalGradient(listOf(colors.tonal, CardBg)))
                     )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.30f),
-                                0.45f to Color.Black.copy(alpha = 0.55f),
-                                1f to Color.Black.copy(alpha = 0.88f),
-                            )
-                        )
-                )
-
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(colors.accent.copy(alpha = 0.08f))
-                )
-            }
         }
+        // Draw one stable tint above the current artwork.
+        Box(
+            modifier = Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.30f),
+                    0.45f to Color.Black.copy(alpha = 0.55f),
+                    1f to Color.Black.copy(alpha = 0.88f),
+                )
+            )
+        )
+        Box(
+            modifier = Modifier.matchParentSize().background(colors.accent.copy(alpha = 0.08f))
+        )
 
         Column(
             modifier = Modifier
@@ -344,12 +355,10 @@ private fun KeyguardMediaPanel(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Crossfade(
-                    targetState = event.albumArt,
+                Box(
                     modifier = Modifier.size(minOf(maxWidth, maxHeight, KeyguardMediaArtworkMaxSize)),
-                    animationSpec = motionScheme.defaultEffectsSpec(),
-                    label = "kg_media_album_art",
-                ) { art ->
+                    contentAlignment = Alignment.Center,
+                ) {
                     if (art != null) {
                         Image(
                             bitmap = art.toSquareScaledBitmap(KeyguardMediaArtworkMaxSize),
@@ -499,6 +508,19 @@ private fun KeyguardMediaPanel(
                             }
                         }
 
+                        // Some media apps briefly report duration = 0 when
+                        // advancing tracks. Without the progress row the panel
+                        // shrinks, then bounces back when metadata arrives.
+                        // Remember whether this app has displayed a seek bar,
+                        // but do not show stale progress or allow seeking while
+                        // the current duration is unknown.
+                        var hadSeekableMedia by remember(event.packageName) {
+                            mutableStateOf(event.duration > 0L)
+                        }
+                        if (event.duration > 0L && !hadSeekableMedia) {
+                            hadSeekableMedia = true
+                        }
+
                         if (event.duration > 0L) {
                             Spacer(Modifier.height(SpaceMd))
                             val mediaProgress = rememberMediaProgress(event)
@@ -567,6 +589,28 @@ private fun KeyguardMediaPanel(
                                 Text(
                                     formatElapsedTime(event.duration),
                                     color = Color.White.copy(alpha = AlphaSecondary),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        } else if (hadSeekableMedia) {
+                            // Reserve the identical progress-row height during
+                            // a metadata gap. This is invisible, not seekable,
+                            // and keeps Dynamic Bar artwork, controls and card still.
+                            Spacer(Modifier.height(SpaceMd))
+                            Spacer(Modifier.height(SpaceSection))
+                            Spacer(Modifier.height(SpaceXs))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    "00:00",
+                                    color = Color.Transparent,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                Text(
+                                    "00:00",
+                                    color = Color.Transparent,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             }

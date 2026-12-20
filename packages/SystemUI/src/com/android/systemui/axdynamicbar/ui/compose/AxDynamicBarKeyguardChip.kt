@@ -130,8 +130,7 @@ import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.axdynamicbar.shared.*
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
-import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipState
-import com.android.systemui.axdynamicbar.ui.legacyKeyguardEvent
+import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
 import android.content.Context
@@ -292,18 +291,13 @@ fun AxDynamicBarKeyguardChip(
     }
 }
 
-private data class LegacyKeyguardPill(
-    val event: IslandEvent? = null,
-    val chipState: AxDynamicBarChipState? = null,
-    val battery: Boolean = false,
-)
-
 @Composable
 private fun LegacyAxDynamicBarKeyguardChip(
     viewModel: AxDynamicBarChipViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val state by viewModel.chipState.collectAsStateWithLifecycle()
+    val sourceState by viewModel.chipState.collectAsStateWithLifecycle()
+    val state = sourceState?.takeIf { it.keyguardContext }
     val isKeyguardChipVisible by viewModel.isKeyguardChipVisible.collectAsStateWithLifecycle()
     val isKeyguardEnabled by viewModel.isKeyguardEnabled.collectAsStateWithLifecycle()
     val isKeyguardMusicPillEnabled by viewModel.isKeyguardMusicPillEnabled.collectAsStateWithLifecycle()
@@ -320,13 +314,17 @@ private fun LegacyAxDynamicBarKeyguardChip(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val batteryString by viewModel.batteryString.collectAsStateWithLifecycle()
     val isKeyguardDynamicBarEnabled = isKeyguardEnabled
-    val batteryVisible by viewModel.legacyKeyguardBatteryVisible.collectAsStateWithLifecycle()
-    val displayEvent = if (isChargingSelected) chargingChip else state.legacyKeyguardEvent(isKeyguardDynamicBarEnabled, isKeyguardMusicPillEnabled)
-    val presentation = when {
-        isChargingSelected && chargingChip != null -> LegacyKeyguardPill(battery = true)
-        displayEvent != null -> LegacyKeyguardPill(event = displayEvent, chipState = state)
-        isKeyguardDynamicBarEnabled && batteryVisible -> LegacyKeyguardPill(battery = true)
-        else -> LegacyKeyguardPill()
+    val pager = rememberKeyguardPillPager()
+    val revealFraction =
+        AxDynamicBarColorOsController.revealFractionFlow.collectAsStateWithLifecycle()
+    var revealSettled by remember { mutableStateOf(true) }
+    val pageCount = remember(state?.allEvents, isKeyguardMusicPillEnabled, chargingChip != null) {
+        (state?.allEvents?.count { isKeyguardMusicPillEnabled || it !is IslandEvent.Media } ?: 0) +
+            if (chargingChip != null) 1 else 0
+    }
+    val pagerEnabled = isKeyguardColorOsActive && pageCount > 1
+    LaunchedEffect(pagerEnabled) {
+        if (!pagerEnabled) pager.release(0f, 1f) {}
     }
 
     val motionScheme = MaterialTheme.motionScheme
@@ -334,21 +332,11 @@ private fun LegacyAxDynamicBarKeyguardChip(
 
     Box(modifier = modifier) {
 
-        var lastPanelEvent by remember { mutableStateOf<IslandEvent?>(null) }
-        var collapsedHostReady by remember { mutableStateOf(!isKeyguardExpanded) }
-        LaunchedEffect(isKeyguardExpanded) {
-            if (isKeyguardExpanded) collapsedHostReady = false
-        }
-        if (isKeyguardExpanded && panelEvent != null) lastPanelEvent = panelEvent
         val expandedVisibleState = remember { MutableTransitionState(false) }
-        expandedVisibleState.targetState = isKeyguardChipVisible && isKeyguardExpanded &&
-            (panelEvent != null || lastPanelEvent != null)
-        LaunchedEffect(isKeyguardExpanded, expandedVisibleState.isIdle, expandedVisibleState.currentState) {
-            if (!isKeyguardExpanded && expandedVisibleState.isIdle && !expandedVisibleState.currentState) {
-                lastPanelEvent = null
+        expandedVisibleState.targetState = isKeyguardChipVisible && isKeyguardExpanded && panelEvent != null
+        LaunchedEffect(expandedVisibleState.isIdle, expandedVisibleState.currentState) {
+            if (expandedVisibleState.isIdle && !expandedVisibleState.currentState) {
                 viewModel.keyguardExpansion.notifyCollapseSettled()
-                withFrameNanos { }
-                if (!viewModel.keyguardExpansion.isExpanded.value) collapsedHostReady = true
             }
         }
         AnimatedVisibility(
@@ -359,8 +347,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
                 .fillMaxWidth()
                 .align(Alignment.Center),
         ) {
-            (panelEvent ?: lastPanelEvent)?.let { event ->
-                if (event is IslandEvent.Notification && panelEvent == null) return@let
+            panelEvent?.let { event ->
                 KeyguardExpandedContent(
                     event = event,
                     interactor = viewModel.interactor,
@@ -378,8 +365,12 @@ private fun LegacyAxDynamicBarKeyguardChip(
         LaunchedEffect(isKeyguardColorOsRevealed, isKeyguardColorOsActive, isKeyguardChipVisible) {
             val justCollapsed = wasColorOsRevealed && !isKeyguardColorOsRevealed
             wasColorOsRevealed = isKeyguardColorOsRevealed
+            if (isKeyguardColorOsRevealed) revealSettled = false
             if (justCollapsed && isKeyguardColorOsActive && isKeyguardChipVisible) {
-                delay(155L)
+                withTimeoutOrNull(PILL_REVEAL_TIMEOUT_MS) {
+                    snapshotFlow { revealFraction.value }.first { it < PILL_REVEAL_FADE_END / 2f }
+                }
+                revealSettled = true
                 coroutineScope {
                     launch {
                         impactScaleX.animateTo(
@@ -420,11 +411,9 @@ private fun LegacyAxDynamicBarKeyguardChip(
             if (!isKeyguardColorOsRevealed) revealSettled = true
         }
 
-        if (!isKeyguardExpanded && collapsedHostReady && expandedVisibleState.isIdle &&
-            !expandedVisibleState.currentState) {
-        val chipEnterDelay = if (isKeyguardColorOsActive) 130 else 300
+        val chipEnterDelay = if (isKeyguardColorOsActive) 0 else 300
         AnimatedVisibility(
-            visible = isKeyguardChipVisible && !isKeyguardColorOsRevealed,
+            visible = isKeyguardChipVisible && !isKeyguardExpanded && !isKeyguardColorOsRevealed,
             enter = fadeIn(
                 tween(
                     durationMillis = if (isKeyguardColorOsActive) 140 else 200,
@@ -472,23 +461,39 @@ private fun LegacyAxDynamicBarKeyguardChip(
                         1f
                     }
                 }
-                .pointerInput(viewModel, state?.event?.id) {
+                .keyguardPillArcs(pager) { pagerEnabled }
+                .pointerInput(viewModel, pagerEnabled, if (pagerEnabled) null else state?.event?.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
                         val start = down.position
                         var dragging = false
                         var totalDx = 0f
+                        val tracker = VelocityTracker()
+                        tracker.addPointerInputChange(down)
                         var canceled = false
+                        var released = false
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             val dx = change.position.x - start.x
                             val dy = change.position.y - start.y
                             if (!change.pressed) {
-                                if (dragging && !canceled && !change.isConsumed) {
+                                if (dragging && !canceled && !pagerEnabled) {
+                                    if (!change.isConsumed) {
+                                        change.consume()
+                                        if (totalDx > 0f) viewModel.cycleKeyguardPrev()
+                                        else viewModel.cycleKeyguardNext()
+                                    }
+                                } else if (dragging && !canceled) {
+                                    val consumed = change.isConsumed
                                     change.consume()
-                                    if (totalDx > 0f) viewModel.cycleKeyguardPrev()
-                                    else viewModel.cycleKeyguardNext()
+                                    val velocity =
+                                        if (consumed) 0f else tracker.calculateVelocity().x
+                                    pager.release(velocity, size.width.toFloat()) { forward ->
+                                        if (forward) viewModel.cycleKeyguardNext()
+                                        else viewModel.cycleKeyguardPrev()
+                                    }
+                                    released = true
                                 }
                                 break
                             }
@@ -499,20 +504,52 @@ private fun LegacyAxDynamicBarKeyguardChip(
                             }
                             if (dragging) {
                                 totalDx = dx
+                                if (pagerEnabled) {
+                                    tracker.addPointerInputChange(change)
+                                    pager.drag(dx, size.width.toFloat())
+                                }
                                 change.consume()
                             }
+                        }
+                        if (pagerEnabled && dragging && !released) {
+                            pager.release(0f, size.width.toFloat()) {}
                         }
                     }
                 },
         ) {
-            AnimatedContent(
-                targetState = presentation,
-                transitionSpec = {
-                    if (initialState.battery || targetState.battery) {
-                        val enterDelay = if (initialState.battery || initialState.event != null) 110 else 0
-                        (fadeIn(tween(160, delayMillis = enterDelay, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(110, easing = FastOutSlowInEasing))) using SizeTransform(clip = false)
-                    } else {
+            val chipState = state
+            if (chipState != null) {
+                val rawEvent = chipState.notificationAlert ?: chipState.event
+                val displayEvent: com.android.systemui.islandevents.model.IslandEvent? =
+                    when {
+                        isChargingSelected -> chargingChip
+                        !isKeyguardDynamicBarEnabled -> chipState.allEvents.firstOrNull {
+                            isKeyguardMusicPillEnabled && it is IslandEvent.Media
+                        }
+                        isKeyguardMusicPillEnabled -> rawEvent
+                        rawEvent is com.android.systemui.islandevents.model.IslandEvent.Media -> {
+                            chipState.allEvents.firstOrNull { it !is com.android.systemui.islandevents.model.IslandEvent.Media }
+                        }
+                        else -> rawEvent
+                    }
+
+                if (displayEvent == null) {
+                    if (isKeyguardDynamicBarEnabled) {
+                        KeyguardBatteryChip(
+                            batteryInfo,
+                            keyguardBatteryChipMode,
+                            batteryString,
+                            viewModel.keyguardExpansion::expandCharging,
+                            pager,
+                            modifier,
+                        )
+                    }
+                    return@AnimatedVisibility
+                }
+
+                AnimatedContent(
+                    targetState = displayEvent,
+                    transitionSpec = {
                         (fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(
                             initialScale = 0.95f,
                             animationSpec = motionScheme.defaultSpatialSpec(),
@@ -520,22 +557,21 @@ private fun LegacyAxDynamicBarKeyguardChip(
                             targetScale = 0.95f,
                             animationSpec = motionScheme.fastSpatialSpec(),
                         )) using SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> motionScheme.defaultSpatialSpec() })
+                    },
+                    contentKey = { it::class.simpleName },
+                    label = "keyguard_chip_event",
+                ) { event ->
+                    if (event is IslandEvent.Charging) {
+                        KeyguardBatteryChip(
+                            event,
+                            keyguardBatteryChipMode,
+                            batteryString,
+                            viewModel.keyguardExpansion::expandCharging,
+                            pager,
+                            modifier,
+                        )
+                        return@AnimatedContent
                     }
-                },
-                contentAlignment = Alignment.BottomCenter,
-                contentKey = { pill ->
-                    if (pill.battery) "battery" else pill.event?.let { it::class.simpleName } ?: "empty"
-                },
-                label = "keyguard_chip_event",
-            ) { pill ->
-                val event = pill.event
-                val chipState = pill.chipState
-                if (pill.battery) {
-                    KeyguardBatteryChip(
-                        batteryInfo, keyguardBatteryChipMode, batteryString,
-                        viewModel.keyguardExpansion::expandCharging, modifier,
-                    )
-                } else if (event != null && chipState != null) {
                     val rawAccent = chipAccentColorFor(event)
                     val accent by animateColorAsState(
                         rawAccent,
@@ -584,13 +620,21 @@ private fun LegacyAxDynamicBarKeyguardChip(
                             eventCount = keyguardEventCount,
                             totalNotificationCount = totalNotificationCount,
                             viewModel = viewModel,
+                            pager = pager,
                             batteryString = batteryString,
                             aospChipExpandable = expandable,
                         )
                     }
-                } else {
-                    Box(Modifier)
                 }
+            } else if (isKeyguardDynamicBarEnabled) {
+                KeyguardBatteryChip(
+                    batteryInfo,
+                    keyguardBatteryChipMode,
+                    batteryString,
+                    viewModel.keyguardExpansion::expandCharging,
+                    pager,
+                    modifier,
+                )
             }
         }
     }
@@ -1004,13 +1048,8 @@ private fun KeyguardNotificationPillIcon(
     event: IslandEvent.Notification,
     accent: Color,
     contentColor: Color,
-    iconSize: Dp = MusicActionSize,
-    hideAvatar: Boolean = false,
 ) {
-    val badgeSize = if (iconSize == MusicActionSize) NotifAvatarBadgeSize else (iconSize.value * 0.38f).dp
-    val appShape = if (iconSize == MusicActionSize) NotifAppIconShape else RoundedCornerShape((iconSize.value * 0.24f).dp)
-    val badgeShape = if (iconSize == MusicActionSize) NotifAvatarBadgeShape else RoundedCornerShape((badgeSize.value * 0.30f).dp)
-    val showAvatar = !hideAvatar && !event.isRedacted && event.isConversation && event.senderIcon != null
+    val showAvatar = !event.isRedacted && event.isConversation && event.senderIcon != null
     val mainIcon = if (showAvatar) event.senderIcon else event.appIcon
     val badgeIcon = if (showAvatar) event.appIcon else null
     val badgeBorderColor = if (isSystemInDarkTheme()) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.85f)

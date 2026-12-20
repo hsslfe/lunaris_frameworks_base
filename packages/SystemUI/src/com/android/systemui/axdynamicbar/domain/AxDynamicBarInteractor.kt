@@ -88,7 +88,7 @@ constructor(
     private val notifCollection: CommonNotifCollection,
     private val activeNotificationsInteractor: ActiveNotificationsInteractor,
     private val keyguardNotificationVisibilityProvider: KeyguardNotificationVisibilityProvider,
-    private val dynamicIslandStateRepository: DynamicIslandStateRepository? = null,
+    private val dynamicIslandStateRepository: DynamicIslandStateRepository,
 ) : IslandActions {
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
@@ -96,6 +96,7 @@ constructor(
     val keyguardArrivals: SharedFlow<Set<String>> = _keyguardArrivals.asSharedFlow()
     private var eventsBuiltForKeyguard = false
     override val chargerReadings = repository.system.chargerReadings
+    internal val legacyKeyguardArtwork = repository.media.legacyKeyguardArtwork
 
     private val _lockscreenPrivacyTick = MutableStateFlow(0)
     private val foregroundApp = MutableStateFlow<ForegroundApp?>(null)
@@ -410,6 +411,17 @@ constructor(
         }
 
         applicationScope.launch {
+            combine(
+                isOnKeyguard, isDozing, settings.isKeyguardMusicPillEnabled,
+                settings.nowBarAppearance.map { it.enabled }.distinctUntilChanged(),
+            ) { locked, dozing, music, nowBar ->
+                locked && !dozing && music && !nowBar
+            }.distinctUntilChanged().collect { active ->
+                repository.media.setLegacyKeyguardArtworkActive(active)
+            }
+        }
+
+        applicationScope.launch {
             settings.isHeadsUpEnabled.collect { enabled ->
                 if (!enabled) dismissNotificationAlert()
             }
@@ -447,10 +459,10 @@ constructor(
                 combine(
                     settings.isKeyguardMusicPillEnabled,
                     _lockscreenPrivacyTick,
-                    settings.nowBarAppearance.distinctUntilChangedBy {
-                        Triple(it.sourceTypes, it.liveApps, it.hideNotificationContent)
-                    },
-                ) { pill, tick, nowBar -> Triple(pill, tick, nowBar) },
+                    keyguardActiveNotifs.combine(settings.nowBarAppearance) { active, _ -> active },
+                ) { pill, tick, activeNotifs ->
+                    Triple(pill, tick, activeNotifs)
+                },
                 combine(_isOnKeyguard, foregroundApp, dismissedEventIds) { kg, app, dismissed ->
                     Triple(kg, app, dismissed)
                 },
@@ -493,8 +505,7 @@ constructor(
                         else (if (onKeyguard) snapshot.kgEnabled else snapshot.enabled) &&
                             settings.isEventEnabled(event, onKeyguard))
                 }
-                Triple(enabledEvents, kg, app)
-            }.collect { (rawEvents, onKeyguard, app) ->
+
                 _closeTargetOwners.value =
                     if (onKeyguard) emptyMap()
                     else buildMap {
@@ -516,16 +527,17 @@ constructor(
                     if (onKeyguard && e is IslandEvent.Charging && !nowBar) return@mapNotNull null
                     if (onKeyguard && e is IslandEvent.AppSwitch) return@mapNotNull null
                     if (!onKeyguard && e is IslandEvent.KeyguardIndication) return@mapNotNull null
-                    if (onKeyguard && e is IslandEvent.Notification) {
-                        applyKeyguardNotificationPrivacy(e)?.let { notification ->
-                            if (nowBar && (appearance.hideNotificationContent || notification.isRedacted)) {
-                                // Do not retain private conversation content in the rendered activity.
-                                notification.copy(isRedacted = true, title = null, text = null, senderName = null,
-                                    senderIcon = null, conversationTitle = null, notificationImage = null,
-                                    actions = emptyList(), replyAction = null, isConversation = false,
-                                    isGroupConversation = false)
-                            } else notification
-                        }
+                    e
+                }
+
+                val keyguardNotifications =
+                    if (keyguardNotifsEnabled) {
+                        buildKeyguardNotifications(
+                            raw = snapshot.raw,
+                            activeNotifs = snapshot.activeNotifs,
+                            enabledNonNotif = nonNotifEvents,
+                            dismissed = dismissed,
+                        )
                     } else {
                         keyguardFallbackNotifCache.clear()
                         emptyList()
@@ -582,8 +594,9 @@ constructor(
                 val prevPinnedId =
                     current.events.getOrNull(current.pinnedEventIndex)?.id
 
-                val musicOnEntryIndex = if (onKeyguard && settings.nowBarAppearance.value.enabled &&
-                    prioritizeMusicOnKeyguardEntry) {
+                val musicOnEntryIndex = if (onKeyguard && prioritizeMusicOnKeyguardEntry &&
+                    (settings.nowBarAppearance.value.enabled ||
+                        settings.isKeyguardMusicPillEnabled.value)) {
                     val playing = events.indexOfFirst { it is IslandEvent.Media && it.isPlaying }
                     if (playing >= 0) playing else events.indexOfFirst { it is IslandEvent.Media }
                 } else -1
@@ -628,7 +641,8 @@ constructor(
                         pinnedEventIndex = pinnedIndex,
                         manuallyHidden = if (shouldReset) false else current.manuallyHidden,
                         forceVisible = false,
-                        notificationAlert = current.notificationAlert,
+                        notificationAlert = current.notificationAlert.takeUnless { onKeyguard },
+                        keyguardContext = onKeyguard,
                     )
             }
         }

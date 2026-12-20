@@ -98,6 +98,9 @@ class MediaViewController @VisibleForTesting internal constructor(
     private var framedAlbumShowing = false
     private var aodEnabled = false
     private var artworkDrawable: Drawable? = null
+    private var highResArtworkDrawable: Drawable? = null
+    private var artworkSource: MediaSessionManager.ArtworkSource? = null
+    private var appliedArtworkSource: Drawable? = null
     private var isMediaPlaying = false
     private var bouncerShowing = false
     private var keyguardGoingAway = false
@@ -580,7 +583,8 @@ class MediaViewController @VisibleForTesting internal constructor(
                 return@launch
             }
             if (drawable == null) {
-                cleanupResources(false)
+                // A failed replacement must not flash the wallpaper through an open player.
+                if (!expandedMusicOpen || !isAlbumArtVisible) cleanupResources(false)
                 return@launch
             }
 
@@ -589,7 +593,8 @@ class MediaViewController @VisibleForTesting internal constructor(
                     mediaScrim.visibility == View.VISIBLE &&
                     mediaBackground.drawable != null
             if (!isAlbumArtVisible) mediaScrim.alpha = 0f
-            mediaBackground.setImageDrawable(drawable)
+            applyBackgroundDrawable(drawable, shouldCrossfade)
+            appliedArtworkSource = source
             mediaScrim.visibility = View.VISIBLE
             scrimState = STATE_SCRIM_VISIBLE
             // Depth wallpaper and notification blur must only react to successfully applied art.
@@ -1009,6 +1014,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         framedAlbum.clear()
         framedAlbum.visibility = View.GONE
         mediaBackground.setImageDrawable(null)
+        appliedArtworkSource = null
         mediaBackground.setRenderEffect(null)
         mediaBackground.colorFilter = null
         mediaScrim.visibility = View.GONE
@@ -1254,12 +1260,20 @@ class MediaViewController @VisibleForTesting internal constructor(
         } else if (!shouldShow && scrimState == STATE_SCRIM_VISIBLE) {
             if (dismissingKeyguard || hideDelayJob?.isActive == true) return
             hideDelayJob = coroutineScope.launch {
-                delay(MEDIA_HIDE_DELAY_MS)
+                // Match the keyguard media panel's metadata grace while it is open.
+                // Keyguard and screen-off callbacks still clear immediately.
+                delay(if (expandedMusicOpen) 280L else MEDIA_HIDE_DELAY_MS)
                 if (!shouldShowMediaArt() && scrimState == STATE_SCRIM_VISIBLE) {
                     cleanupResources(true)
                 }
             }
         } else if (shouldShow && scrimState == STATE_SCRIM_VISIBLE) {
+            maybeLoadHighResArtwork()
+            // A cover received while playback was buffering may not have rendered yet.
+            if (expandedMusicOpen && appliedArtworkSource !== effectiveArtworkDrawable &&
+                mediaArtJob?.isActive != true) {
+                updateMediaArt()
+            }
             updateAodAlpha()
         }
     }
