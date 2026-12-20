@@ -95,6 +95,7 @@ import com.android.systemui.globalactions.GlobalActionsDialogLite.LockDownAction
 import com.android.systemui.globalactions.GlobalActionsDialogLite.LongPressAction
 import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartAction
 import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartBootloaderAction
+import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartFastbootAction
 import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartRecoveryAction
 import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartSystemAction
 import com.android.systemui.globalactions.GlobalActionsDialogLite.RestartSystemUIAction
@@ -110,6 +111,7 @@ import lineageos.providers.LineageSettings
 private enum class GlobalActionsView {
     MAIN,
     EXTRA_ACTIONS,
+    RESTART_CHOICE,
     RESTART_OPTIONS,
     USERS,
     CONFIRMATION
@@ -392,6 +394,17 @@ private fun GlobalActionsScreen(
     val extraRestartActions = availableRestartActions.filter {
         it !is RestartSystemAction && it != systemUi && it != recovery
     }
+    val restartSystem = availableRestartActions.filterIsInstance<RestartSystemAction>()
+        .firstOrNull() ?: restart
+    val bootloader = availableRestartActions.filterIsInstance<RestartBootloaderAction>()
+        .firstOrNull()
+    val fastbootd = availableRestartActions.filterIsInstance<RestartFastbootAction>()
+        .firstOrNull()
+    // Keep the four standard targets in a stable 2x2 layout. Any other configured
+    // target (e.g. Download) remains reachable from the first restart menu.
+    val gridRestartActions = listOfNotNull(restartSystem, recovery, bootloader, fastbootd)
+    val gridRestartChoices = listOfNotNull(systemUi, restartSystem, recovery) +
+        extraRestartActions.filter { it != bootloader && it != fastbootd }
 
     LaunchedEffect(visibleState.isIdle, exiting) {
         if (exiting && visibleState.isIdle) realDismiss()
@@ -412,7 +425,8 @@ private fun GlobalActionsScreen(
         availableRestartActions.any { it !is RestartSystemAction }
     }
     LaunchedEffect(hasRestartOptions, currentView) {
-        if (!hasRestartOptions && currentView == GlobalActionsView.RESTART_OPTIONS) {
+        if (!hasRestartOptions && (currentView == GlobalActionsView.RESTART_OPTIONS ||
+                currentView == GlobalActionsView.RESTART_CHOICE)) {
             currentView = GlobalActionsView.MAIN
             confirmation = null
         }
@@ -423,10 +437,12 @@ private fun GlobalActionsScreen(
             when {
                 confirmation != null -> confirmation = null
                 currentView != GlobalActionsView.MAIN -> {
-                    currentView = if (currentView == GlobalActionsView.USERS && sliderStyle) {
-                        GlobalActionsView.EXTRA_ACTIONS
-                    } else {
-                        GlobalActionsView.MAIN
+                    currentView = when {
+                        currentView == GlobalActionsView.USERS && sliderStyle ->
+                            GlobalActionsView.EXTRA_ACTIONS
+                        currentView == GlobalActionsView.RESTART_OPTIONS &&
+                            !sliderStyle && hasRestartOptions -> GlobalActionsView.RESTART_CHOICE
+                        else -> GlobalActionsView.MAIN
                     }
                 }
                 else -> startExit()
@@ -446,7 +462,8 @@ private fun GlobalActionsScreen(
                 if (!hasRestartOptions) {
                     confirmation = action
                 } else {
-                    currentView = GlobalActionsView.RESTART_OPTIONS
+                    currentView = if (sliderStyle) GlobalActionsView.RESTART_OPTIONS
+                        else GlobalActionsView.RESTART_CHOICE
                 }
             }
             is UsersAction -> currentView = GlobalActionsView.USERS
@@ -493,39 +510,75 @@ private fun GlobalActionsScreen(
                                     is ShutDownAction -> R.string.power_menu_slide_to_power_off
                                     is RestartRecoveryAction -> R.string.power_menu_slide_to_recovery
                                     is RestartBootloaderAction -> R.string.power_menu_slide_to_bootloader
+                                    is RestartFastbootAction -> R.string.power_menu_slide_to_fastbootd
                                     else -> R.string.power_menu_slide_to_restart
                                 }),
                                 icon = when (action) {
                                     is ShutDownAction -> Icons.Rounded.PowerSettingsNew
                                     is RestartRecoveryAction -> Icons.Rounded.MedicalServices
                                     is RestartBootloaderAction -> Icons.Rounded.Settings
+                                    is RestartFastbootAction -> Icons.Rounded.Adb
                                     else -> Icons.Rounded.Refresh
                                 },
                                 color = VividRed,
                                 onConfirm = {
-                                    if (confirmation == action) performAction(action)
+                                    if (confirmation == action && !exiting) {
+                                        // The Java callback also revalidates the active user,
+                                        // action availability and advanced restart policy.
+                                        if (action in restartActions && !advancedRestartAvailable) {
+                                            confirmation = null
+                                        } else {
+                                            performAction(action)
+                                        }
+                                    }
                                 },
                                 onCancel = dismissOrGoBack,
                                 blurEnabled = blurEnabled
                             )
                         }
-                        GlobalActionsView.RESTART_OPTIONS -> {
-                            val rebootChoices = when {
-                                sliderStyle -> extraRestartActions
-                                availableRestartActions.any { it is RestartSystemAction } ->
-                                    availableRestartActions
-                                else -> listOfNotNull(restart) + availableRestartActions
-                            }
+                        GlobalActionsView.RESTART_CHOICE -> {
                             RestartChoiceMenu(
-                                actions = rebootChoices,
+                                actions = gridRestartChoices,
+                                systemSubmenuAction = restartSystem,
                                 onActionClick = { action ->
-                                    if (isActive(screen) && action in rebootChoices) {
-                                        confirmation = action
+                                    if (isActive(screen) && hasRestartOptions &&
+                                            action in gridRestartChoices && action.isEnabled()) {
+                                        if (action == restartSystem) {
+                                            currentView = GlobalActionsView.RESTART_OPTIONS
+                                        } else {
+                                            confirmation = action
+                                        }
                                     }
                                 },
                                 onBack = dismissOrGoBack,
                                 blurEnabled = blurEnabled
                             )
+                        }
+                        GlobalActionsView.RESTART_OPTIONS -> {
+                            if (sliderStyle) {
+                                RestartChoiceMenu(
+                                    actions = extraRestartActions,
+                                    onActionClick = { action ->
+                                        if (isActive(screen) && action in extraRestartActions) {
+                                            confirmation = action
+                                        }
+                                    },
+                                    onBack = dismissOrGoBack,
+                                    blurEnabled = blurEnabled
+                                )
+                            } else {
+                                RestartOptionsGrid(
+                                    actions = gridRestartActions,
+                                    onActionClick = { action ->
+                                        if (isActive(screen) && hasRestartOptions &&
+                                                action in gridRestartActions && action.isEnabled()) {
+                                            confirmation = action
+                                        }
+                                    },
+                                    onBack = dismissOrGoBack,
+                                    blurEnabled = blurEnabled
+                                )
+                            }
                         }
                         GlobalActionsView.USERS -> ActionMenu(
                             title = stringResource(R.string.global_action_users),
@@ -620,7 +673,8 @@ private fun RestartChoiceMenu(
     actions: List<Action>,
     onActionClick: (Action) -> Unit,
     onBack: () -> Unit,
-    blurEnabled: Boolean = false
+    blurEnabled: Boolean = false,
+    systemSubmenuAction: Action? = null
 ) {
     Surface(
         modifier = Modifier
@@ -649,7 +703,15 @@ private fun RestartChoiceMenu(
 
             actions.forEachIndexed { index, action ->
                 if (index > 0) Spacer(Modifier.height(12.dp))
-                val choice = restartChoice(action)
+                val choice = if (action == systemSubmenuAction) {
+                    RestartChoice(
+                        Icons.Rounded.PowerSettingsNew,
+                        R.string.power_menu_choice_restart_system,
+                        R.string.power_menu_choice_restart_system_description
+                    )
+                } else {
+                    restartChoice(action)
+                }
                 RestartChoiceRow(
                     icon = choice.icon,
                     label = stringResource(choice.label),
@@ -671,6 +733,102 @@ private fun RestartChoiceMenu(
                 modifier = Modifier.height(44.dp)
             ) {
                 Text(stringResource(R.string.cancel))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestartOptionsGrid(
+    actions: List<Action>,
+    onActionClick: (Action) -> Unit,
+    onBack: () -> Unit,
+    blurEnabled: Boolean
+) {
+    val context = LocalContext.current
+    val haptic = rememberHapticClick()
+    Surface(
+        modifier = Modifier
+            .width(340.dp)
+            .padding(16.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .pointerInput(Unit) { detectTapGestures { } },
+        shape = RoundedCornerShape(32.dp),
+        color = menuCardColor(blurEnabled),
+        tonalElevation = if (blurEnabled) 0.dp else 6.dp,
+        shadowElevation = if (blurEnabled) 0.dp else 8.dp,
+        border = menuCardBorder(blurEnabled)
+    ) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.power_menu_restart_options),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(4.dp))
+            actions.chunked(2).forEach { rowActions ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowActions.forEach { action ->
+                        val choice = restartChoice(action)
+                        Surface(
+                            enabled = action.isEnabled(),
+                            onClick = {
+                                haptic()
+                                onActionClick(action)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 100.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            color = menuRowColor(blurEnabled)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = choice.icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = if (action is RestartAction || action is RestartSystemAction)
+                                        stringResource(R.string.global_action_restart_system)
+                                    else getActionLabel(action, context),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                    if (rowActions.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            TextButton(
+                onClick = {
+                    haptic()
+                    onBack()
+                },
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = menuRowColor(blurEnabled)
+                ),
+                modifier = Modifier.height(44.dp)
+            ) {
+                Text(stringResource(R.string.power_menu_restart_back))
             }
         }
     }

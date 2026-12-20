@@ -968,7 +968,13 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         if (mUsersItems.isEmpty()) {
             actions.removeIf(action -> action instanceof UsersAction);
         }
-        final List<Action> restartActions = new ArrayList<>(mRestartItems);
+        final List<Action> restartActions = sliderStyle
+                ? new ArrayList<>(mRestartItems)
+                : getComposeGridRestartActions(
+                        SystemProperties.getBoolean("ro.boot.dynamic_partitions", false)
+                                || SystemProperties.getBoolean(
+                                        "ro.boot.dynamic_partitions_retrofit", false)
+                                || SystemProperties.getBoolean("ro.build.dynamic_partitions", false));
         final Context userContext = mUserTracker.getUserContext();
         final int userId = userContext.getUserId();
 
@@ -995,6 +1001,30 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 sliderStyle);
         dialog.setOnDismissListener(this);
         return dialog;
+    }
+
+    // The Compose grid exposes the standard advanced reboot targets even when the
+    // device overlay omits one. Do not change the legacy or vertical slider action lists.
+    @VisibleForTesting
+    List<Action> getComposeGridRestartActions(boolean supportsFastbootd) {
+        List<Action> actions = new ArrayList<>(mRestartItems);
+        if (actions.stream().noneMatch(action -> action instanceof RestartSystemAction)) {
+            addIfShouldShowAction(actions, new RestartSystemAction());
+        }
+        if (actions.stream().noneMatch(action -> action instanceof RestartSystemUIAction)) {
+            addIfShouldShowAction(actions, new RestartSystemUIAction());
+        }
+        if (actions.stream().noneMatch(action -> action instanceof RestartRecoveryAction)) {
+            addIfShouldShowAction(actions, new RestartRecoveryAction());
+        }
+        if (actions.stream().noneMatch(action -> action instanceof RestartBootloaderAction)) {
+            addIfShouldShowAction(actions, new RestartBootloaderAction());
+        }
+        if (supportsFastbootd
+                && actions.stream().noneMatch(action -> action instanceof RestartFastbootAction)) {
+            addIfShouldShowAction(actions, new RestartFastbootAction());
+        }
+        return actions;
     }
 
     private ActionsDialogLite createLegacyDialog(Context context) {
