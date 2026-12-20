@@ -213,6 +213,12 @@ public interface QS extends FragmentBase {
 
     default void setPanelSwipeProgress(float progress) {}
 
+    /** Scroll offset of the separate notification shade, in pixels. */
+    default void setNotificationShadeScrollY(int scrollY) {}
+
+    /** Portion of the separate notification media header already scrolled away. */
+    default int getNotificationShadeScrollOffset() { return 0; }
+
     default void setQsExpansionFromLeft(boolean fromLeft) {}
 
     /**

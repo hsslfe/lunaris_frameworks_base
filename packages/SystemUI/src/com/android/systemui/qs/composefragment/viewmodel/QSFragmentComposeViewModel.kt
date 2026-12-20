@@ -212,6 +212,11 @@ constructor(
     // This is important for `QuickSettingsControllerImpl.mMinExpansionHeight` to detect a "change".
     var qqsHeight by mutableStateOf(1)
 
+    var notificationShadeScrollY by mutableStateOf(0)
+    var notificationShadeMediaHeight by mutableStateOf(0)
+    val notificationShadeScrollOffset: Int
+        get() = notificationShadeScrollY.coerceIn(0, notificationShadeMediaHeight.coerceAtLeast(0))
+
     var qsScrollHeight by mutableStateOf(0)
 
     val heightDiff: Int
