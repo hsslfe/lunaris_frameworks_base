@@ -16,6 +16,8 @@
 package com.android.systemui.navigationbar.gestural
 
 import android.content.Context
+import com.android.settingslib.backarrow.BackArrowSettings
+import com.android.systemui.tuner.TunerService
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Paint
@@ -97,6 +99,7 @@ constructor(
     private val configurationController: ConfigurationController,
     latencyTracker: LatencyTracker,
     private val interactionJankMonitor: InteractionJankMonitor,
+    private val tuner: TunerService,
 ) : ViewController<BackPanel>(BackPanel(context, latencyTracker)), NavigationEdgeBackPlugin {
 
     @AssistedFactory
@@ -253,7 +256,16 @@ constructor(
     private var fullyStretchedThreshold = 0f
 
     /** Used for initialization and configuration changes */
+    private val arrowTunable = TunerService.Tunable { key, value ->
+        when (key) {
+            BackArrowSettings.KEY -> mView.setArrowOptions(value)
+            android.provider.Settings.Secure.SHOW_BACK_GESTURE_BACKGROUND ->
+                mView.setBackgroundEnabled(value != "0")
+        }
+    }
+
     private fun updateConfiguration() {
+        mView.refreshPalette()
         params.update(resources)
         mView.updateArrowPaint(params.arrowThickness)
         minFlingDistance = viewConfiguration.scaledTouchSlop * 3
@@ -272,6 +284,9 @@ constructor(
 
     override fun onViewAttached() {
         updateConfiguration()
+        mView.edgePanelParams = params
+        tuner.addTunable(arrowTunable, BackArrowSettings.KEY,
+            android.provider.Settings.Secure.SHOW_BACK_GESTURE_BACKGROUND)
         updateArrowDirection(configurationController.isLayoutRtl)
         updateArrowState(GestureState.GONE, force = true)
         updateRestingArrowDimens()
@@ -300,6 +315,7 @@ constructor(
     }
 
     override fun onViewDetached() {
+        tuner.removeTunable(arrowTunable)
         configurationController.removeCallback(configurationListener)
     }
 
@@ -308,6 +324,7 @@ constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelAllPendingAnimations()
+                mView.pullDistance = 0f
                 startX = event.x
                 startY = event.y
 
@@ -521,6 +538,7 @@ constructor(
         // Compared to last time, how far we moved in the x direction. If <0, we are moving closer
         // to the edge. If >0, we are moving further from the edge
         val xDelta = xTranslation - previousXTranslation
+        mView.pullDistance = xTranslation
         previousXTranslation = xTranslation
 
         if (abs(xDelta) > 0) {
@@ -990,6 +1008,9 @@ constructor(
 
         previousState = currentState
         currentState = newState
+        mView.committing = newState == GestureState.COMMITTED || newState == GestureState.FLUNG
+        mView.setArmed(newState == GestureState.ACTIVE || mView.committing,
+            newState == GestureState.GONE || newState == GestureState.ENTRY)
 
         // First, update the jank tracker
         when (currentState) {

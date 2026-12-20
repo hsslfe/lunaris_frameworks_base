@@ -62,6 +62,7 @@ class BackPanelControllerTest : SysuiTestCase() {
     private lateinit var testableLooper: TestableLooper
     private var triggerThreshold: Float = 0.0f
     private val touchSlop = ViewConfiguration.get(context).scaledEdgeSlop
+    @Mock private lateinit var tuner: com.android.systemui.tuner.TunerService
     @Mock private lateinit var vibratorHelper: VibratorHelper
     @Mock private lateinit var windowManager: WindowManager
     @Mock private lateinit var configurationController: ConfigurationController
@@ -86,6 +87,7 @@ class BackPanelControllerTest : SysuiTestCase() {
                 configurationController,
                 latencyTracker,
                 interactionJankMonitor,
+                tuner,
             )
         mBackPanelController.setLayoutParams(layoutParams)
         mBackPanelController.setBackCallback(backCallback)
