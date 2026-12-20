@@ -41,6 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,8 +54,6 @@ import com.android.systemui.statusbar.featurepods.popups.ui.compose.LocalLunaris
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.LunarisBarSurface
 import kotlinx.coroutines.delay
 
-data class LyricLine(val timestampMs: Long, val text: String)
-
 @Composable
 fun LyricsCard(
     model: MediaControlChipModel,
@@ -62,10 +63,9 @@ fun LyricsCard(
     val syncedLyrics = model.syncedLyrics
     val plainLyrics = model.lyrics
 
-    val lyricLines =
-        remember(syncedLyrics) {
-            if (syncedLyrics.isNullOrBlank()) emptyList() else parseLrc(syncedLyrics)
-        }
+    // Consume the same parsed cues as the status bar and Now Playing.
+    val lyricLines = model.lyricLines
+    val hasWordTiming = remember(lyricLines) { lyricLines.any { it.words.isNotEmpty() } }
 
     val settings = LocalLunarisBarState.current.settings
     var positionMs by
@@ -88,7 +88,7 @@ fun LyricsCard(
                         ((SystemClock.elapsedRealtime() - start) * model.playbackSpeed).toLong()
                     else 0L
             if (!model.isPlaying) break
-            delay(200)
+            delay(if (hasWordTiming) 80L else 200L)
         } while (true)
     }
     val colors = LocalLunarisBarColors.current
@@ -138,9 +138,45 @@ fun LyricsCard(
                     val scale = if (isActive) 1.1f else 0.9f
                     val fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
 
+                    val lineColor = if (isActive) colors.accent else colors.content
+                    val displayedText = buildAnnotatedString {
+                        // Preserve the original spacing and punctuation; word timing
+                        // only changes styling, never the source text.
+                        val original = line.text.orEmpty()
+                        if (isActive && line.words.isNotEmpty()) {
+                            var cursor = 0
+                            for (word in line.words) {
+                                val wordText = word.text.orEmpty()
+                                if (wordText.isEmpty()) continue
+                                val start = original.indexOf(wordText, cursor)
+                                if (start < 0) continue
+                                append(original.substring(cursor, start))
+                                val end = start + wordText.length
+                                val wordColor = when {
+                                    positionMs < word.beginMs -> colors.content.copy(alpha = 0.45f)
+                                    positionMs <= word.endMs -> colors.accent
+                                    else -> colors.content
+                                }
+                                withStyle(SpanStyle(color = wordColor)) { append(original.substring(start, end)) }
+                                cursor = end
+                            }
+                            append(original.substring(cursor))
+                        } else {
+                            append(original)
+                        }
+                        val translation = line.translation
+                        if (!translation.isNullOrBlank()) {
+                            append('\n')
+                            withStyle(SpanStyle(fontSize = (13.sp * scale),
+                                fontWeight = FontWeight.Normal, color = colors.content.copy(alpha = 0.8f))) {
+                                append(translation)
+                            }
+                        }
+                    }
+
                     Text(
-                        text = line.text,
-                        color = if (isActive) colors.accent else colors.content,
+                        text = displayedText,
+                        color = lineColor,
                         fontSize = (16.sp * scale),
                         fontWeight = fontWeight,
                         textAlign = TextAlign.Start,
@@ -176,23 +212,3 @@ fun LyricsCard(
     }
 }
 
-private fun parseLrc(lrcText: String): List<LyricLine> {
-    val lines = mutableListOf<LyricLine>()
-    val pattern = Regex("\\[(\\d+):(\\d+)(?:[.:](\\d+))?\\](.*)")
-    lrcText.split("\n").forEach { lineStr ->
-        val match = pattern.matchEntire(lineStr.trim())
-        if (match != null) {
-            val min =
-                match.groupValues[1].toLongOrNull()?.takeIf { it < Long.MAX_VALUE / 60000L }
-                    ?: return@forEach
-            val sec = match.groupValues[2].toLongOrNull()?.takeIf { it < 60L } ?: return@forEach
-            val fracMs = match.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
-            val timestampMs = (min * 60 + sec) * 1000L + fracMs
-            val text = match.groupValues[4].trim()
-            if (text.isNotEmpty() || lines.isNotEmpty()) {
-                lines.add(LyricLine(timestampMs, text))
-            }
-        }
-    }
-    return lines.sortedBy { it.timestampMs }
-}

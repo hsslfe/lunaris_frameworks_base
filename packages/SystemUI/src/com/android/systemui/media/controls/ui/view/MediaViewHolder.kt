@@ -36,6 +36,7 @@ import com.android.systemui.FontStyles.GSF_LABEL_MEDIUM
 import com.android.systemui.FontStyles.GSF_TITLE_MEDIUM
 import com.android.systemui.FontStyles.GSF_TITLE_MEDIUM_EMPHASIZED
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.shared.MediaSeekBarSettings
 import com.android.systemui.res.R
 import com.android.systemui.surfaceeffects.loadingeffect.LoadingEffectView
 import com.android.systemui.surfaceeffects.ripple.MultiRippleView
@@ -88,6 +89,7 @@ class MediaViewHolder constructor(itemView: View) {
             (seekBar as? GlowingSeekBar)?.setArtwork(value)
             (seekBar as? CometTrailSeekBar)?.setArtwork(value)
             (seekBar as? CosSeekBar)?.setArtwork(value)
+            (seekBar as? ArtworkStyleSeekBar)?.setArtwork(value)
         }
     // These views are only shown while the user is actively scrubbing
     val scrubbingElapsedTimeView: TextView =
@@ -117,13 +119,16 @@ class MediaViewHolder constructor(itemView: View) {
     }
 
     fun refreshSeekBarStyle(): Boolean {
-        val style = MediaSeekBarStyle.read(player.context)
+        val style = MediaSeekBarSettings.read(player.context).let {
+            if (it == MediaSeekBarStyle.PLAIN) MediaSeekBarStyle.DEFAULT else it
+        }
         val currentStyle = when (seekBar) {
             is WaveformSeekBar -> MediaSeekBarStyle.WAVEFORM
             is GradientWaveSeekBar -> MediaSeekBarStyle.GRADIENT_WAVE
             is GlowingSeekBar -> MediaSeekBarStyle.GLOWING
             is CometTrailSeekBar -> MediaSeekBarStyle.COMET_TRAIL
             is CosSeekBar -> MediaSeekBarStyle.COS
+            is ArtworkStyleSeekBar -> (seekBar as ArtworkStyleSeekBar).style
             else -> MediaSeekBarStyle.DEFAULT
         }
         if (currentStyle == style) return false
@@ -136,7 +141,10 @@ class MediaViewHolder constructor(itemView: View) {
             MediaSeekBarStyle.GLOWING -> GlowingSeekBar(player.context)
             MediaSeekBarStyle.COMET_TRAIL -> CometTrailSeekBar(player.context)
             MediaSeekBarStyle.COS -> CosSeekBar(player.context)
-            MediaSeekBarStyle.DEFAULT -> SeekBar(player.context, null, 0, R.style.MediaPlayer_ProgressBar)
+            MediaSeekBarStyle.DUAL_TONE_GLASS,
+            MediaSeekBarStyle.SOFT_GRADIENT,
+            MediaSeekBarStyle.SEGMENTED_BARS -> ArtworkStyleSeekBar(player.context, style)
+            MediaSeekBarStyle.PLAIN, MediaSeekBarStyle.DEFAULT -> SeekBar(player.context, null, 0, R.style.MediaPlayer_ProgressBar)
         }.apply {
             id = oldBar.id
             layoutParams = oldBar.layoutParams
@@ -163,6 +171,7 @@ class MediaViewHolder constructor(itemView: View) {
             if (this is GlowingSeekBar) setArtwork(seekBarArtwork)
             if (this is CometTrailSeekBar) setArtwork(seekBarArtwork)
             if (this is CosSeekBar) setArtwork(seekBarArtwork)
+            if (this is ArtworkStyleSeekBar) setArtwork(seekBarArtwork)
             if (this is WaveformSeekBar) {
                 progressTintList?.defaultColor?.let { setWaveformColor(it) }
                 thumbTintList?.defaultColor?.let { setThumbColor(it) }

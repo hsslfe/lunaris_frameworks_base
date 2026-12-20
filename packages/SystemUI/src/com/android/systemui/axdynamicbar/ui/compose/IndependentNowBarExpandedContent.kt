@@ -92,6 +92,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -114,6 +115,10 @@ import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.systemui.media.controls.shared.MediaSeekBarSettings
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
 import com.android.systemui.axdynamicbar.shared.IslandActions
 import com.android.systemui.common.shared.colors.SurfaceEffectColors
 import com.android.systemui.common.ui.drawable.CosTileBorderDrawable
@@ -405,6 +410,15 @@ private fun KeyguardMediaPanel(
     interactor: IslandActions,
     modifier: Modifier,
 ) {
+    val context = LocalContext.current
+    val styleKey = MediaSeekBarStyle.NOW_BAR_SETTING
+    val seekBarStyle by remember(context) {
+        MediaSeekBarSettings.observe(context, styleKey)
+    }.collectAsStateWithLifecycle(
+        initialValue = remember(context) { MediaSeekBarSettings.read(context, styleKey) }
+    )
+    // Reserve the same space during transient metadata gaps between songs.
+    val seekHeight = if (seekBarStyle == MediaSeekBarStyle.DEFAULT) SpaceSection else 34.dp
     val artworkFrame = rememberKeyguardMediaArtwork(event)
     val colors = rememberMediaColors(event.copy(albumArt = artworkFrame.drawable), useAlbumArt = true)
     val motionScheme = MaterialTheme.motionScheme
@@ -663,7 +677,7 @@ private fun KeyguardMediaPanel(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(SpaceSection)
+                                    .height(seekHeight)
                                     .pointerInput(interactor, event.track, event.artist, event.duration) {
                                         detectTapGestures { offset ->
                                             val f = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
@@ -692,13 +706,27 @@ private fun KeyguardMediaPanel(
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                LinearWavyProgressIndicator(
-                                    progress = { seekProgress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = colors.accent,
-                                    trackColor = colors.accent.copy(alpha = AlphaSubtle),
-                                    amplitude = { if (event.isPlaying) 1f else 0f },
-                                )
+                                if (seekBarStyle == MediaSeekBarStyle.DEFAULT) {
+                                    LinearWavyProgressIndicator(
+                                        progress = { seekProgress },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = colors.accent,
+                                        trackColor = colors.accent.copy(alpha = AlphaSubtle),
+                                        amplitude = { if (event.isPlaying) 1f else 0f },
+                                    )
+                                } else {
+                                    // The parent handles taps and drags, including seek on release.
+                                    StyledMediaSeekBar(
+                                        style = seekBarStyle,
+                                        artwork = artworkFrame.drawable,
+                                        positionMs = displayMs,
+                                        durationMs = event.duration,
+                                        isPlaying = event.isPlaying,
+                                        isScrubbing = isSeeking,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentColor = colors.accent.toArgb(),
+                                    )
+                                }
                             }
 
                             Spacer(Modifier.height(SpaceXs))
@@ -722,7 +750,7 @@ private fun KeyguardMediaPanel(
                             // a metadata gap. This is invisible, not seekable,
                             // and keeps Now Bar artwork, controls and card still.
                             Spacer(Modifier.height(SpaceMd))
-                            Spacer(Modifier.height(SpaceSection))
+                            Spacer(Modifier.height(seekHeight))
                             Spacer(Modifier.height(SpaceXs))
                             Row(
                                 modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
