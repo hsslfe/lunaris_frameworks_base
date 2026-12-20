@@ -272,15 +272,12 @@ public class KeyguardSecurityContainerController extends ViewController<Keyguard
                 // Force a garbage collection in an attempt to erase any lockscreen password left in
                 // memory. Do it asynchronously with a 5-sec delay to avoid making the keyguard
                 // dismiss animation janky.
-                ThreadUtils.postOnBackgroundThread(() -> {
-                    try {
-                        Thread.sleep(5000);
-                    } catch (InterruptedException ignored) {
-                    }
-                    System.gc();
-                    System.runFinalization();
-                    System.gc();
-                });
+                ThreadUtils.getUiThreadHandler().postDelayed(
+                        () -> ThreadUtils.postOnBackgroundThread(() -> {
+                            System.gc();
+                            System.runFinalization();
+                            System.gc();
+                        }), 5000);
             } else {
                 SysUiStatsLog.write(SysUiStatsLog.KEYGUARD_BOUNCER_PASSWORD_ENTERED,
                         SysUiStatsLog.KEYGUARD_BOUNCER_PASSWORD_ENTERED__RESULT__FAILURE,
