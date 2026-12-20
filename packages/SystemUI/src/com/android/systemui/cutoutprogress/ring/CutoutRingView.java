@@ -42,6 +42,7 @@ import android.view.animation.AnimationUtils;
 import android.view.animation.LinearInterpolator;
 
 import com.android.systemui.cutoutprogress.CutoutProgressSettings;
+import com.android.systemui.cutoutprogress.NotchIslandVisibility;
 
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -637,8 +638,32 @@ public final class CutoutRingView extends View {
         refreshMetrics();
     }
 
+    private boolean mRingVisible;
+
+    private boolean waitForDecoration() {
+        if (!mRingVisible || !NotchIslandVisibility.waitingForOverlay(NotchIslandVisibility.RING)) {
+            return false;
+        }
+        postInvalidateOnAnimation();
+        return true;
+    }
+
+    private void reportRing(boolean visible) {
+        if (mRingVisible == visible) return;
+        mRingVisible = visible;
+        NotchIslandVisibility.setRingVisible(visible);
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        if (!visible) reportRing(false);
+        else invalidate();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
+        reportRing(false);
         super.onDetachedFromWindow();
         mDisplayManager.unregisterDisplayListener(mDisplayListener);
         removeCallbacks(mBurnInHide);
@@ -812,11 +837,16 @@ public final class CutoutRingView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         updateChargingPulse();
-        if (!mHasCutout) return;
+        if (!mHasCutout) {
+            reportRing(false);
+            return;
+        }
 
         canvas.translate(-mWindowBounds.left, -mWindowBounds.top);
 
         if (mAnim.isErrorAnimating) {
+            reportRing(true);
+            if (waitForDecoration()) return;
             computeArcBounds();
             mRenderer.updateBounds(mArcBounds);
             mErrorPaint.setAlpha((int)(mAnim.errorAlpha * 255));
@@ -848,7 +878,10 @@ public final class CutoutRingView extends View {
         boolean showMusicRing = mMusicPlaying && !shouldDraw
                 && !showCharging && !showBatteryIndicator;
 
-        if (!shouldDraw && !showCharging && !showBatteryIndicator && !showMusicRing) return;
+        boolean active = shouldDraw || showCharging || showBatteryIndicator || showMusicRing;
+        reportRing(active && ((sCfgBgRing && sCfgBgOpacity > 0)
+                || (showMusicRing ? sCfgMusicOpacity > 0 && mMusicFraction > 0 : sCfgOpacity > 0)));
+        if (!active || waitForDecoration()) return;
 
         if (!shouldDraw) {
             if (showCharging) {
