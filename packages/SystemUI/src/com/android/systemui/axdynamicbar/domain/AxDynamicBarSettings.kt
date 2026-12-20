@@ -52,6 +52,7 @@ class AxDynamicBarSettings @Inject constructor(
         private const val DEFAULT_COLOROS_DIM_AMOUNT = 75
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
+        const val KEY_STATUS_BAR_BLUR = "ax_dynamic_bar_status_bar_blur"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
     }
 
@@ -85,6 +86,9 @@ class AxDynamicBarSettings @Inject constructor(
     private val _seekBarStyle = MutableStateFlow(MediaSeekBarStyle.DEFAULT)
     val seekBarStyle: StateFlow<MediaSeekBarStyle> = _seekBarStyle.asStateFlow()
     
+    private val _statusBarBlur = MutableStateFlow(true)
+    val statusBarBlur: StateFlow<Boolean> = _statusBarBlur.asStateFlow()
+
     private val _chipStyle = MutableStateFlow(0)
     val chipStyle: StateFlow<Int> = _chipStyle.asStateFlow()
 
@@ -179,6 +183,12 @@ class AxDynamicBarSettings @Inject constructor(
             UserHandle.USER_ALL,
         )
         secureSettings.registerContentObserverForUserSync(
+            KEY_STATUS_BAR_BLUR,
+            false,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
+        secureSettings.registerContentObserverForUserSync(
             KEY_CHIP_STYLE,
             false,
             settingsObserver,
@@ -259,6 +269,8 @@ class AxDynamicBarSettings @Inject constructor(
             secureSettings.getIntForUser(KEY_KEYGUARD_MUSIC_PILL_ENABLED, 0, UserHandle.USER_CURRENT) == 1
         _isKeyguardColorOsStyleEnabled.value =
             secureSettings.getIntForUser(KEY_KEYGUARD_COLOROS_STYLE, 0, UserHandle.USER_CURRENT) == 1
+        _statusBarBlur.value =
+            secureSettings.getIntForUser(KEY_STATUS_BAR_BLUR, 1, UserHandle.USER_CURRENT) == 1
         _chipStyle.value =
             secureSettings.getIntForUser(KEY_CHIP_STYLE, 0, UserHandle.USER_CURRENT)
         _seekBarStyle.value = MediaSeekBarStyle.read(context, userTracker.userId)
