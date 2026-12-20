@@ -129,6 +129,7 @@ private constructor(
                 systemIconsPopupController?.showPopup(
                     endSideContainer,
                     atBottom = atBottom,
+                    fromLeft = intent.getBooleanExtra("from_left", false),
                 )
             }
         }
