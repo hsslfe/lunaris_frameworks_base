@@ -2183,7 +2183,13 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         public View getView(int position, View convertView, ViewGroup parent) {
             Action action = getItem(position);
             View view = action.create(mContext, convertView, parent, LayoutInflater.from(mContext));
-            view.setOnClickListener(v -> onClickItem(position));
+            view.setOnClickListener(v -> {
+                if (action instanceof RestartAction
+                        && parent instanceof GlobalActionsBlurConstraintLayout) {
+                    ((GlobalActionsBlurConstraintLayout) parent).setRestartOrigin(v);
+                }
+                onClickItem(position);
+            });
             if (action instanceof LongPressAction) {
                 view.setOnLongClickListener(v -> onLongClickItem(position));
             }
@@ -3842,6 +3848,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         private void animateMenuChange(MultiListAdapter adapter, float startTranslationX) {
             if (mSpringEntrance != null) mSpringEntrance.end();
             resetMenuTransition();
+            ViewGroup previous = findViewById(R.id.list);
+            boolean animate = motionEnabled();
+            if (previous instanceof GlobalActionsBlurConstraintLayout) {
+                ((GlobalActionsBlurConstraintLayout) previous).changeMenu(animate);
+            }
             mGlobalActionsLayout.setAdapter(adapter);
             mGlobalActionsLayout.updateList();
 
@@ -3851,7 +3862,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             }
             int duration = getContext().getResources().getInteger(
                     R.integer.config_activityShortDur);
-            if (adapter == mRestartOptionsAdapter && motionEnabled()) {
+            if (animate) {
                 startSubmenuEntrance(list);
                 return;
             }

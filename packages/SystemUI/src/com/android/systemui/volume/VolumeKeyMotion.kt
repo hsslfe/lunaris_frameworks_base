@@ -13,13 +13,11 @@ import kotlinx.coroutines.awaitCancellation
 
 /** CommandQueue and panel attachment callbacks both run on the main thread. */
 internal object VolumeKeyMotion : CommandQueue.Callbacks {
-    private const val ATTACH_WINDOW_MS = 500L
     private const val LOST_UP_MS = 2200L
 
     private data class Press(
         val direction: Int,
         val downTime: Long,
-        var lastEvent: Long,
         var released: Boolean = false,
     )
 
@@ -39,19 +37,19 @@ internal object VolumeKeyMotion : CommandQueue.Callbacks {
                     // Repeats extend the hold without restarting the lift.
                     if (key == null || key.released || key.direction != direction ||
                         key.downTime != event.downTime) return
-                    key.lastEvent = event.eventTime
-                    panels.forEach { it.extendHold() }
+                    panels.forEach { it.repeatPress(direction) }
                     return
                 }
-                current = Press(direction, event.downTime, event.eventTime)
-                panels.forEach { it.press(direction) }
+                current = Press(direction, event.downTime)
+                panels.forEach { panel ->
+                    if (event.downTime > panel.attachedAt) panel.press(direction)
+                }
             }
             KeyEvent.ACTION_UP -> {
                 // A late release must not interrupt a newer press or a direction change.
                 if (key == null || key.released || key.direction != direction ||
                     key.downTime != event.downTime) return
                 key.released = true
-                key.lastEvent = event.eventTime
                 if (event.isCanceled) current = null
                 panels.forEach { it.release(event.isCanceled) }
             }
@@ -63,12 +61,8 @@ internal object VolumeKeyMotion : CommandQueue.Callbacks {
         val panel = Panel(view, applyOffset)
         panels.add(panel)
         try {
-            // The hardware event can arrive before the first frame of the dialog.
-            val key = current
-            if (key != null && SystemClock.uptimeMillis() - key.lastEvent <= ATTACH_WINDOW_MS) {
-                panel.press(key.direction)
-                if (key.released) panel.release()
-            }
+            // The key that opened the dialog is not a step. Its first repeat can
+            // still start a hold once the panel is on screen.
             awaitCancellation()
         } finally {
             panels.remove(panel)
@@ -77,31 +71,45 @@ internal object VolumeKeyMotion : CommandQueue.Callbacks {
     }
 
     private class Panel(private val view: View, private val applyOffset: (Float) -> Unit) {
+        val attachedAt = SystemClock.uptimeMillis()
         private val density = view.resources.displayMetrics.density
         private val timeout = Runnable { release() }
-        private val path = LightSpring()
+        private val path = VolumeKeyPath()
+        private var pressed = false
         private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             interpolator = LinearInterpolator()
             addUpdateListener {
-                applyOffset(density * path.sample(it.animatedFraction * it.duration))
+                val time = if (pressed) it.currentPlayTime.toFloat()
+                    else it.animatedFraction * it.duration
+                applyOffset(density * path.sample(time))
             }
         }
 
         fun press(direction: Int) {
             animator.cancel()
-            animator.duration = path.press(direction)
+            pressed = true
+            path.press(direction)
+            animator.repeatCount = ValueAnimator.INFINITE
+            animator.duration = 460L
             animator.start()
             extendHold()
         }
 
-        fun extendHold() {
+        fun repeatPress(direction: Int) {
+            if (pressed) extendHold() else press(direction)
+        }
+
+        private fun extendHold() {
             view.removeCallbacks(timeout)
             view.postDelayed(timeout, LOST_UP_MS)
         }
 
         fun release(canceled: Boolean = false) {
+            if (!pressed) return
+            pressed = false
             view.removeCallbacks(timeout)
             animator.cancel()
+            animator.repeatCount = 0
             animator.duration = path.release(canceled)
             animator.start()
         }
@@ -114,43 +122,48 @@ internal object VolumeKeyMotion : CommandQueue.Callbacks {
     }
 }
 
-/** Option 04. Distances are in dp and times in milliseconds. */
-internal class LightSpring {
+/** Rigid panel translation in dp. Key repeats keep a single continuous time base. */
+internal class VolumeKeyPath {
     private var offset = 0f
     private var start = 0f
-    private var target = 0f
+    private var direction = 0
+    private var peak = 0f
     private var returning = false
-    private var finishTap = false
+    private var shortTap = false
+    private var returnTime = 0f
+    private var elapsed = 0f
 
-    fun press(direction: Int): Long {
+    fun press(sign: Int) {
         start = offset
-        // Give a fresh tap a little room even when the previous lift is near its peak.
-        target = direction * (start * direction + 1.5f).coerceIn(7.3f, 10.5f)
+        direction = sign
+        peak = sign * (sign * start + 1.5f).coerceIn(7f, 13f)
         returning = false
-        return 1780L
+        elapsed = 0f
     }
 
-    fun release(canceled: Boolean = false): Long {
-        start = offset
+    fun release(canceled: Boolean): Long {
         returning = true
-        // Very short taps may have no rendered lift yet. Complete a short pulse
-        // instead of returning from zero or holding the panel in place.
-        finishTap = !canceled && start * target < 2f * kotlin.math.abs(target)
-        return if (finishTap) 960L else 800L
+        shortTap = !canceled && elapsed < 100f && offset * direction < 2f
+        start = offset
+        returnTime = if (elapsed < 240f) 296f else 390f
+        return (returnTime * 1.65f).toLong() + if (shortTap) 101L else 1L
     }
 
     fun sample(ms: Float): Float {
+        elapsed = ms
         offset = when {
             !returning -> {
-                val held = if (target < 0f) -9.5f else 9.5f
-                start + (target - start) * ease(ms / 350f) + (held - target) * ease(ms / 1780f)
+                val pulse = kotlin.math.sin(Math.PI * (ms - 200f) / 460.0).toFloat()
+                start + (peak - start) * ease(ms / 200f) +
+                    (12f * direction - peak) * ease((ms - 120f) / 520f) +
+                    direction * 3.4f * ease((ms - 200f) / 200f) * pulse * pulse
             }
-            finishTap && ms < 160f -> start + (target - start) * ease(ms / 160f)
+            shortTap && ms < 100f -> start + (peak - start) * ease(ms / 100f)
             else -> {
-                val elapsed = if (finishTap) ms - 160f else ms
-                val peak = if (finishTap) target else start
-                if (elapsed < 440f) peak * (1f - 1.115f * ease(elapsed / 440f))
-                else -0.115f * peak * (1f - ease((elapsed - 440f) / 360f))
+                val q = (ms - if (shortTap) 100f else 0f) / returnTime
+                val from = if (shortTap) peak else start
+                if (q < 1f) from * (1f - 1.06f * ease(q))
+                else -0.06f * from * (1f - ease((q - 1f) / .65f))
             }
         }
         return offset

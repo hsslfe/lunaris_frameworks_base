@@ -25,6 +25,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Point
 import android.os.SystemClock
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.AttributeSet
 import android.util.Log
 import android.view.View
@@ -37,6 +39,28 @@ import com.android.settingslib.Utils
 import com.android.systemui.surfaceeffects.ripple.GlowRippleShader
 import com.android.systemui.surfaceeffects.ripple.RippleShader
 import kotlin.math.roundToInt
+
+/** Compiled into both the Settings preview and SystemUI. Percentages scale duration. */
+object FingerprintMotion {
+    const val SPEED = "lunaris_fp_unlock_speed"
+    const val SHUFFLE = "lunaris_fp_unlock_shuffle"
+    const val QUICK = 80
+    const val NORMAL = 100
+    const val SLOW = 130
+
+    fun speed(context: Context): Int =
+        Settings.Secure.getIntForUser(context.contentResolver, SPEED, NORMAL, UserHandle.USER_CURRENT)
+            .takeIf { it == QUICK || it == SLOW } ?: NORMAL
+
+    fun shuffle(context: Context): Boolean =
+        Settings.Secure.getIntForUser(context.contentResolver, SHUFFLE, 0, UserHandle.USER_CURRENT) == 1
+
+    fun nextStyle(previous: Int): Int {
+        val count = GlowRippleShader.EFFECT_RAINBOW_GLOW + 1
+        if (previous !in 0 until count) return kotlin.random.Random.nextInt(count)
+        return (previous + kotlin.random.Random.nextInt(1, count)) % count
+    }
+}
 
 internal const val UNLOCK_RIPPLE_DURATION = 800L
 private const val RIPPLE_SPARKLE_STRENGTH: Float = 0.7f
@@ -341,6 +365,9 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         }
     }
 
+    private fun fingerprintDuration(base: Long) =
+        base * FingerprintMotion.speed(context) / FingerprintMotion.NORMAL
+
     /** Shared by biometric unlock and the Settings preview. */
     fun playUnlockEffect(style: Int, highFrameRate: Boolean, fullscreen: Boolean, end: Runnable) {
         when (style) {
@@ -380,9 +407,9 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
             origin.x.toFloat(),
             origin.y.toFloat(),
             if (fullscreen && animation == WaterRippleView.EFFECT_WATER) {
-                FULLSCREEN_WATER_DURATION
+                fingerprintDuration(FULLSCREEN_WATER_DURATION)
             } else {
-                UNLOCK_RIPPLE_DURATION
+                fingerprintDuration(UNLOCK_RIPPLE_DURATION)
             },
             animation,
             highFrameRate,
@@ -426,7 +453,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         setRequestedFrameRate(if (highFrameRate) View.REQUESTED_FRAME_RATE_CATEGORY_HIGH else 60f)
         var lastFrame = -1L
         unlockedRippleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = GlowRippleShader.DURATION_MS
+            duration = fingerprintDuration(GlowRippleShader.DURATION_MS)
             interpolator = Interpolators.LINEAR
             addUpdateListener { animator ->
                 val frame = SystemClock.uptimeMillis() * 60L / 1000L
@@ -490,7 +517,8 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         }
         var lastFrame = -1L
         val rippleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = UNLOCK_RIPPLE_DURATION
+            duration = if (highFrameRate == null) UNLOCK_RIPPLE_DURATION
+                else fingerprintDuration(UNLOCK_RIPPLE_DURATION)
             addUpdateListener { animator ->
                 val frame = SystemClock.uptimeMillis() * 60L / 1000L
                 if (highFrameRate == false && frame == lastFrame && animator.animatedFraction < 1f) {
