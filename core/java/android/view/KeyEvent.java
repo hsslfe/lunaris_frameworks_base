@@ -2157,6 +2157,9 @@ public class KeyEvent extends InputEvent implements Parcelable {
      */
     public static final int FLAG_LONG_SWIPE = 0x800;
 
+    /** Physical left corner of a synthetic HOME long swipe. @hide */
+    public static final int FLAG_LONG_SWIPE_FROM_LEFT = 0x10000;
+
     /**
      * This flag indicates that this event was modified by or generated from an accessibility
      * service. Value = 0x800

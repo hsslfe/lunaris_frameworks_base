@@ -66,6 +66,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -129,6 +130,35 @@ class SystemIconsPopupController(
     private var popupView: ComposeView? = null
     private var isDismissing = false
     private var showAtBottom = false
+    private var landscape = false
+    private var alignLeft = false
+
+    private fun popupAlignment(atBottom: Boolean): Alignment = when {
+        !landscape -> if (atBottom) Alignment.BottomCenter else Alignment.TopCenter
+        atBottom -> if (alignLeft) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight
+        else -> if (alignLeft) AbsoluteAlignment.TopLeft else AbsoluteAlignment.TopRight
+    }
+
+    private fun popupOrigin(atBottom: Boolean) = TransformOrigin(
+        when {
+            landscape && alignLeft -> 0f
+            landscape -> 1f
+            atBottom -> .5f
+            else -> 1f
+        },
+        if (atBottom) 1f else 0f
+    )
+
+    private fun slideOffset(atBottom: Boolean) = when {
+        landscape -> if (alignLeft) -48f else 48f
+        atBottom -> 0f
+        else -> 200f
+    }
+
+    private fun Modifier.popupPadding(atBottom: Boolean): Modifier =
+        if (landscape) padding(12.dp)
+        else padding(top = if (atBottom) 0.dp else 8.dp, bottom = if (atBottom) 8.dp else 0.dp)
+
     var isShowing = false
         private set
 
@@ -276,12 +306,18 @@ class SystemIconsPopupController(
         unregisterTorchCallback()
     }
 
-    fun showPopup(anchorView: View, atBottom: Boolean = false) {
+    fun showPopup(anchorView: View, atBottom: Boolean = false, fromLeft: Boolean = false) {
         if (isShowing) {
             hidePopup()
             return
         }
 
+        landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        alignLeft = if (atBottom) fromLeft else {
+            val position = IntArray(2)
+            anchorView.getLocationOnScreen(position)
+            position[0] + anchorView.width / 2 < windowManager.currentWindowMetrics.bounds.centerX()
+        }
         showAtBottom = atBottom
         registerScreenOffReceiver()
         registerToggleStateReceivers()
@@ -318,7 +354,12 @@ class SystemIconsPopupController(
                     WindowManager.LayoutParams.FLAG_SPLIT_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
-            if (atBottom) {
+            if (landscape) {
+                // Fit the whole panel and its footer inside the safe display area once.
+                setFitInsetsTypes(android.view.WindowInsets.Type.systemBars() or
+                    android.view.WindowInsets.Type.displayCutout())
+                gravity = Gravity.TOP or Gravity.START
+            } else if (atBottom) {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 x = 0
                 y = navBarHeight
@@ -448,7 +489,7 @@ class SystemIconsPopupController(
         val scaleX = remember { Animatable(0.5f) }
         val scaleY = remember { Animatable(0.5f) }
         val alpha = remember { Animatable(0f) }
-        val offsetX = remember { Animatable(if (atBottom) 0f else 200f) }
+        val offsetX = remember { Animatable(slideOffset(atBottom)) }
         val offsetY = remember { Animatable(if (atBottom) 50f else -50f) } // from below vs above
 
         LaunchedEffect(Unit) {
@@ -489,26 +530,18 @@ class SystemIconsPopupController(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-                contentAlignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter
+                contentAlignment = popupAlignment(atBottom)
         ) {
             Column(
                 modifier = Modifier
-                    .padding(
-                        top = if (atBottom) 0.dp else 8.dp,
-                        bottom = if (atBottom) 8.dp else 0.dp,
-                        end = 0.dp
-                    )
+                    .popupPadding(atBottom)
                     .graphicsLayer {
                         translationX = offsetX.value.dp.toPx()
                         translationY = offsetY.value.dp.toPx()
                         this.scaleX = scaleX.value
                         this.scaleY = scaleY.value
                         this.alpha = alpha.value
-                        transformOrigin = if (atBottom) {
-                            TransformOrigin(0.5f, 1f)
-                        } else {
-                            TransformOrigin(1f, 0f)
-                        }
+                        transformOrigin = popupOrigin(atBottom)
                     },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -662,7 +695,7 @@ class SystemIconsPopupController(
             }
             launch {
                 offsetX.animateTo(
-                    if (atBottom) 0f else 200f,
+                    slideOffset(atBottom),
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMedium
@@ -680,26 +713,18 @@ class SystemIconsPopupController(
 
         Box(
             modifier = Modifier.fillMaxSize(),
-            contentAlignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter
+            contentAlignment = popupAlignment(atBottom)
         ) {
             Column(
                 modifier = Modifier
-                    .padding(
-                        top = if (atBottom) 0.dp else 8.dp,
-                        bottom = if (atBottom) 8.dp else 0.dp,
-                        end = 0.dp
-                    )
+                    .popupPadding(atBottom)
                     .graphicsLayer {
                         translationX = offsetX.value.dp.toPx()
                         translationY = offsetY.value.dp.toPx()
                         this.scaleX = scaleX.value
                         this.scaleY = scaleY.value
                         this.alpha = alpha.value
-                        transformOrigin = if (atBottom) {
-                            TransformOrigin(0.5f, 1f)
-                        } else {
-                            TransformOrigin(1f, 0f)
-                        }
+                        transformOrigin = popupOrigin(atBottom)
                     },
                    horizontalAlignment = Alignment.CenterHorizontally
             ) {
