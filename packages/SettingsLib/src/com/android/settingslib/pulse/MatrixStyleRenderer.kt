@@ -13,19 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.systemui.pulse
+package com.android.settingslib.pulse
 
 import android.graphics.*
 import kotlin.math.max
 import kotlin.random.Random
 
 internal class MatrixStyleRenderer(
-    private val settings: PulseSettingsRepository
+    private val settings: PulseRenderSettings
 ) : PulseStyleRenderer {
 
     private var baseColor = Color.argb(255, 0, 255, 65)
     private var currentColorMode = "accent"
-    
+
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         maskFilter = BlurMaskFilter(18f, BlurMaskFilter.Blur.NORMAL)
@@ -70,7 +70,7 @@ internal class MatrixStyleRenderer(
     private val smoothing = 0.22f
     private val numbers = arrayOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")
     private val hsvScratch = FloatArray(3).apply { this[1] = 1f; this[2] = 1f }
-    
+
     private var changeCounter = 0
     private val changeInterval = 3
 
@@ -84,9 +84,9 @@ internal class MatrixStyleRenderer(
         val gap = settings.getBarGapPx()
         val totalGap = (barCount - 1) * gap
         columnWidth = if (barCount > 0) max(1f, (viewWidth - totalGap) / barCount) else 0f
-        
+
         charSize = (columnWidth * 0.7f).coerceIn(16f, 36f)
-        
+
         brightTextPaint.textSize = charSize
         mediumTextPaint.textSize = charSize
         darkTextPaint.textSize = charSize
@@ -111,12 +111,12 @@ internal class MatrixStyleRenderer(
             updatePaintColors(color)
         }
     }
-    
+
     private fun updatePaintColors(color: Int) {
         val r = Color.red(color)
         val g = Color.green(color)
         val b = Color.blue(color)
-        
+
         brightTextPaint.color = Color.argb(255, r, g, b)
         mediumTextPaint.color = Color.argb(200, (r * 0.86f).toInt(), (g * 0.86f).toInt(), (b * 0.86f).toInt())
         darkTextPaint.color = Color.argb(120, (r * 0.63f).toInt(), (g * 0.63f).toInt(), (b * 0.63f).toInt())
@@ -167,30 +167,30 @@ internal class MatrixStyleRenderer(
         for (i in 0 until count) {
             val column = barColumns[i]
             val height = currentHeights[i]
-            
+
             if (height < 10f) continue
 
             val x = i * fullBarWidth + columnWidth * 0.5f
             val baseY = viewHeight.toFloat()
-            
+
             if (shouldChange && Random.nextFloat() < 0.4f) {
                 column.regenerateRandomChars()
             }
 
             val charSpacingWithGap = charSize * 1.15f
             val numChars = (height / charSpacingWithGap).toInt().coerceIn(1, maxCharsPerColumn)
-            
+
             column.ensureCapacity(numChars)
 
             val glowWidth = columnWidth * 0.85f
             val heightRatio = height / viewHeight.toFloat()
             val glowAlpha = (160 * heightRatio).toInt().coerceIn(0, 160)
-            
+
             val r = Color.red(brightTextPaint.color)
             val g = Color.green(brightTextPaint.color)
             val b = Color.blue(brightTextPaint.color)
             glowPaint.color = Color.argb(glowAlpha, (r * 0.78f).toInt(), (g * 0.78f).toInt(), (b * 0.78f).toInt())
-            
+
             canvas.drawRect(
                 x - glowWidth / 2f,
                 baseY - height,
@@ -202,9 +202,9 @@ internal class MatrixStyleRenderer(
             for (j in 0 until numChars) {
                 val y = baseY - (j * charSpacingWithGap) - charSize * 0.25f
                 val char = column.chars[j % column.chars.size]
-                
+
                 val fadeRatio = j.toFloat() / numChars.coerceAtLeast(1)
-                
+
                 val textPaint = when {
                     fadeRatio < 0.25f -> brightTextPaint
                     fadeRatio < 0.6f -> mediumTextPaint
@@ -216,7 +216,7 @@ internal class MatrixStyleRenderer(
                     textGlowPaint.color = Color.argb(glowStrength, r, g, b)
                     canvas.drawText(char, x, y, textGlowPaint)
                 }
-                
+
                 canvas.drawText(char, x, y, textPaint)
             }
         }

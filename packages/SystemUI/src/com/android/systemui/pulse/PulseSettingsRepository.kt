@@ -25,6 +25,7 @@ import android.os.Handler
 import android.os.UserHandle
 import android.os.Looper
 import android.provider.Settings
+import com.android.settingslib.pulse.PulseRenderSettings
 import com.android.systemui.dagger.SysUISingleton
 
 import javax.inject.Inject
@@ -32,7 +33,7 @@ import javax.inject.Inject
 @SysUISingleton
 class PulseSettingsRepository @Inject constructor(
     private val context: Context
-) {
+) : PulseRenderSettings {
 
     companion object {
         private const val PULSE_ENABLED = Settings.Secure.LOCKSCREEN_PULSE_ENABLED
@@ -42,6 +43,7 @@ class PulseSettingsRepository @Inject constructor(
         private const val PULSE_CUSTOM_COLOR = Settings.Secure.PULSE_CUSTOM_COLOR
         private const val PULSE_RENDERER = Settings.Secure.PULSE_RENDERER
         private const val PULSE_SHOW_ON_AMBIENT = Settings.Secure.PULSE_SHOW_ON_AMBIENT
+        private const val PULSE_SHOW_WHEN_UNLOCKED = Settings.Secure.PULSE_SHOW_WHEN_UNLOCKED
         private const val PULSE_SHOW_ON_MEDIA_PLAYER = Settings.Secure.PULSE_SHOW_ON_MEDIA_PLAYER
         private const val PULSE_HEIGHT_MULTIPLIER = Settings.Secure.PULSE_HEIGHT_MULTIPLIER
         private const val PULSE_BASS_HAPTICS = Settings.Secure.PULSE_BASS_HAPTICS
@@ -54,6 +56,7 @@ class PulseSettingsRepository @Inject constructor(
         private const val DEFAULT_CUSTOM_COLOR = Color.WHITE
         private const val DEFAULT_RENDERER = "solid"
         private const val DEFAULT_SHOW_ON_AMBIENT = true
+        private const val DEFAULT_SHOW_WHEN_UNLOCKED = false
         private const val DEFAULT_SHOW_ON_MEDIA_PLAYER = false
         private const val DEFAULT_HEIGHT_MULTIPLIER = 100 // 100 = 1.0x (normal height)
         private const val DEFAULT_HAPTICS_ENABLED = false
@@ -72,6 +75,7 @@ class PulseSettingsRepository @Inject constructor(
     private var cachedCustomColor: Int? = null
     private var cachedRenderer: String? = null
     private var cachedShowOnAmbient: Boolean? = null
+    private var cachedShowWhenUnlocked: Boolean? = null
     private var cachedShowOnMediaPlayer: Boolean? = null
     private var cachedHeightMultiplier: Float? = null
     private var cachedHapticsEnabled: Boolean? = null
@@ -91,6 +95,7 @@ class PulseSettingsRepository @Inject constructor(
             Settings.Secure.getUriFor(PULSE_CUSTOM_COLOR),
             Settings.Secure.getUriFor(PULSE_RENDERER),
             Settings.Secure.getUriFor(PULSE_SHOW_ON_AMBIENT),
+            Settings.Secure.getUriFor(PULSE_SHOW_WHEN_UNLOCKED),
             Settings.Secure.getUriFor(PULSE_SHOW_ON_MEDIA_PLAYER),
             Settings.Secure.getUriFor(PULSE_HEIGHT_MULTIPLIER),
             Settings.Secure.getUriFor(PULSE_RENDERER),
@@ -121,35 +126,35 @@ class PulseSettingsRepository @Inject constructor(
         }
     }
 
-    fun isPulseEnabled(): Boolean {
+    override fun isPulseEnabled(): Boolean {
         if (cachedEnabled == null) {
             cachedEnabled = getSecureSetting(PULSE_ENABLED, DEFAULT_ENABLED)
         }
         return cachedEnabled!!
     }
 
-    fun getBarCount(): Int {
+    override fun getBarCount(): Int {
         if (cachedBarCount == null) {
             cachedBarCount = getSecureSetting(PULSE_BAR_COUNT, DEFAULT_BAR_COUNT).coerceIn(8, 64)
         }
         return cachedBarCount!!
     }
 
-    fun isRoundedBarsEnabled(): Boolean {
+    override fun isRoundedBarsEnabled(): Boolean {
         if (cachedRoundedBars == null) {
             cachedRoundedBars = getSecureSetting(PULSE_ROUNDED_BARS, DEFAULT_ROUNDED_BARS)
         }
         return cachedRoundedBars!!
     }
 
-    fun getColorMode(): String {
+    override fun getColorMode(): String {
         if (cachedColorMode == null) {
             cachedColorMode = getSecureStringSetting(PULSE_COLOR, DEFAULT_COLOR)
         }
         return cachedColorMode!!
     }
 
-    fun getCustomColor(): Int {
+    override fun getCustomColor(): Int {
         if (cachedCustomColor == null) {
             cachedCustomColor = getSecureSetting(PULSE_CUSTOM_COLOR, DEFAULT_CUSTOM_COLOR)
         }
@@ -163,6 +168,15 @@ class PulseSettingsRepository @Inject constructor(
         return cachedShowOnAmbient!!
     }
 
+    fun isPulseShowWhenUnlocked(): Boolean {
+        if (cachedShowWhenUnlocked == null) {
+            cachedShowWhenUnlocked = getSecureSetting(
+                PULSE_SHOW_WHEN_UNLOCKED, DEFAULT_SHOW_WHEN_UNLOCKED
+            )
+        }
+        return cachedShowWhenUnlocked!!
+    }
+
     fun isPulseMediaEnabled(): Boolean {
         if (cachedShowOnMediaPlayer == null) {
             cachedShowOnMediaPlayer = getSecureSetting(PULSE_SHOW_ON_MEDIA_PLAYER, DEFAULT_SHOW_ON_MEDIA_PLAYER)
@@ -170,7 +184,7 @@ class PulseSettingsRepository @Inject constructor(
         return cachedShowOnMediaPlayer!!
     }
 
-    fun getStyleMode(): String {
+    override fun getStyleMode(): String {
         // Valid values: "solid", "fading", "neon", "retro", "minimal",
         //               "sparkle", "matrix", "particle", "waveform"
         if (cachedRenderer == null) {
@@ -187,8 +201,8 @@ class PulseSettingsRepository @Inject constructor(
     fun getHeightMultiplier(): Float {
         if (cachedHeightMultiplier == null) {
             val value = getSecureSetting(PULSE_HEIGHT_MULTIPLIER, DEFAULT_HEIGHT_MULTIPLIER)
-            // Clamp between 25% and 200% (values 25-200)
-            cachedHeightMultiplier = value.coerceIn(25, 200) / 100f
+            // Clamp between 0% and 200% (values 0-200)
+            cachedHeightMultiplier = value.coerceIn(0, 200) / 100f
         }
         return cachedHeightMultiplier!!
     }
@@ -216,6 +230,7 @@ class PulseSettingsRepository @Inject constructor(
         cachedCustomColor = null
         cachedRenderer = null
         cachedShowOnAmbient = null
+        cachedShowWhenUnlocked = null
         cachedHeightMultiplier = null
         cachedHapticsEnabled = null
         cachedHapticsMode = null
@@ -249,12 +264,12 @@ class PulseSettingsRepository @Inject constructor(
         }
     }
 
-    fun getBarGapPx(): Float = 2f * context.resources.displayMetrics.density
-    fun getDivisions(): Int = 16
+    override fun getBarGapPx(): Float = 2f * context.resources.displayMetrics.density
+    override fun getDivisions(): Int = 16
     fun getBlockStrokePx(): Float = 4f * context.resources.displayMetrics.density
-    fun getFilledBlockSizePx(): Float = 4f * context.resources.displayMetrics.density
-    fun getEmptyBlockSizePx(): Float = 1f * context.resources.displayMetrics.density
+    override fun getFilledBlockSizePx(): Float = 4f * context.resources.displayMetrics.density
+    override fun getEmptyBlockSizePx(): Float = 1f * context.resources.displayMetrics.density
 
     /** Raw screen density. Used by renderers that need DP-scaled physics or strokes. */
-    fun displayDensity(): Float = context.resources.displayMetrics.density
+    override fun displayDensity(): Float = context.resources.displayMetrics.density
 }
