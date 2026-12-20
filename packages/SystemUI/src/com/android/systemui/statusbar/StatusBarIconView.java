@@ -35,6 +35,7 @@ import android.graphics.Color;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
@@ -687,6 +688,13 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
                     (float) cx, (float) cy,
                     radius, mDotPaint);
         }
+    }
+
+    /** Stable dot bounds in local coordinates, independent of the icon-to-dot animation. */
+    public void getOverflowDotBounds(RectF out) {
+        final int cx = mNewStatusBarIconSize / 2;
+        final int cy = getHeight() / 2;
+        out.set(cx - mDotRadius, cy - mDotRadius, cx + mDotRadius, cy + mDotRadius);
     }
 
     @Override

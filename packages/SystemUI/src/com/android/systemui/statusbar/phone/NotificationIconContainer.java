@@ -572,6 +572,19 @@ public class NotificationIconContainer extends ViewGroup {
                 mFirstVisibleIconState = mIconStates.get(getChildAt(0));
             }
         }
+        // Dot-only mode: measure the leading gap to the visible circle, not its icon slot.
+        if (maxVisibleIcons == 0 && mIsShowingOverflowDot) {
+            final float gap = 7f * getResources().getDisplayMetrics().density;
+            final int center = getResources().getDimensionPixelSize(
+                    R.dimen.status_bar_icon_size_sp) / 2;
+            final float dotX = gap - center + mStaticDotDiameter / 2f;
+            for (int i = 0; i < childCount; i++) {
+                IconState state = mIconStates.get(getChildAt(i));
+                if (state.visibleState == StatusBarIconView.STATE_DOT) {
+                    state.setXTranslation(dotX);
+                }
+            }
+        }
         if (isLayoutRtl()) {
             for (int i = 0; i < childCount; i++) {
                 View view = getChildAt(i);
@@ -740,8 +753,16 @@ public class NotificationIconContainer extends ViewGroup {
         return mIconStates.get(icon);
     }
 
+    public boolean isDotOnlyMode() {
+        return !mUseVisibleIconCount && mMaxIcons == 0;
+    }
+
     public void setMaxIconsAmount(int maxIcons) {
-        mMaxIcons = maxIcons;
+        if (mMaxIcons != maxIcons) {
+            mMaxIcons = maxIcons;
+            // The bound children can stay identical when switching to dot-only mode.
+            requestLayout();
+        }
     }
 
     public int getIconSize() {
