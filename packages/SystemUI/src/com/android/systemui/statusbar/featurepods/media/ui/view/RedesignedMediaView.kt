@@ -22,9 +22,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
@@ -40,6 +38,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.SeekBar
 import android.widget.TextView
+import com.android.systemui.media.controls.ui.drawable.MediaInteractionEffects
 import com.android.systemui.statusbar.featurepods.media.ui.view.MediaArtworkEffects.Companion.alpha
 import kotlin.math.cos
 import kotlin.math.pow
@@ -566,29 +565,9 @@ internal class RedesignedMediaView(context: Context) : ViewGroup(context) {
             // track transition owns the expanding glow, so drawing another
             // radial ring here would overlap it when the player updates.
             if (index == 1 || index == 3) return
-            val t = (now - downAt) / 750f
-            if (t !in 0f..<1f || !ValueAnimator.areAnimatorsEnabled()) return
-            val e = 1 - (1 - t).pow(3)
-            val ring = (.95f + 1.15f * e) * side / 2
-            val band = (9 + 11 * e) * density
-            val outer = ring + band
-            paint.shader =
-                RadialGradient(
-                    cx,
-                    cy,
-                    outer,
-                    intArrayOf(
-                        0x00ffffff,
-                        0x00ffffff,
-                        alpha(Color.WHITE, .4f * opacity * (1 - t).pow(2)),
-                        0x00ffffff,
-                    ),
-                    floatArrayOf(0f, ((ring - band) / outer).coerceIn(0f, 1f), ring / outer, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-            paint.alpha = 255
-            canvas.drawCircle(cx, cy, outer, paint)
-            paint.shader = null
+            if (!ValueAnimator.areAnimatorsEnabled()) return
+            val progress = (now - downAt) / MediaInteractionEffects.TAP_DURATION_MS.toFloat()
+            MediaInteractionEffects.drawTap(canvas, paint, cx, cy, side, density, progress, opacity)
         }
     }
 

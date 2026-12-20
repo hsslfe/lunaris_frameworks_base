@@ -46,6 +46,7 @@ data class AxDynamicBarChipState(
     val pinnedIndex: Int,
     val allEvents: List<IslandEvent>,
     val notificationAlert: IslandEvent.Notification? = null,
+    val keyguardContext: Boolean = false,
 )
 
 /** Select the legacy keyguard event consistently for indication and battery ownership. */
@@ -53,7 +54,7 @@ internal fun AxDynamicBarChipState?.legacyKeyguardEvent(
     dynamicBar: Boolean,
     musicPill: Boolean,
 ): IslandEvent? {
-    val state = this ?: return null
+    val state = this?.takeIf { it.keyguardContext } ?: return null
     val rawEvent = state.notificationAlert ?: state.event
     return when {
         !dynamicBar -> state.allEvents.firstOrNull { musicPill && it is IslandEvent.Media }
@@ -111,6 +112,7 @@ constructor(
                     pinnedIndex = uiState.pinnedEventIndex,
                     allEvents = uiState.events,
                     notificationAlert = alert,
+                    keyguardContext = uiState.keyguardContext,
                 )
             }
             .distinctUntilChanged()
@@ -293,7 +295,7 @@ constructor(
         when {
             !awakeOnKeyguard || !pill || nowBar.enabled -> false
             state == null && expanded -> null // The panel still displays its last media frame.
-            else -> state?.event is IslandEvent.Media
+            else -> state.legacyKeyguardEvent(isKeyguardEnabled.value, pill) is IslandEvent.Media
         }
     }.runningFold(false) { visible, update -> update ?: visible }
         .stateIn(applicationScope, SharingStarted.Eagerly, false)

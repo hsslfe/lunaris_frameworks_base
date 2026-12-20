@@ -9,6 +9,8 @@ data class IslandUiState(
     val manuallyHidden: Boolean = false,
     val forceVisible: Boolean = false,
     val notificationAlert: IslandEvent.Notification? = null,
+    // Context in which the event list was filtered and its primary event selected.
+    val keyguardContext: Boolean = false,
 ) {
 
     val shouldShow: Boolean
