@@ -26,9 +26,9 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
-import android.util.Log
 import android.util.MathUtils
 import android.view.Display
 import android.view.View
@@ -45,7 +45,6 @@ class AXRippleView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     companion object {
-        private const val TAG = "AXRippleView"
         private const val DECODE_BITMAP_MAX_THREAD_POOL = 2
     }
 
@@ -64,9 +63,11 @@ class AXRippleView @JvmOverloads constructor(
         interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
     }
 
+    private val frameBounds = RectF()
+    private val glarePaint = Paint()
     private var currentAlpha = 0f
     private var currentIndex = 0
-    private var images: MutableList<Bitmap?> = ArrayList()
+    private var images = emptyArray<Bitmap?>()
     private var glare: Bitmap? = null
     private var activeFrameResIds: IntArray = IntArray(0)
     private var executorService: ExecutorService? = null
@@ -84,9 +85,9 @@ class AXRippleView @JvmOverloads constructor(
 
         animator.setIntValues(0, (frameCount - 1).coerceAtLeast(0))
 
-        images = ArrayList<Bitmap?>(frameCount).apply {
-            repeat(frameCount) { add(null) }
-        }
+        currentIndex = 0
+        currentAlpha = 0f
+        images = arrayOfNulls(frameCount)
         startLoadExecutor()
 
         val glareTa = resources.obtainTypedArray(R.array.config_chargingAnimGlare)
@@ -96,70 +97,61 @@ class AXRippleView @JvmOverloads constructor(
     }
 
     private fun releaseRes() {
-        images.forEachIndexed { index, bitmap ->
-            bitmap?.recycle()
-            images[index] = null
-        }
-        images.clear()
-        glare?.recycle()
+        // Late decoder callbacks retain the previous array and cannot publish
+        // into another run. RenderThread may still hold the last displayed frame.
+        images.fill(null)
+        images = emptyArray()
         glare = null
-        executorService?.shutdown()
+        executorService?.shutdownNow()
         executorService = null
     }
 
-    fun startRipple(onAnimationEnd: Runnable? = null) {
-        if (animator.isRunning) return
+    private val ripple = AnimatorSet().apply {
+        playSequentially(
+            darkOverlayAnimator,
+            AnimatorSet().apply { playTogether(animator, darkOverlayReverseAnimator) }
+        )
+    }
 
+    init {
         animator.addUpdateListener {
-            currentIndex = it.animatedValue as Int
+            val next = it.animatedValue as Int
+            for (index in currentIndex until next.coerceAtMost(images.size)) {
+                images[index] = null
+            }
+            currentIndex = next
             invalidate()
-            if (currentIndex > 0) {
-                images.getOrNull(currentIndex - 1)?.recycle()
-            }
         }
-
-        animator.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                onAnimationEnd?.run()
-                releaseRes()
-            }
-
-            override fun onAnimationCancel(animation: Animator) {
-                onAnimationEnd?.run()
-                releaseRes()
-            }
-        })
-
-        val alphaUpdateListener = ValueAnimator.AnimatorUpdateListener {
+        val updateAlpha = ValueAnimator.AnimatorUpdateListener {
             currentAlpha = it.animatedValue as Float
             invalidate()
         }
-
-        darkOverlayAnimator.addUpdateListener(alphaUpdateListener)
-        darkOverlayReverseAnimator.addUpdateListener(alphaUpdateListener)
-
-        currentIndex = 0
-        currentAlpha = 0f
-
-        AnimatorSet().apply {
-            playSequentially(
-                darkOverlayAnimator,
-                AnimatorSet().apply { playTogether(animator, darkOverlayReverseAnimator) }
-            )
-            start()
-        }
+        darkOverlayAnimator.addUpdateListener(updateAlpha)
+        darkOverlayReverseAnimator.addUpdateListener(updateAlpha)
     }
 
-    fun rippleInProgress(): Boolean = animator.isRunning
+    fun startRipple(onAnimationEnd: Runnable? = null) {
+        if (ripple.isStarted) return
+
+        ripple.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                animation.removeListener(this)
+                releaseRes()
+                onAnimationEnd?.run()
+            }
+        })
+        ripple.start()
+    }
+
+    fun rippleInProgress(): Boolean = ripple.isStarted
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val min = MathUtils.min(width, height).toFloat()
         val max = MathUtils.max(width, height).toFloat()
 
-        val display: Display? = windowManager.defaultDisplay
         if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            Log.d(TAG, "rotate ${display?.rotation}")
+            val display: Display? = windowManager.defaultDisplay
             canvas.rotate(-90f, min / 2, min / 2)
             display?.rotation?.takeIf { it == 3 }?.let {
                 canvas.scale(1f, -1f, height / 2f, width / 2f)
@@ -174,22 +166,15 @@ class AXRippleView @JvmOverloads constructor(
                     val scale = min / bitmap.width
                     val destH = bitmap.height * scale
                     val destTop = (max - destH) / 2f
-                    canvas.drawBitmap(bitmap, null, RectF(0f, destTop, min, destTop + destH), null)
+                    frameBounds.set(0f, destTop, min, destTop + destH)
+                    canvas.drawBitmap(bitmap, null, frameBounds, null)
                 }
             }
         }
 
-        glare?.takeIf { !it.isRecycled }?.let {
-            val alpha = (currentAlpha * 255).toInt()
-            it.let { bmp ->
-                val paint = android.graphics.Paint().apply { this.alpha = alpha }
-                canvas.drawBitmap(
-                    bmp,
-                    (min - bmp.width) / 2,
-                    max - (bmp.height / 2),
-                    paint
-                )
-            }
+        glare?.let { bmp ->
+            glarePaint.alpha = (currentAlpha * 255).toInt()
+            canvas.drawBitmap(bmp, (min - bmp.width) / 2, max - bmp.height / 2, glarePaint)
         }
     }
 
@@ -202,7 +187,7 @@ class AXRippleView @JvmOverloads constructor(
     }
 
     private inner class DecodeBitmapTask(
-        private val images: MutableList<Bitmap?>,
+        private val frames: Array<Bitmap?>,
         private val resources: Resources,
         private val index: Int,
         private val resId: Int
@@ -211,8 +196,14 @@ class AXRippleView @JvmOverloads constructor(
         override fun run() {
             try {
                 if (resId != 0) {
-                    resources.openRawResource(resId).use { stream ->
-                        images[index] = BitmapFactory.decodeStream(stream)
+                    val frame = resources.openRawResource(resId).use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    } ?: return
+                    context.mainExecutor.execute {
+                        if (frames === images && index >= currentIndex) {
+                            frames[index] = frame
+                            if (index == currentIndex) invalidate()
+                        }
                     }
                 }
             } catch (e: Exception) {}
