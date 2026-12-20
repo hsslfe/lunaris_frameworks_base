@@ -103,6 +103,12 @@ public class Events {
     public static final int DISMISS_REASON_POSTURE_CHANGED = 11;
     public static final int DISMISS_REASON_QUICK_SETTINGS_EXPANDED = 12;
 
+    public static final int DISMISS_REASON_LOCKSCREEN = 13;
+
+    public static boolean isVisibilityPolicyDismissal(int reason) {
+        return reason == DISMISS_REASON_QUICK_SETTINGS_EXPANDED || reason == DISMISS_REASON_LOCKSCREEN;
+    }
+
     public static final String[] DISMISS_REASONS = {
             "unknown",
             "touch_outside",
@@ -116,7 +122,8 @@ public class Events {
             "usb_temperature_below_threshold",
             "csd_warning_timeout",
             "posture_changed",
-            "quick_settings_expanded"
+            "quick_settings_expanded",
+            "lockscreen"
     };
 
     public static final int SHOW_REASON_UNKNOWN = 0;

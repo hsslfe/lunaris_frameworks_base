@@ -18,6 +18,8 @@ package com.android.systemui.tuner;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.Vibrator;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.telephony.TelephonyManager;
 
 import androidx.annotation.Nullable;
@@ -28,6 +30,7 @@ import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 import com.android.systemui.res.R;
+import com.android.systemui.statusbar.pipeline.ims.ui.viewmodel.BaseImsStatusBarIconViewModel;
 
 public class StatusBarTuner extends SettingsBasePreferenceFragment {
 
@@ -38,12 +41,6 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
         setPreferencesFromResource(R.xml.status_bar_prefs, rootKey);
         if (!isVoiceCapable(requireContext())) {
             removeMobilePreferences();
-        } else if (getResources().getBoolean(R.bool.config_useVo5gIcon)) {
-            Preference voNr = findPreference("vonr");
-            if (voNr != null) {
-                voNr.setIcon(R.drawable.ic_statusbar_vo5g_tuner);
-                voNr.setTitle(R.string.status_bar_vo5g);
-            }
         }
         if (!hasVibrator(requireContext())) {
             Preference pref = findPreference("volume");
@@ -51,6 +48,21 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
                 getPreferenceScreen().removePreference(pref);
             }
         }
+    }
+
+    private void updateImsPreviews() {
+        Preference voNr = findPreference("vonr");
+        if (voNr == null) return;
+        boolean colorOs = Settings.System.getIntForUser(requireContext().getContentResolver(),
+                BaseImsStatusBarIconViewModel.COLOROS_IMS_ICONS, 1, UserHandle.USER_CURRENT) != 0;
+        boolean vo5g = colorOs && getResources().getBoolean(R.bool.config_useVo5gIcon);
+        findPreference("volte").setIcon(colorOs ? R.drawable.ic_statusbar_volte_tuner
+                : R.drawable.ic_statusbar_volte_tuner_classic);
+        findPreference("vowifi").setIcon(colorOs ? R.drawable.ic_statusbar_vowifi_tuner
+                : R.drawable.ic_statusbar_vowifi_tuner_classic);
+        voNr.setIcon(vo5g ? R.drawable.ic_statusbar_vo5g_tuner : colorOs
+                ? R.drawable.ic_statusbar_vonr_tuner : R.drawable.ic_statusbar_vonr_tuner_classic);
+        voNr.setTitle(vo5g ? R.string.status_bar_vo5g : R.string.status_bar_vonr_icon_title);
     }
 
     private static boolean isVoiceCapable(Context context) {
@@ -99,6 +111,7 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
     @Override
     public void onResume() {
         super.onResume();
+        updateImsPreviews();
         mMetricsLogger.visibility(MetricsEvent.TUNER, true);
     }
 

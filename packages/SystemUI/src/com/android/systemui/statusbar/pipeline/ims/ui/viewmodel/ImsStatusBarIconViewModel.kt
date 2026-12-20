@@ -24,6 +24,7 @@ import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.shared.settings.data.repository.SystemSettingsRepository
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.pipeline.ims.data.repository.ImsRepository
 import com.android.systemui.statusbar.pipeline.ims.data.repository.ImsRepositoryStore
@@ -50,18 +51,27 @@ class VoLteStatusBarIconViewModel
 constructor(
     interactor: MobileIconsInteractor,
     imsRepositoryStore: ImsRepositoryStore,
+    settings: SystemSettingsRepository,
     @Application scope: CoroutineScope,
 ) :
     BaseImsStatusBarIconViewModel(
         interactor = interactor,
         imsRepositoryStore = imsRepositoryStore,
         scope = scope,
+        settings = settings,
         iconSet =
             ImsIconSet(
                 single = R.drawable.ic_nk_volte,
                 sim1 = R.drawable.ic_nk_volte1,
                 sim2 = R.drawable.ic_nk_volte2,
                 dual = R.drawable.ic_nk_volte12,
+            ),
+        classicIconSet =
+            ImsIconSet(
+                single = R.drawable.ic_nk_volte_classic,
+                sim1 = R.drawable.ic_nk_volte1_classic,
+                sim2 = R.drawable.ic_nk_volte2_classic,
+                dual = R.drawable.ic_nk_volte12_classic,
             ),
         contentDescriptionRes = R.string.accessibility_status_bar_volte,
         stateSelector = { it.isVoLteAvailable },
@@ -73,18 +83,27 @@ class VoWifiStatusBarIconViewModel
 constructor(
     interactor: MobileIconsInteractor,
     imsRepositoryStore: ImsRepositoryStore,
+    settings: SystemSettingsRepository,
     @Application scope: CoroutineScope,
 ) :
     BaseImsStatusBarIconViewModel(
         interactor = interactor,
         imsRepositoryStore = imsRepositoryStore,
         scope = scope,
+        settings = settings,
         iconSet =
             ImsIconSet(
                 single = R.drawable.ic_nk_vowifi,
                 sim1 = R.drawable.ic_nk_vowifi1,
                 sim2 = R.drawable.ic_nk_vowifi2,
                 dual = R.drawable.ic_nk_vowifi12,
+            ),
+        classicIconSet =
+            ImsIconSet(
+                single = R.drawable.ic_nk_vowifi_classic,
+                sim1 = R.drawable.ic_nk_vowifi1_classic,
+                sim2 = R.drawable.ic_nk_vowifi2_classic,
+                dual = R.drawable.ic_nk_vowifi12_classic,
             ),
         contentDescriptionRes = R.string.accessibility_status_bar_vowifi,
         stateSelector = { it.isVoWifiAvailable },
@@ -97,12 +116,14 @@ constructor(
     context: Context,
     interactor: MobileIconsInteractor,
     imsRepositoryStore: ImsRepositoryStore,
+    settings: SystemSettingsRepository,
     @Application scope: CoroutineScope,
 ) :
     BaseImsStatusBarIconViewModel(
         interactor = interactor,
         imsRepositoryStore = imsRepositoryStore,
         scope = scope,
+        settings = settings,
         iconSet =
             if (context.resources.getBoolean(R.bool.config_useVo5gIcon)) {
                 ImsIconSet(
@@ -119,9 +140,17 @@ constructor(
                     dual = R.drawable.ic_nk_vonr12,
                 )
             },
+        classicIconSet =
+            ImsIconSet(
+                single = R.drawable.ic_nk_vonr_classic,
+                sim1 = R.drawable.ic_nk_vonr1_classic,
+                sim2 = R.drawable.ic_nk_vonr2_classic,
+                dual = R.drawable.ic_nk_vonr12_classic,
+            ),
         contentDescriptionRes =
             if (context.resources.getBoolean(R.bool.config_useVo5gIcon)) R.string.status_bar_vo5g
             else R.string.accessibility_status_bar_vonr,
+        classicDescriptionRes = R.string.accessibility_status_bar_vonr,
         stateSelector = { it.isVoNrAvailable },
     )
 
@@ -129,10 +158,19 @@ abstract class BaseImsStatusBarIconViewModel(
     interactor: MobileIconsInteractor,
     imsRepositoryStore: ImsRepositoryStore,
     scope: CoroutineScope,
+    settings: SystemSettingsRepository,
+    private val classicIconSet: ImsIconSet,
     private val iconSet: ImsIconSet,
     @StringRes private val contentDescriptionRes: Int,
+    @StringRes private val classicDescriptionRes: Int = contentDescriptionRes,
     private val stateSelector: (ImsRepository) -> StateFlow<Boolean>,
 ) : ImsStatusBarIconViewModel {
+    companion object {
+        const val COLOROS_IMS_ICONS = "status_bar_coloros_ims_icons"
+    }
+
+    private val colorOsIcons = settings.boolSetting(COLOROS_IMS_ICONS, true)
+
     override val icon: StateFlow<Icon?> =
         interactor.filteredSubscriptions
             .flatMapLatest { subscriptions ->
@@ -145,19 +183,21 @@ abstract class BaseImsStatusBarIconViewModel(
                                 .map { isActive -> subscription.subscriptionId to isActive }
                         }
                     ) { availability ->
-                        val activeSubIds =
-                            availability
-                                .filter { it.second }
-                                .map { it.first }
-                                .toSet()
+                        availability
+                            .filter { it.second }
+                            .map { it.first }
+                            .toSet()
+                    }.combine(colorOsIcons) { activeSubIds, useColorOs ->
                         ImsStatusBarIconSelector.selectIcon(
-                            iconSet = iconSet,
+                            iconSet = if (useColorOs) iconSet else classicIconSet,
                             subscriptions = subscriptions,
                             activeSubIds = activeSubIds,
                         )?.let { resId ->
                             Icon.Resource(
                                 resId = resId,
-                                contentDescription = ContentDescription.Resource(contentDescriptionRes),
+                                contentDescription = ContentDescription.Resource(
+                                    if (useColorOs) contentDescriptionRes else classicDescriptionRes
+                                ),
                             )
                         }
                     }
