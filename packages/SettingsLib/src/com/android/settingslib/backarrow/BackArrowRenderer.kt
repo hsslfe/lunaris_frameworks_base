@@ -151,7 +151,7 @@ class BackArrowRenderer {
         path.moveTo(0f, -half)
         path.cubicTo(0f, -half * .45f, depth, -half * .42f, depth, 0f)
         path.cubicTo(depth, half * .42f, 0f, half * .45f, 0f, half)
-        path.close()
+        // Fill closes implicitly. Keep the rim open along the display edge.
         if (background) {
             fill(p.bubble, alpha)
             c.drawPath(path, paint)
