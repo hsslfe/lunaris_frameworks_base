@@ -639,6 +639,10 @@ constructor(
             source = repository.splitQsPageIndicatorOnLeft,
         )
 
+    fun setPageIndicatorVerticalOffset(offset: Int) = repository.setPageIndicatorVerticalOffset(offset)
+
+    fun setPageIndicatorOffset(offset: Int) = repository.setPageIndicatorOffset(offset)
+
     fun setSplitQsPageIndicatorOnLeft(onLeft: Boolean) =
         repository.setSplitQsPageIndicatorOnLeft(onLeft)
 
