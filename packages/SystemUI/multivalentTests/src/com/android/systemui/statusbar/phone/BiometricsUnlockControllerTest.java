@@ -560,6 +560,66 @@ public class BiometricsUnlockControllerTest extends SysuiTestCase {
     }
 
     @Test
+    public void fingerprintAfterLauncherSleep_staleSleepFlag_wakesAndUnlocks() {
+        when(mUpdateMonitor.isGoingToSleep()).thenReturn(true);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(false);
+        when(mWakefulnessLifecycle.getLastSleepReason())
+                .thenReturn(PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE);
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_ASLEEP);
+        when(mUpdateMonitor.isUnlockingWithBiometricAllowed(true)).thenReturn(true);
+
+        mBiometricUnlockController.onBiometricAuthenticated(UserHandle.USER_CURRENT,
+                BiometricSourceType.FINGERPRINT, true);
+
+        assertThat(mBiometricUnlockController.getMode()).isEqualTo(MODE_WAKE_AND_UNLOCK);
+        verify(mPowerManager).wakeUp(anyLong(), anyInt(), anyString());
+    }
+
+    @Test
+    public void fingerprintAfterLauncherSleep_whenDisallowed_showsBouncer() {
+        when(mUpdateMonitor.isGoingToSleep()).thenReturn(true);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(false);
+        when(mWakefulnessLifecycle.getLastSleepReason())
+                .thenReturn(PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE);
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_ASLEEP);
+        when(mUpdateMonitor.isUnlockingWithBiometricAllowed(true)).thenReturn(false);
+        when(mKeyguardStateController.isMethodSecure()).thenReturn(true);
+
+        mBiometricUnlockController.onBiometricAuthenticated(UserHandle.USER_CURRENT,
+                BiometricSourceType.FINGERPRINT, true);
+
+        assertThat(mBiometricUnlockController.getMode())
+                .isEqualTo(BiometricUnlockController.MODE_SHOW_BOUNCER);
+        verify(mKeyguardViewMediator, never()).onWakeAndUnlocking(anyBoolean());
+    }
+
+    @Test
+    public void fingerprintDuringLauncherSleep_waitsForSleepToFinish() {
+        when(mUpdateMonitor.isGoingToSleep()).thenReturn(true);
+        when(mUpdateMonitor.isDeviceInteractive()).thenReturn(false);
+        when(mWakefulnessLifecycle.getLastSleepReason())
+                .thenReturn(PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE);
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_GOING_TO_SLEEP);
+        when(mUpdateMonitor.isUnlockingWithBiometricAllowed(true)).thenReturn(true);
+
+        mBiometricUnlockController.onBiometricAuthenticated(UserHandle.USER_CURRENT,
+                BiometricSourceType.FINGERPRINT, true);
+        verify(mPowerManager, never()).wakeUp(anyLong(), anyInt(), anyString());
+
+        when(mWakefulnessLifecycle.getWakefulness())
+                .thenReturn(WakefulnessLifecycle.WAKEFULNESS_ASLEEP);
+        mBiometricUnlockController.mWakefulnessObserver.onFinishedGoingToSleep();
+        ArgumentCaptor<Runnable> replay = ArgumentCaptor.forClass(Runnable.class);
+        verify(mHandler).post(replay.capture());
+        replay.getValue().run();
+
+        verify(mPowerManager).wakeUp(anyLong(), anyInt(), anyString());
+    }
+
+    @Test
     public void onFinishedGoingToSleep_authenticatesWhenPending() {
         when(mUpdateMonitor.isGoingToSleep()).thenReturn(true);
         mBiometricUnlockController.mWakefulnessObserver.onFinishedGoingToSleep();
