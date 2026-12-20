@@ -732,6 +732,7 @@ constructor(
 
             /** Stop showing as heads up once removed from the notification collection */
             override fun onEntryRemoved(entry: NotificationEntry, reason: Int) {
+                mLaunchFullScreenIntentProvider.onNotificationRemoved(entry.key)
                 mPostedEntries.remove(entry.key)
                 mEntriesUpdateTimes.remove(entry.key)
                 cancelHeadsUpBind(entry)

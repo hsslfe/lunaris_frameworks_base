@@ -13,6 +13,7 @@ import com.android.systemui.islandevents.data.source.ConnectivityIslandManager
 import com.android.systemui.islandevents.data.source.NotificationIslandManager
 import com.android.systemui.islandevents.data.source.SmartspaceIslandManager
 import com.android.systemui.islandevents.data.source.SystemIslandManager
+import com.android.systemui.islandevents.domain.DuplicateMediaActivityFilter
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.lifecycle.ExclusiveActivatable
@@ -226,11 +227,24 @@ constructor(
             ) { vpn, unlock, timer, recording ->
                 listOfNotNull(vpn, unlock, timer, recording)
             }
+        // Re-evaluate existing activities on setting changes, not only new notifications.
+        val ongoingEvents =
+            combine(
+                notifications.promotedOngoingEvents,
+                DynamicIslandFeatureSettings.observeDynamicIslandFeatureEnabled(
+                    context,
+                    DuplicateMediaActivityFilter.SETTING_KEY,
+                    defaultValue = true,
+                ).distinctUntilChanged(),
+            ) { ongoing, hideDuplicateMedia ->
+                DuplicateMediaActivityFilter.filter(ongoing, hideDuplicateMedia)
+            }.distinctUntilChanged()
+
         val notificationEvents =
             combine(
                 notifications.callEvents,
                 notifications.notificationEvents,
-                notifications.promotedOngoingEvents,
+                ongoingEvents,
                 notifications.nowPlayingEvent,
                 smartspace.nowPlayingEvent,
             ) { calls, alerts, ongoing, nowPlaying, recognized ->

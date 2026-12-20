@@ -41,6 +41,14 @@ constructor(private val lockscreenUserManager: NotificationLockscreenUserManager
     private val mutableStates = MutableStateFlow<Map<Int, DynamicIslandState>>(emptyMap())
     val states = mutableStates.asStateFlow()
 
+    // Independent of Lunaris Island's per-display state; neither bar owns the other's keys.
+    private val mutableDynamicBarCallKeys = MutableStateFlow<Set<String>>(emptySet())
+    val dynamicBarCallKeys = mutableDynamicBarCallKeys.asStateFlow()
+
+    fun setDynamicBarCallKeys(keys: Set<String>) {
+        mutableDynamicBarCallKeys.value = keys
+    }
+
     fun setState(displayId: Int, state: DynamicIslandState) {
         mutableStates.update { it + (displayId to state) }
     }
