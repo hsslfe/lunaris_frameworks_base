@@ -27,6 +27,8 @@ import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -113,6 +115,7 @@ class VolumePanelWindowPosition(private val window: Window) {
     private var adjustable = false
     private var verticalBias = 0.5f
     private var panelHeight = 0
+    private var keyOffset = 0f
 
     init {
         window.addPrivateFlags(PRIVATE_FLAG_NO_MOVE_ANIMATION)
@@ -129,12 +132,20 @@ class VolumePanelWindowPosition(private val window: Window) {
             val observer = decor.viewTreeObserver
             observer.addOnPreDrawListener(beforeDraw)
             try {
-                decor.followVolumePanelPosition(
-                    window.context.readVolumePanelVerticalBias(),
-                    window.context.volumePanelVerticalBias(),
-                ) {
-                    verticalBias = it
-                    updatePosition()
+                coroutineScope {
+                    launch {
+                        VolumeKeyMotion.follow(decor) {
+                            keyOffset = it
+                            updatePosition()
+                        }
+                    }
+                    decor.followVolumePanelPosition(
+                        window.context.readVolumePanelVerticalBias(),
+                        window.context.volumePanelVerticalBias(),
+                    ) {
+                        verticalBias = it
+                        updatePosition()
+                    }
                 }
             } finally {
                 if (observer.isAlive) observer.removeOnPreDrawListener(beforeDraw)
@@ -159,7 +170,9 @@ class VolumePanelWindowPosition(private val window: Window) {
                 insetTypes or WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
             insetSides = insetSides or WindowInsets.Side.TOP or WindowInsets.Side.BOTTOM
         }
-        val y = (-offset * panelHeight).roundToInt()
+        // Move the wrap-content window with its hit region, including expanded panels.
+        val bottom = (gravity and Gravity.VERTICAL_GRAVITY_MASK) == Gravity.BOTTOM
+        val y = (-offset * panelHeight + (if (bottom) -keyOffset else keyOffset)).roundToInt()
         val attrs = window.attributes
         if (
             attrs.gravity != gravity || attrs.verticalMargin != offset || attrs.y != y ||

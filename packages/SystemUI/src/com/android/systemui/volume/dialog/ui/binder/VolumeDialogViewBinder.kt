@@ -16,6 +16,9 @@
 
 package com.android.systemui.volume.dialog.ui.binder
 
+import com.android.systemui.volume.VolumeKeyMotion
+import com.android.systemui.volume.applyVolumeFrame
+import com.android.systemui.volume.volumeMotionEnabled
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Rect
@@ -141,8 +144,17 @@ constructor(
             }
             .launchInTraced("VDVB#isHalfOpened", this)
 
+        val content = dialog.requireViewById<View>(android.R.id.content)
+        var baseOffset = 0f
+        var keyOffset = 0f
+        launchTraced("VDVB#volumeKeyMotion") {
+            VolumeKeyMotion.follow(root) {
+                keyOffset = it
+                content.translationY = baseOffset + keyOffset
+                root.invalidate()
+            }
+        }
         launchTraced("VDVB#viewTreeObserver") {
-            val content = dialog.requireViewById<View>(android.R.id.content)
             val background = root.requireViewById<View>(R.id.volume_dialog_background)
             val ringer = root.requireViewById<View>(R.id.ringer_buttons_background)
             val buttons = root.requireViewById<ViewGroup>(R.id.volume_dialog_bottom_section_container)
@@ -168,7 +180,8 @@ constructor(
                         } else {
                             0
                         }
-                    content.translationY = (2f * verticalBias - 1f) * travel.coerceAtLeast(0)
+                    baseOffset = (2f * verticalBias - 1f) * travel.coerceAtLeast(0)
+                    content.translationY = baseOffset + keyOffset
                 }
                 viewModel.fillTouchableBounds(this)
             }
@@ -216,11 +229,16 @@ constructor(
         dialog: Dialog,
         visibilityModel: Flow<VolumeDialogVisibilityModel>,
     ) {
+        val motion = view.context.volumeMotionEnabled()
         fun applyProgress(fraction: Float) {
             val gravity = dialog.window?.attributes?.gravity ?: Gravity.RIGHT
             val absoluteGravity = Gravity.getAbsoluteGravity(gravity, view.layoutDirection)
             val isLeft = (absoluteGravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.LEFT
-            view.applyAnimationProgress(fraction, isLeft)
+            if (motion) {
+                applyVolumeFrame(view, isLeft, 1f - fraction, (fraction * 1.25f).coerceIn(0f, 1f))
+            } else {
+                view.applyAnimationProgress(fraction, isLeft)
+            }
         }
         applyProgress(FRACTION_HIDE)
         val animationValueHolder = FloatValueHolder(FRACTION_HIDE)
@@ -233,7 +251,7 @@ constructor(
                 )
                 .setMinimumVisibleChange(ANIMATION_MINIMUM_VISIBLE_CHANGE)
                 .addUpdateListener { _, value, _ -> applyProgress(value) }
-        var junkListener: DynamicAnimation.OnAnimationUpdateListener? = null
+        var jankListener: DynamicAnimation.OnAnimationUpdateListener? = null
 
         visibilityModel
             .conflate()
@@ -241,17 +259,31 @@ constructor(
                 when (it) {
                     is VolumeDialogVisibilityModel.Visible -> {
                         tracer.traceVisibilityEnd(it)
-                        junkListener?.let(animation::removeUpdateListener)
-                        junkListener =
+                        // A repeated show keeps the current spring and its listeners.
+                        if (animation.isRunning) return@onEach
+                        jankListener?.let(animation::removeUpdateListener)
+                        jankListener =
                             jankListenerFactory.show(view).also(animation::addUpdateListener)
-                        animation.suspendAnimate(FRACTION_SHOW)
+                        if (motion) {
+                            animation.spring.setStiffness(100f).setDampingRatio(0.42f)
+                            animation.animateToFinalPosition(FRACTION_SHOW)
+                        } else {
+                            animation.suspendAnimate(FRACTION_SHOW)
+                        }
                     }
 
                     is VolumeDialogVisibilityModel.Dismissed -> {
                         tracer.traceVisibilityEnd(it)
-                        junkListener?.let(animation::removeUpdateListener)
-                        junkListener =
+                        // Both the jank tracker and suspendAnimate install update listeners.
+                        // Stop first and resume from the fraction retained by the holder.
+                        animation.cancel()
+                        jankListener?.let(animation::removeUpdateListener)
+                        jankListener =
                             jankListenerFactory.dismiss(view).also(animation::addUpdateListener)
+                        if (motion) {
+                            animation.spring.setStiffness(SPRING_STIFFNESS)
+                                .setDampingRatio(SPRING_DAMPING_RATIO)
+                        }
                         animation.suspendAnimate(FRACTION_HIDE)
                         dialog.dismiss()
                     }

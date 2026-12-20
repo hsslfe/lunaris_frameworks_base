@@ -16,6 +16,8 @@
 
 package com.android.systemui.axion.volume.ui.composable.moto
 
+import com.android.systemui.volume.volumePanelEntrance
+import com.android.systemui.volume.rememberVolumeMotion
 import android.media.AudioManager
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
@@ -107,6 +109,7 @@ fun MotoVolumeDialogContent(
     val isVisible = uiState.isVisible
     val isExpanded = uiState.isExpanded
     var displayedExpanded by remember { mutableStateOf(isExpanded) }
+    val motion = rememberVolumeMotion(isVisible)
     val visibility = remember { Animatable(0f) }
     val onLayoutChanged by rememberUpdatedState(onExpandedLayoutChanged)
     LaunchedEffect(isVisible, isExpanded) {
@@ -119,7 +122,8 @@ fun MotoVolumeDialogContent(
             }
             onLayoutChanged(displayedExpanded)
             withFrameNanos { }
-            visibility.animateTo(1f, tween(MotoAnimationDuration, easing = FastOutSlowInEasing))
+            if (motion) visibility.snapTo(1f)
+            else visibility.animateTo(1f, tween(MotoAnimationDuration, easing = FastOutSlowInEasing))
         }
     }
     val slideOffset = with(LocalDensity.current) { MotoPanelWidth.toPx() }
@@ -146,7 +150,12 @@ fun MotoVolumeDialogContent(
                     viewModel.rescheduleTimeout()
                 }
             }
-        }.graphicsLayer {
+        }.volumePanelEntrance(
+            visible = isVisible,
+            expanded = displayedExpanded,
+            left = uiState.isLeftSide,
+            centered = displayedExpanded,
+        ).graphicsLayer {
             alpha = visibility.value
             translationX = if (displayedExpanded) 0f else {
                 slideOffset * (1f - visibility.value) * if (uiState.isLeftSide) -1f else 1f

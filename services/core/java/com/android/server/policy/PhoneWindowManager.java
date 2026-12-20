@@ -958,6 +958,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                     break;
                 case MSG_SYSTEM_KEY_PRESS:
                     KeyEvent event = (KeyEvent) msg.obj;
+                    trackVolumeHold(event);
                     sendSystemKeyToStatusBar(event);
                     event.recycle();
                     break;
@@ -5497,8 +5498,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                                 ? KeyGestureEvent.KEY_GESTURE_TYPE_VOLUME_UP
                                 : KeyGestureEvent.KEY_GESTURE_TYPE_VOLUME_MUTE;
                 notifyKeyGestureCompletedOnActionDown(event, gestureType);
-                if (down) {
+                // Let the volume overlay settle on release without changing audio dispatch.
+                if (down || keyCode == KEYCODE_VOLUME_UP || keyCode == KEYCODE_VOLUME_DOWN) {
                     sendSystemKeyToStatusBarAsync(event);
+                }
+                if (down) {
 
                     NotificationManager nm = getNotificationService();
                     if (nm != null && !mHandleVolumeKeysInWM) {
@@ -6032,6 +6036,39 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             } catch (RemoteException e) {
                 // Oh well.
             }
+        }
+    }
+
+    // Policy receives physical down/up before the dispatcher synthesizes key repeats.
+    // Confirm a hold to SystemUI once, without injecting any input or changing audio.
+    private KeyEvent mPendingVolumeHold;
+    private final Runnable mConfirmVolumeHold = () -> {
+        KeyEvent down = mPendingVolumeHold;
+        if (down == null) return;
+        mPendingVolumeHold = null;
+        KeyEvent held = KeyEvent.changeTimeRepeat(down, SystemClock.uptimeMillis(), 1,
+                down.getFlags() | KeyEvent.FLAG_LONG_PRESS);
+        down.recycle();
+        sendSystemKeyToStatusBar(held);
+        held.recycle();
+    };
+
+    private void trackVolumeHold(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code != KEYCODE_VOLUME_UP && code != KEYCODE_VOLUME_DOWN) return;
+        boolean fresh = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
+        if (mPendingVolumeHold != null) {
+            if (!fresh && (mPendingVolumeHold.getKeyCode() != code
+                    || mPendingVolumeHold.getDeviceId() != event.getDeviceId()
+                    || mPendingVolumeHold.getDownTime() != event.getDownTime())) return;
+            mHandler.removeCallbacks(mConfirmVolumeHold);
+            mPendingVolumeHold.recycle();
+            mPendingVolumeHold = null;
+        }
+        if (fresh) {
+            mPendingVolumeHold = KeyEvent.obtain(event);
+            mHandler.postAtTime(mConfirmVolumeHold,
+                    event.getDownTime() + ViewConfiguration.getKeyRepeatTimeout());
         }
     }
 

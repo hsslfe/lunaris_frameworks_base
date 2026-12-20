@@ -18,6 +18,8 @@
 
 package com.android.systemui.volume.ui.compose.slider
 
+import com.android.systemui.volume.rememberVolumeMotion
+import com.android.systemui.volume.VolumeLevelSpring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
@@ -63,6 +65,10 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun volumeLevelSpec(): AnimationSpec<Float> =
+    if (rememberVolumeMotion()) VolumeLevelSpring else DefaultAnimationSpec
 
 private val DefaultAnimationSpec =
     spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
@@ -170,7 +176,7 @@ fun Slider(
                     animatable.snapTo(sliderState.value)
                 }
                 animatable.animateTo(targetValue = debouncedValue, animationSpec = animationSpec) {
-                    sliderState.value = this.value
+                    sliderState.value = this.value.coerceIn(valueRange)
                     if (
                         haptics is Haptics.Enabled &&
                             !haptics.isDiscrete() &&

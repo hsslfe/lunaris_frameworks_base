@@ -16,6 +16,8 @@
 
 package com.android.systemui.axion.volume.ui.composable
 
+import com.android.systemui.volume.volumePanelEntrance
+import com.android.systemui.volume.rememberVolumeMotion
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.view.HapticFeedbackConstants
@@ -68,18 +70,7 @@ fun AxionVolumeDialogContent(
     val isLeft = uiState.isLeftSide
     val isExpanded = uiState.isExpanded
 
-    var animateIn by remember { mutableStateOf(false) }
-    
-    LaunchedEffect(isVisible) {
-        animateIn = isVisible
-    }
-
-    val visibilityProgress by animateFloatAsState(
-        targetValue = if (animateIn && isVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = DialogAnimDuration, easing = FastOutSlowInEasing),
-        label = "visibility"
-    )
-
+    val motion = rememberVolumeMotion()
     val overscrollOffset by viewModel.overscrollOffset.collectAsStateWithLifecycle()
     val animatedOverscroll by animateFloatAsState(
         targetValue = overscrollOffset,
@@ -96,6 +87,36 @@ fun AxionVolumeDialogContent(
             }
         }
     }
+
+    if (motion) {
+        val exit = remember { androidx.compose.animation.core.Animatable(if (isVisible) 1f else 0f) }
+        LaunchedEffect(isVisible) {
+            if (isVisible) exit.snapTo(1f) else exit.animateTo(0f, tween(DialogAnimDuration))
+        }
+        Box(
+            Modifier.volumePanelEntrance(isVisible, expanded = isExpanded, left = isLeft)
+                .graphicsLayer {
+                    alpha = exit.value
+                    translationY = animatedOverscroll
+                }
+        ) {
+            if (isExpanded) ExpandedVolumeDialog(viewModel)
+            else CollapsedVolumeDialog(viewModel)
+        }
+        return
+    }
+
+    var animateIn by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isVisible) {
+        animateIn = isVisible
+    }
+
+    val visibilityProgress by animateFloatAsState(
+        targetValue = if (animateIn && isVisible) 1f else 0f,
+        animationSpec = tween(DialogAnimDuration, easing = FastOutSlowInEasing),
+        label = "visibility"
+    )
 
     val slideOffset = with(LocalDensity.current) { 48.dp.toPx() }
 
