@@ -36,6 +36,9 @@ import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_FORCE_DRAW_BA
 import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION;
 import static android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
+import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_2BUTTON;
+import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_3BUTTON;
+import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 
@@ -116,6 +119,22 @@ public class DisplayPolicyTests extends WindowTestsBase {
         attrs.insetsFlags.appearance = hasLightNavBar ? APPEARANCE_LIGHT_NAVIGATION_BARS : 0;
         win.mHasSurface = visible;
         return win;
+    }
+
+    @Test
+    public void testGestureNavigationNeverAttachesToRecentsTask() {
+        assertFalse(DisplayPolicy.shouldAttachNavBarForMode(true, false, NAV_BAR_MODE_GESTURAL));
+        assertFalse(DisplayPolicy.shouldAttachNavBarForMode(true, true, NAV_BAR_MODE_GESTURAL));
+        assertFalse(DisplayPolicy.shouldAttachNavBarForMode(false, false, NAV_BAR_MODE_GESTURAL));
+    }
+
+    @Test
+    public void testButtonNavigationPreservesAttachmentPolicy() {
+        for (int mode : new int[] {NAV_BAR_MODE_2BUTTON, NAV_BAR_MODE_3BUTTON}) {
+            assertTrue(DisplayPolicy.shouldAttachNavBarForMode(true, false, mode));
+            assertFalse(DisplayPolicy.shouldAttachNavBarForMode(false, false, mode));
+            assertFalse(DisplayPolicy.shouldAttachNavBarForMode(true, true, mode));
+        }
     }
 
     @Test
