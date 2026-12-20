@@ -162,6 +162,8 @@ constructor(
         scrubbingSubtitle = null
     }
 
+    fun visibleSessionCount(surface: AxMediaSurface): Int = visibleSessions(surface).size
+
     fun visibleSessions(surface: AxMediaSurface): List<MediaSessionModel> {
         return when (surface) {
             AxMediaSurface.CONTROL -> controlVisibleSessions
@@ -176,7 +178,7 @@ constructor(
         return visible.firstOrNull { it.key == selectedKey } ?: visible.firstOrNull()
     }
 
-    fun hasVisibleSessions(surface: AxMediaSurface): Boolean = visibleSessions(surface).isNotEmpty()
+    fun hasVisibleSessions(surface: AxMediaSurface): Boolean = activeSessions.any { it.isVisibleOn(surface) }
 
     fun sessionForKey(sessionKey: Any): MediaSessionModel? = sessionsByKey[sessionKey]
 
