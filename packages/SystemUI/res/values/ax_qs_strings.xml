@@ -215,4 +215,8 @@
     <string name="lunaris_arc_flashlight_on">Flashlight: on</string>
     <string name="lunaris_arc_flashlight_off">Flashlight: off</string>
     <string name="lunaris_arc_flashlight_hint">Swipe up or down to adjust</string>
+    <string name="lunaris_qs_page_indicator_offset">Page indicator horizontal offset</string>
+    <string name="lunaris_qs_page_indicator_offset_summary">Negative values move the icons toward the screen edge. Positive values move them toward the center.</string>
+    <string name="lunaris_qs_page_indicator_vertical_offset">Page indicator vertical offset</string>
+    <string name="lunaris_qs_page_indicator_vertical_offset_summary">Negative values move the icons up. Positive values move them down.</string>
 </resources>
