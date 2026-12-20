@@ -1,13 +1,28 @@
-package com.android.systemui.pulse
+/*
+ * Copyright (C) 2025 crDroid Android Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.android.settingslib.pulse
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import kotlin.math.max
-import kotlin.math.min
 
-internal class DotWaveStyleRenderer(
-    private val settings: PulseSettingsRepository
+internal class SolidLineStyleRenderer(
+    private val settings: PulseRenderSettings
 ) : PulseStyleRenderer {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -18,7 +33,8 @@ internal class DotWaveStyleRenderer(
     private var currentHeights = FloatArray(0)
     private var targetHeights = FloatArray(0)
 
-    private var dotRadius = 4f
+    private var roundedPath: Path? = null
+    private var cornerRadii: FloatArray? = null
     private var lastColor = 0
     private val smoothing = 0.2f
 
@@ -28,8 +44,14 @@ internal class DotWaveStyleRenderer(
             barRects = Array(count) { RectF() }
             currentHeights = FloatArray(count) { 2f }
             targetHeights  = FloatArray(count) { 2f }
+
+            if (settings.isRoundedBarsEnabled()) {
+                if (roundedPath == null) roundedPath = Path()
+                if (cornerRadii == null) cornerRadii = floatArrayOf(32f, 32f, 32f, 32f, 0f, 0f, 0f, 0f)
+            }
         }
 
+        val density = viewWidth.coerceAtLeast(1)
         val gap = settings.getBarGapPx()
         val totalGap = (count - 1) * gap
         val barWidth = if (count > 0) max(0f, viewWidth - totalGap) / count else 0f
@@ -40,12 +62,6 @@ internal class DotWaveStyleRenderer(
             val left = i * fullBarWidth
             val right = left + barWidth
             barRects[i].set(left, baseY, right, baseY)
-        }
-
-        dotRadius = if (count > 0) {
-            min(barWidth / 2f, viewHeight / 2f).coerceAtLeast(1f)
-        } else {
-            1f
         }
     }
 
@@ -66,6 +82,9 @@ internal class DotWaveStyleRenderer(
 
     override fun draw(canvas: Canvas, viewWidth: Int, viewHeight: Int) {
         val count = barRects.size
+        val useRounded = settings.isRoundedBarsEnabled()
+        val path = roundedPath
+        val radii = cornerRadii
 
         for (i in 0 until count) {
             val rect = barRects[i]
@@ -78,10 +97,13 @@ internal class DotWaveStyleRenderer(
             currentHeights[i] = h
             rect.top = rect.bottom - h
 
-            val centerX = (rect.left + rect.right) / 2f
-            val centerY = rect.top.coerceIn(dotRadius, viewHeight.toFloat())
-
-            canvas.drawCircle(centerX, centerY, dotRadius, paint)
+            if (useRounded && path != null && radii != null) {
+                path.reset()
+                path.addRoundRect(rect, radii, Path.Direction.CW)
+                canvas.drawPath(path, paint)
+            } else {
+                canvas.drawRect(rect, paint)
+            }
         }
     }
 
@@ -89,5 +111,7 @@ internal class DotWaveStyleRenderer(
         barRects = emptyArray()
         currentHeights = FloatArray(0)
         targetHeights  = FloatArray(0)
+        roundedPath = null
+        cornerRadii = null
     }
 }

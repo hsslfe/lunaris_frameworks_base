@@ -16,6 +16,8 @@
  */
 package com.android.systemui.pulse
 
+import com.android.settingslib.pulse.PulseRenderer
+
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator

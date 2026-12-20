@@ -1,29 +1,13 @@
-/*
- * Copyright (C) 2025 crDroid Android Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-package com.android.systemui.pulse
+package com.android.settingslib.pulse
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
-import androidx.core.content.ContextCompat
 import kotlin.math.max
+import kotlin.math.min
 
-internal class SolidLineStyleRenderer(
-    private val settings: PulseSettingsRepository
+internal class DotWaveStyleRenderer(
+    private val settings: PulseRenderSettings
 ) : PulseStyleRenderer {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -34,8 +18,7 @@ internal class SolidLineStyleRenderer(
     private var currentHeights = FloatArray(0)
     private var targetHeights = FloatArray(0)
 
-    private var roundedPath: Path? = null
-    private var cornerRadii: FloatArray? = null
+    private var dotRadius = 4f
     private var lastColor = 0
     private val smoothing = 0.2f
 
@@ -45,14 +28,8 @@ internal class SolidLineStyleRenderer(
             barRects = Array(count) { RectF() }
             currentHeights = FloatArray(count) { 2f }
             targetHeights  = FloatArray(count) { 2f }
-
-            if (settings.isRoundedBarsEnabled()) {
-                if (roundedPath == null) roundedPath = Path()
-                if (cornerRadii == null) cornerRadii = floatArrayOf(32f, 32f, 32f, 32f, 0f, 0f, 0f, 0f)
-            }
         }
 
-        val density = viewWidth.coerceAtLeast(1)
         val gap = settings.getBarGapPx()
         val totalGap = (count - 1) * gap
         val barWidth = if (count > 0) max(0f, viewWidth - totalGap) / count else 0f
@@ -63,6 +40,12 @@ internal class SolidLineStyleRenderer(
             val left = i * fullBarWidth
             val right = left + barWidth
             barRects[i].set(left, baseY, right, baseY)
+        }
+
+        dotRadius = if (count > 0) {
+            min(barWidth / 2f, viewHeight / 2f).coerceAtLeast(1f)
+        } else {
+            1f
         }
     }
 
@@ -83,9 +66,6 @@ internal class SolidLineStyleRenderer(
 
     override fun draw(canvas: Canvas, viewWidth: Int, viewHeight: Int) {
         val count = barRects.size
-        val useRounded = settings.isRoundedBarsEnabled()
-        val path = roundedPath
-        val radii = cornerRadii
 
         for (i in 0 until count) {
             val rect = barRects[i]
@@ -98,13 +78,10 @@ internal class SolidLineStyleRenderer(
             currentHeights[i] = h
             rect.top = rect.bottom - h
 
-            if (useRounded && path != null && radii != null) {
-                path.reset()
-                path.addRoundRect(rect, radii, Path.Direction.CW)
-                canvas.drawPath(path, paint)
-            } else {
-                canvas.drawRect(rect, paint)
-            }
+            val centerX = (rect.left + rect.right) / 2f
+            val centerY = rect.top.coerceIn(dotRadius, viewHeight.toFloat())
+
+            canvas.drawCircle(centerX, centerY, dotRadius, paint)
         }
     }
 
@@ -112,7 +89,5 @@ internal class SolidLineStyleRenderer(
         barRects = emptyArray()
         currentHeights = FloatArray(0)
         targetHeights  = FloatArray(0)
-        roundedPath = null
-        cornerRadii = null
     }
 }
