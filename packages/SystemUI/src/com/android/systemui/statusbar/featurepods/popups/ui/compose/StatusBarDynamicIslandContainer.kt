@@ -643,6 +643,7 @@ private fun LunarisBarContainer(
     val effectivePageCount = if (showCompanion) 1 else chips.size
     val screenLocation = remember { IntArray(2) }
     val windowLocation = remember { IntArray(2) }
+    val weatherRegion = rememberWeatherRegion()
     val coverageRect = remember { android.graphics.Rect() }
     val lastPublishedCoverage = remember { android.graphics.Rect() }
     var hasPublishedCoverage by remember { mutableStateOf(false) }
@@ -650,6 +651,8 @@ private fun LunarisBarContainer(
     val isShadeRevealed = isShadeRevealedState.value
     fun publishIslandBounds(revealed: Boolean = isShadeRevealedState.value) {
         coverageRect.setEmpty()
+        var weatherMain: Rect? = null
+        var weatherSide: Rect? = null
         if (revealed) {
             val includeMain = (!pagedPopup || (!popupVisible && state.useOriginalMotion)) && selectedChip != null && !selectedChip.isPopupShown && !stackedModeActive
             val includeCompanion = companionChip != null && showCompanionChip
@@ -668,13 +671,17 @@ private fun LunarisBarContainer(
                     )
                 }
                 if (minimized && !showPill && !collapseForShade && minimizedBounds != null) {
+                    weatherMain = minimizedBounds
                     include(minimizedBounds)
                 } else {
+                    if (includeMain) weatherMain = mainChipBounds
+                    if (includeCompanion) weatherSide = companionChipBounds
                     if (includeMain) include(mainChipBounds)
                     if (includeCompanion) include(companionChipBounds)
                 }
             }
         }
+        weatherRegion.update(weatherMain, weatherSide, settings.isReducedMotion, settings.animationSpeed)
         if (!hasPublishedCoverage || lastPublishedCoverage != coverageRect) {
             hasPublishedCoverage = true
             lastPublishedCoverage.set(coverageRect)
