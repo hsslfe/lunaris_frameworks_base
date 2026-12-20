@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -420,10 +421,18 @@ private fun LunarisBarPopupWindow(
                             subcompose(model.chipId) {
                                 Box(pageMotion, propagateMinConstraints = true) {
                                     key(model.chipId) {
-                                        IslandPopupContent(model) { expanded ->
-                                            if (model.chipId == currentChipId)
-                                                notificationReplyExpanded = expanded
-                                            model.onNotificationPopupReplyChanged(expanded)
+                                        CompositionLocalProvider(
+                                            LocalLunarisBarDismissForLaunch provides {
+                                                // Use the current host owner, not an outgoing
+                                                // page's stale hide callback during a swipe.
+                                                currentHidePopup()
+                                            }
+                                        ) {
+                                            IslandPopupContent(model) { expanded ->
+                                                if (model.chipId == currentChipId)
+                                                    notificationReplyExpanded = expanded
+                                                model.onNotificationPopupReplyChanged(expanded)
+                                            }
                                         }
                                     }
                                 }

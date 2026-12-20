@@ -47,6 +47,7 @@ import com.android.systemui.statusbar.featurepods.alarm.shared.model.AlarmPopupM
 import com.android.systemui.statusbar.featurepods.flashlight.shared.model.FlashlightPopupModel
 import com.android.systemui.statusbar.featurepods.livescore.shared.model.LiveScoreChipModel
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionModel
+import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionRole
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.screenrecord.shared.model.ScreenRecordPopupModel
@@ -65,6 +66,7 @@ internal fun LunarisBarAlarmPopup(model: AlarmPopupModel) {
                         PopupActionModel(
                             stringResource(R.string.dynamic_island_open_clock_action),
                             it,
+                            role = PopupActionRole.OpenApp,
                         )
                     )
                 }
@@ -87,6 +89,7 @@ internal fun LunarisBarStopwatchPopup(model: StopwatchPopupModel) {
                         PopupActionModel(
                             stringResource(R.string.dynamic_island_open_clock_action),
                             it,
+                            role = PopupActionRole.OpenApp,
                         )
                     )
                 }
@@ -145,7 +148,13 @@ internal fun LunarisBarLiveScorePopup(model: LiveScoreChipModel) {
         LunarisBarCardValue(model.score)
         model.onOpen?.let {
             PopupActionChips(
-                listOf(PopupActionModel(stringResource(R.string.dynamic_island_event_open), it)),
+                listOf(
+                    PopupActionModel(
+                        stringResource(R.string.dynamic_island_event_open),
+                        it,
+                        role = PopupActionRole.OpenApp,
+                    )
+                ),
                 LocalLunarisBarColors.current.accent,
             )
         }
@@ -248,8 +257,11 @@ internal fun LunarisBarPrivacyPopup(model: PopupChipModel.Shown) {
                             context
                                 .getSystemService(MediaProjectionManager::class.java)
                                 ?.stopActiveProjection(StopReason.STOP_PRIVACY_CHIP)
-                        } else lunarisBarLaunch(context, Intent(Settings.ACTION_PRIVACY_SETTINGS))
-                        model.hidePopup()
+                            model.hidePopup()
+                        } else {
+                            model.hidePopup()
+                            lunarisBarLaunch(context, Intent(Settings.ACTION_PRIVACY_SETTINGS))
+                        }
                     },
                     emphasized = true,
                 )

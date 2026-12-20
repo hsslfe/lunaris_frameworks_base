@@ -55,7 +55,15 @@ internal fun lunarisBarAction(
     expand: () -> Unit = {},
     page: (Int) -> Unit = {},
     selectCard: (String) -> Unit = {},
+    closeOnLaunch: (() -> Unit)? = null,
 ) {
+    fun dismissForLaunch() {
+        (closeOnLaunch ?: model?.hidePopup)?.invoke()
+    }
+    fun launch(intent: Intent) {
+        dismissForLaunch()
+        lunarisBarLaunch(context, intent)
+    }
     val media = (model?.popupContent as? PopupContentModel.Media)?.model
     fun mediaKey(code: Int) {
         val manager = context.getSystemService(AudioManager::class.java)
@@ -99,7 +107,12 @@ internal fun lunarisBarAction(
                                     ?.onClick
                             else -> null
                         }
-                    if (open != null) open() else expand()
+                    if (open != null) {
+                        // The media transition captures its own island bounds
+                        // before dismissal. Other external actions close here.
+                        if (model?.popupContent !is PopupContentModel.Media) dismissForLaunch()
+                        open()
+                    } else expand()
                 }
                 "play_pause" ->
                     media?.playOrPause?.action?.run() ?: mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
@@ -141,17 +154,17 @@ internal fun lunarisBarAction(
                             300L,
                         )
                 }
-                "settings" -> lunarisBarLaunch(context, Intent(Settings.ACTION_SETTINGS))
+                "settings" -> launch(Intent(Settings.ACTION_SETTINGS))
                 "brightness_settings" ->
-                    lunarisBarLaunch(context, Intent(Settings.ACTION_DISPLAY_SETTINGS))
-                "volume_settings" -> lunarisBarLaunch(context, Intent(Settings.Panel.ACTION_VOLUME))
+                    launch(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                "volume_settings" -> launch(Intent(Settings.Panel.ACTION_VOLUME))
                 "bluetooth_settings" ->
-                    lunarisBarLaunch(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                "wifi_settings" -> lunarisBarLaunch(context, Intent(Settings.ACTION_WIFI_SETTINGS))
+                    launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                "wifi_settings" -> launch(Intent(Settings.ACTION_WIFI_SETTINGS))
                 "internet_settings" ->
-                    lunarisBarLaunch(context, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                    launch(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
                 "location_settings" ->
-                    lunarisBarLaunch(context, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 "mute" ->
                     context
                         .getSystemService(AudioManager::class.java)
@@ -182,16 +195,14 @@ internal fun lunarisBarAction(
                             val component =
                                 ComponentName.unflattenFromString(action.removePrefix("app:"))
                             if (component != null)
-                                lunarisBarLaunch(
-                                    context,
+                                launch(
                                     Intent(Intent.ACTION_MAIN)
                                         .addCategory(Intent.CATEGORY_LAUNCHER)
                                         .setComponent(component),
                                 )
                         }
                         action.startsWith("contact:") ->
-                            lunarisBarLaunch(
-                                context,
+                            launch(
                                 Intent(
                                     Intent.ACTION_DIAL,
                                     Uri.fromParts("tel", action.removePrefix("contact:"), null),
@@ -200,7 +211,7 @@ internal fun lunarisBarAction(
                         action.startsWith("url:") -> {
                             val uri = Uri.parse(action.removePrefix("url:"))
                             if (uri.scheme == "https" || uri.scheme == "http")
-                                lunarisBarLaunch(context, Intent(Intent.ACTION_VIEW, uri))
+                                launch(Intent(Intent.ACTION_VIEW, uri))
                         }
                         action.startsWith("intent:") -> {
                             val intent =
@@ -211,10 +222,10 @@ internal fun lunarisBarAction(
                             intent.selector = null
                             intent.clipData = null
                             intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            lunarisBarLaunch(context, intent)
+                            launch(intent)
                         }
                         action.startsWith("system:") ->
-                            lunarisBarLaunch(context, Intent(action.removePrefix("system:")))
+                            launch(Intent(action.removePrefix("system:")))
                     }
             }
         }
