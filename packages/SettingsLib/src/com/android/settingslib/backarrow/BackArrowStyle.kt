@@ -162,14 +162,19 @@ data class ArrowOptions(
     val color: Int? = null,
     val speed: Int = 100,
     val width: Int = 2, // half-dp units
+    val indicatorColor: Int? = null,
 ) {
-    fun encode() = listOf(style.id, tint.id, size, rim.name, color ?: "accent", width, speed)
-        .joinToString(":")
+    fun encode(): String {
+        // Preserve the original seven fields byte-for-byte for Automatic.
+        val base = listOf(style.id, tint.id, size, rim.name, color ?: "accent", width, speed)
+            .joinToString(":")
+        return if (indicatorColor == null) base else "$base:$indicatorColor"
+    }
 
     companion object {
         fun parse(raw: String?): ArrowOptions {
-            val fields = raw?.split(':', limit = 7) ?: return ArrowOptions()
-            if (fields.size != 7) return ArrowOptions()
+            val fields = raw?.split(':', limit = 9) ?: return ArrowOptions()
+            if (fields.size !in 7..8) return ArrowOptions()
             return ArrowOptions(
                 BackArrowStyle.of(fields[0]),
                 BackArrowTint.of(fields[1]),
@@ -178,6 +183,7 @@ data class ArrowOptions(
                 fields[4].toIntOrNull()?.or(Color.BLACK),
                 fields[6].toIntOrNull()?.takeIf { it == 80 || it == 120 } ?: 100,
                 (fields[5].toIntOrNull() ?: 2).coerceIn(1, 8),
+                indicatorColor = fields.getOrNull(7)?.toIntOrNull()?.or(Color.BLACK),
             )
         }
     }
