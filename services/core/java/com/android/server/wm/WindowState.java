@@ -5282,7 +5282,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             // Send information to SurfaceFlinger about the priority of the current window.
             updateFrameRateSelectionPriorityIfNeeded();
             updateSystemContentPriorityIfNeeded();
-            if (isVisibleRequested()) {
+            if (isVisibleRequested() || mIsWallpaper) {
                 updateScaleIfNeeded();
             }
             mWinAnimator.prepareSurfaceLocked(getPendingTransaction());
@@ -6154,7 +6154,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         mYOffset = dy;
         mWallpaperScale = scale;
         mSurfacePlacementNeeded = true;
-        updateScaleIfNeeded();
+        // The centered position depends on this scale. Defer the matrix to prepareSurfaces,
+        // which also updates the position using the same sync transaction. Publishing the
+        // matrix here could commit a new scale with the previous frame's translation.
         scheduleAnimation();
         return true;
     }
