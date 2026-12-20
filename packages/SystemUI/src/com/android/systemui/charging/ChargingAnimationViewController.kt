@@ -25,6 +25,7 @@ import android.os.BatteryManager
 import android.util.Log
 import android.widget.FrameLayout
 import com.android.settingslib.Utils
+import com.android.settingslib.charging.ChargingAnimationView
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.util.ScrimUtils
 import com.android.systemui.res.R
