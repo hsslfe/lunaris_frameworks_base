@@ -88,12 +88,16 @@ constructor(
                     } finally {
                         secureSettings.unregisterContentObserverAsync(observer)
                     }
-                }.map { secureSettings.getFloatForUser(BLUR_RADIUS_SETTING, 34f, userId) }
+                }.map {
+                    secureSettings.getFloatForUser(BLUR_RADIUS_SETTING, DEFAULT_BLUR_RADIUS, userId)
+                }
             }
             .stateIn(
                 backgroundScope,
                 SharingStarted.Eagerly,
-                secureSettings.getFloatForUser(BLUR_RADIUS_SETTING, 34f, UserHandle.USER_CURRENT),
+                secureSettings.getFloatForUser(
+                    BLUR_RADIUS_SETTING, DEFAULT_BLUR_RADIUS, UserHandle.USER_CURRENT
+                ),
             )
 
     val maxBlurRadius: Float
@@ -345,6 +349,7 @@ constructor(
 
     companion object {
         const val TRACK_NAME = "BlurUtils"
+        private const val DEFAULT_BLUR_RADIUS = 28f
         private const val BLUR_RADIUS_SETTING = "system_blur_radius"
         private const val TAG = "BlurUtils"
         private val PREPARE_BLUR_TRACE_NAME = BlurUtils::class.java.name + "::prepareBlur"
