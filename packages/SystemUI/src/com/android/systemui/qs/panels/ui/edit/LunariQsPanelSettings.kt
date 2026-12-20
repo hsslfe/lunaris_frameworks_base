@@ -454,6 +454,21 @@ fun LunariQsPanelSettings(
                         },
                     )
                 }
+                if (viewModel.cosTileBackground ||
+                    viewModel.mediaStyle == LunarisQsMediaStyle.ALBUM_COVER ||
+                    viewModel.mediaWideStyle == LunarisQsMediaStyle.ALBUM_COVER ||
+                    (separate && viewModel.notificationMediaStyle ==
+                        LunarisQsNotificationMediaStyle.ALBUM_COVER)
+                ) {
+                    item("media_artwork_gradient") {
+                        SettingsSwitch(
+                            title = stringResource(R.string.ax_qs_settings_media_artwork_gradient),
+                            summary = stringResource(R.string.ax_qs_settings_media_artwork_gradient_summary),
+                            checked = viewModel.mediaArtworkGradient,
+                            onCheckedChange = viewModel::setMediaArtworkGradient,
+                        )
+                    }
+                }
                 item("media_motion_art") {
                     SettingsSwitch(
                         title = stringResource(R.string.ax_qs_settings_media_motion_art),

@@ -124,7 +124,7 @@ internal fun LunarisAlbumCoverMediaPlayer(
                         Text(
                             text = subtitle,
                             color =
-                                if (lockscreen) foreground.copy(alpha = 0.65f)
+                                if (lockscreen || glassColors != null) foreground.copy(alpha = 0.65f)
                                 else tileSecondaryForeground,
                             style =
                                 MaterialTheme.typography.bodySmall.copy(
