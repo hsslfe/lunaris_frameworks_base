@@ -129,6 +129,25 @@ final class ColorOsLockscreenRevealAnimator {
         }
     }
 
+    private boolean isDrawableChild(ExpandableView child) {
+        final ExpandableViewState state = child.getViewState();
+        return child.getVisibility() == View.VISIBLE
+                && (state == null || (!state.hidden && !state.gone && state.getAlpha() > 0f))
+                && child.getWidth() > 0 && child.getActualHeight() > 0;
+    }
+
+    boolean hasRevealableContent() {
+        if (!mHost.isAttachedToWindow() || !mHost.isShown()) return false;
+        for (int i = 0; i < mHost.getChildCount(); i++) {
+            if (mHost.getChildAt(i) instanceof ExpandableView child
+                    && isDrawableChild(child) && mHost.isInteractiveRevealedChild(child)) {
+                final ExpandableViewState state = child.getViewState();
+                if (state == null || !state.inShelf) return true;
+            }
+        }
+        return false;
+    }
+
     void prepareFrame(boolean onLockscreen, boolean dozing, boolean pulsing,
             float dozeAmount, float fractionToShade) {
         final boolean canGate = onLockscreen && !pulsing
@@ -149,6 +168,7 @@ final class ColorOsLockscreenRevealAnimator {
         }
         clearHiddenNotificationChildren();
         if (!effectiveActive) {
+            if (mRevealed) mHost.reportColorOsRevealContent(false);
             if (mRunning || !mItems.isEmpty() || mClippingRelaxed) {
                 snapAllAndClear();
             }
@@ -164,16 +184,25 @@ final class ColorOsLockscreenRevealAnimator {
             if (!(child instanceof ExpandableView expandable)) {
                 continue;
             }
-            ExpandableViewState state = expandable.getViewState();
-            if (child.getVisibility() != View.VISIBLE
-                    || (state != null && (state.hidden || state.gone || state.getAlpha() <= 0f))
-                    || child.getWidth() <= 0
-                    || expandable.getActualHeight() <= 0) {
+            if (!isDrawableChild(expandable)) {
                 continue;
             }
             mOrderedChildren.add(child);
         }
         mOrderedChildren.sort(Comparator.comparingDouble(View::getY));
+        if (mRevealed) {
+            boolean hasContent = false;
+            for (View child : mOrderedChildren) {
+                final ExpandableView expandable = (ExpandableView) child;
+                final ExpandableViewState state = expandable.getViewState();
+                if (mHost.isInteractiveRevealedChild(expandable)
+                        && (state == null || !state.inShelf)) {
+                    hasContent = true;
+                    break;
+                }
+            }
+            mHost.reportColorOsRevealContent(hasContent);
+        }
 
         for (int i = mItems.size() - 1; i >= 0; i--) {
             View v = mItems.keyAt(i);
