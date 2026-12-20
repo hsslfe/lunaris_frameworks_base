@@ -125,8 +125,8 @@ final class ColorOsLockscreenRevealAnimator {
                     setClippingRelaxed(true);
                 }
             }
-            mHost.invalidate();
         }
+        mHost.invalidate();
     }
 
     private boolean isDrawableChild(ExpandableView child) {

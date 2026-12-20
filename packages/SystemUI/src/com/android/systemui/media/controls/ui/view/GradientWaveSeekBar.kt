@@ -36,10 +36,8 @@ import com.android.internal.graphics.ColorUtils
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 class GradientWaveSeekBar
 @JvmOverloads
@@ -61,7 +59,7 @@ constructor(
             strokeWidth = 1.8f * density
         }
     private val wavePath = Path()
-    private val waveShaders = arrayOfNulls<Shader>(3)
+    private val waveShaders = arrayOfNulls<Shader>(GradientWaveGeometry.LAYER_COUNT)
     private var accent = context.getColor(android.R.color.system_accent1_400)
     private var artworkColors: List<Int> = emptyList()
     private var gradientColors = intArrayOf(accent, accent, accent, accent)
@@ -276,23 +274,16 @@ constructor(
 
     private fun drawWave(canvas: Canvas, layer: Int, left: Float, head: Float, baseline: Float) {
         val length = head - left
-        val waveLength = (128f + layer * 26f) * density
         val availableHeight = (baseline - paddingTop - density).coerceAtLeast(0f)
-        val waveHeight = min(20f * density, availableHeight) * (1f - layer * 0.22f)
-        val taper = min(40f * density, length / 2f)
-        if (taper <= 0f) return
+        val waveHeight = min(20f * density, availableHeight)
+        if (length <= 0f) return
         wavePath.rewind()
         wavePath.moveTo(left, baseline)
         var x = left
         while (x < head) {
-            val edge = (min(x - left, head - x) / taper).coerceIn(0f, 1f)
-            val envelope = edge * edge * (3f - 2f * edge)
-            val position = (x - left) / waveLength * 2f * PI.toFloat()
-            val crest = ((cos(position - phase + layer * 1.9f) + 1f) / 2f)
-            val variation = 0.88f + 0.12f * sin(position * 0.47f + layer + phase * 0.3f)
-            val y =
-                baseline -
-                    (0.55f + 0.45f * crest) * variation * envelope * waveHeight * amplitude
+            val y = baseline - GradientWaveGeometry.lift(
+                x - left, length, layer, density, waveHeight, phase, amplitude,
+            )
             wavePath.lineTo(x, y)
             x += density
         }
