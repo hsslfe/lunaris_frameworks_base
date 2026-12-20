@@ -35,6 +35,9 @@ import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.surfaceeffects.ripple.RippleView
 import com.android.systemui.util.mockito.whenever
 import com.android.systemui.util.time.FakeSystemClock
+import com.android.settingslib.charging.NeonRevivalView
+import com.android.settingslib.charging.RrChargingStyles
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,9 +65,21 @@ class WiredChargingRippleControllerTest : SysuiTestCase() {
     @Mock private lateinit var windowMetrics: WindowMetrics
     private val systemClock = FakeSystemClock()
 
+    private var previousStyle: String? = null
+    private var previousEnabled: String? = null
+
+    @After
+    fun restoreSettings() {
+        Settings.System.putString(context.contentResolver, RrChargingStyles.SETTING, previousStyle)
+        Settings.System.putString(context.contentResolver, Settings.System.CHARGING_ANIMATION, previousEnabled)
+    }
+
     @Before
     fun setUp() {
         MockitoAnnotations.initMocks(this)
+        previousStyle = Settings.System.getString(context.contentResolver, RrChargingStyles.SETTING)
+        previousEnabled = Settings.System.getString(context.contentResolver, Settings.System.CHARGING_ANIMATION)
+        Settings.System.putString(context.contentResolver, RrChargingStyles.SETTING, RrChargingStyles.PIXEL)
         `when`(featureFlags.isEnabled(Flags.CHARGING_RIPPLE)).thenReturn(true)
         Settings.System.putIntForUser(
                 context.contentResolver,
@@ -73,13 +88,35 @@ class WiredChargingRippleControllerTest : SysuiTestCase() {
                 0)
         controller = WiredChargingRippleController(
                 commandRegistry, batteryController, configurationController,
-                featureFlags, context, windowManager, systemClock, uiEventLogger)
+                featureFlags, context, windowManager, systemClock, uiEventLogger) { it.run() }
         rippleView.setupShader()
         controller.rippleView = rippleView // Replace the real ripple view with a mock instance
         controller.registerCallbacks()
 
         `when`(windowMetrics.bounds).thenReturn(Rect(0, 0, 100, 100))
         `when`(windowManager.currentWindowMetrics).thenReturn(windowMetrics)
+    }
+
+    @Test
+    fun selectedStylePlaysOncePerWiredConnection() {
+        Settings.System.putString(context.contentResolver, RrChargingStyles.SETTING, RrChargingStyles.NEON)
+        val callback = ArgumentCaptor.forClass(BatteryController.BatteryStateChangeCallback::class.java)
+        verify(batteryController).addCallback(callback.capture())
+        callback.value.onBatteryLevelChanged(42, true, false)
+        callback.value.onBatteryLevelChanged(43, true, true)
+        val view = ArgumentCaptor.forClass(View::class.java)
+        verify(windowManager).addView(view.capture(), any<WindowManager.LayoutParams>())
+        org.junit.Assert.assertEquals(42, (view.value as NeonRevivalView).level)
+    }
+
+    @Test
+    fun selectedStyleIgnoresWirelessCharging() {
+        Settings.System.putString(context.contentResolver, RrChargingStyles.SETTING, RrChargingStyles.NEON)
+        whenever(batteryController.isPluggedInWireless).thenReturn(true)
+        val callback = ArgumentCaptor.forClass(BatteryController.BatteryStateChangeCallback::class.java)
+        verify(batteryController).addCallback(callback.capture())
+        callback.value.onBatteryLevelChanged(42, true, true)
+        verify(windowManager, never()).addView(any<View>(), any<WindowManager.LayoutParams>())
     }
 
     @Test

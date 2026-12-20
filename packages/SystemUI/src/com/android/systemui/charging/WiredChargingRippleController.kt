@@ -19,15 +19,22 @@ package com.android.systemui.charging
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.om.IOverlayManager
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.PointF
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.os.ServiceManager
 import android.os.SystemProperties
 import android.os.UserHandle
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.Surface
 import android.view.View
@@ -38,19 +45,25 @@ import android.widget.TextView
 import com.android.internal.annotations.VisibleForTesting
 import com.android.internal.logging.UiEvent
 import com.android.internal.logging.UiEventLogger
+import com.android.internal.util.lunaris.ThemeUtils
 import com.android.settingslib.Utils
-import com.android.systemui.res.R
+import com.android.settingslib.charging.BlissChargingAnimationView
+import com.android.settingslib.charging.ChargingSketchView
+import com.android.settingslib.charging.RrChargingStyles
+import com.android.settingslib.charging.RrChargingView
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.flags.FeatureFlags
 import com.android.systemui.flags.Flags
-import com.android.systemui.surfaceeffects.ripple.RippleView
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.commandline.Command
 import com.android.systemui.statusbar.commandline.CommandRegistry
 import com.android.systemui.statusbar.policy.BatteryController
 import com.android.systemui.statusbar.policy.ConfigurationController
-import com.android.internal.util.lunaris.ThemeUtils
+import com.android.systemui.surfaceeffects.ripple.RippleView
 import com.android.systemui.util.time.SystemClock
 import java.io.PrintWriter
+import java.util.concurrent.Executor
 import javax.inject.Inject
 import kotlin.math.min
 import kotlin.math.pow
@@ -59,11 +72,9 @@ private const val MAX_DEBOUNCE_LEVEL = 3
 private const val BASE_DEBOUNCE_TIME = 2000
 
 /**
- * Wired plug-in charging feedback: AOSP [RippleView] or custom [AXRippleView] / [AXChargingCircleView]
- * per [R.bool.config_useCustomChargingAnim]. Independent of [com.android.systemui.charging.WirelessChargingAnimation]
- * (driven from power [com.android.server.power.Notifier]).
- *
- * Both paths honor [Settings.System.CHARGING_ANIMATION] like the notifier-driven animation.
+ * Plays explicit plug-in styles and the active theme overlay on a wired connection.
+ * Notifier handles uncustomized charging and wireless feedback. Preview requests
+ * are independent of the master switch and never modify the active theme.
  */
 @SysUISingleton
 class WiredChargingRippleController @Inject constructor(
@@ -75,6 +86,7 @@ class WiredChargingRippleController @Inject constructor(
     private val windowManager: WindowManager,
     private val systemClock: SystemClock,
     private val uiEventLogger: UiEventLogger,
+    @Background private val executor: Executor,
 ) {
     private var pluggedIn: Boolean = false
     private var batteryLevel: Int = 0
@@ -106,7 +118,25 @@ class WiredChargingRippleController @Inject constructor(
     @VisibleForTesting
     var axChargingCircleView: AXChargingCircleView = AXChargingCircleView(context, attrs = null)
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var active: View? = null
+    private val dismiss = Runnable { dismissStyle() }
+    private val previewObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            val request = Settings.System.getStringForUser(
+                context.contentResolver, RrChargingStyles.PREVIEW, UserHandle.USER_CURRENT
+            ) ?: return
+            val sent = request.substringAfter(':').toLongOrNull() ?: return
+            if (android.os.SystemClock.uptimeMillis() - sent !in 0L..3000L) return
+            showStyle(request.substringBefore(':'), preview = true)
+        }
+    }
+
     init {
+        context.contentResolver.registerContentObserver(
+            Settings.System.getUriFor(RrChargingStyles.PREVIEW), false,
+            previewObserver, UserHandle.USER_ALL
+        )
         pluggedIn = batteryController.isPluggedIn
         commandRegistry.registerCommand("charging-ripple") { ChargingRippleCommand() }
         updateRippleColor()
@@ -121,7 +151,7 @@ class WiredChargingRippleController @Inject constructor(
                 overlayManager,
                 "com.android.systemui",
                 ThemeUtils.OVERLAY_CATEGORY_CHARGING_ANIMATION,
-                UserHandle.of(UserHandle.USER_CURRENT)
+                UserHandle.SYSTEM
             )
         } catch (e: Exception) {
             false
@@ -135,6 +165,10 @@ class WiredChargingRippleController @Inject constructor(
                 nowPluggedIn: Boolean,
                 charging: Boolean
             ) {
+                batteryLevel = level
+                val wasPluggedIn = pluggedIn
+                pluggedIn = nowPluggedIn
+                if (!nowPluggedIn && wasPluggedIn) dismissStyle()
                 // Suppresses the ripple when the state change comes from wireless charging or
                 // its dock.
                 if (batteryController.isPluggedInWireless ||
@@ -142,11 +176,10 @@ class WiredChargingRippleController @Inject constructor(
                     return
                 }
 
-                batteryLevel = level
-                if (!pluggedIn && nowPluggedIn && isChargingOverlayActive()) {
+                if (!wasPluggedIn && nowPluggedIn &&
+                    (selectedStyle().isNotEmpty() || isChargingOverlayActive())) {
                     startRippleWithDebounce()
                 }
-                pluggedIn = nowPluggedIn
             }
         }
         batteryController.addCallback(batteryStateChangeCallback)
@@ -189,12 +222,89 @@ class WiredChargingRippleController @Inject constructor(
         if (!isChargingAnimationSettingEnabled()) {
             return
         }
-        if (context.resources.getBoolean(R.bool.config_useCustomChargingAnim)) {
-            startCustomRipple()
-        } else {
-            startAospRipple()
+        showStyle(selectedStyle(), preview = false)
+    }
+
+    private fun selectedStyle() = Settings.System.getStringForUser(
+        context.contentResolver, RrChargingStyles.SETTING, UserHandle.USER_CURRENT
+    ).orEmpty()
+
+    private fun dismissStyle() {
+        val old = active ?: return
+        active = null
+        handler.removeCallbacks(dismiss)
+        safeRemoveWindowOverlay(old)
+    }
+
+    private fun showStyle(style: String, preview: Boolean) {
+        dismissStyle()
+        if (style == RrChargingStyles.NONE) return
+        if (style.isEmpty() || style == RrChargingStyles.PIXEL) {
+            if (style.isEmpty() && context.resources.getBoolean(R.bool.config_useCustomChargingAnim)) {
+                startCustomRipple()
+            } else {
+                startAospRipple()
+            }
+            return
+        }
+
+        val bliss = RrChargingStyles.blissStyle(style)
+        val view: View = when {
+            bliss != 0 -> BlissChargingAnimationView(context)
+            style == RrChargingStyles.ONEPLUS ->
+                ChargingSketchView(context, ChargingSketchView.ONEPLUS, batteryLevel, executor)
+            preview && style in RrChargingStyles.OVERLAYS -> {
+                val kind = if (style == RrChargingStyles.MOTO) ChargingSketchView.MOTO
+                    else ChargingSketchView.NOTHING
+                ChargingSketchView(context, kind, batteryLevel, executor)
+            }
+            else -> RrChargingStyles.drawn(context, style) ?: return startAospRipple()
+        }
+        val done = Runnable { if (active === view) dismissStyle() }
+        if (view is RrChargingView) {
+            view.level = batteryLevel
+            val port = portPosition()
+            view.portX = port.x
+            view.portY = port.y
+            updateSpeed(view)
+        }
+        if (view is BlissChargingAnimationView) view.configure(bliss, batteryLevel, done)
+        windowLayoutParams.packageName = context.opPackageName
+        try {
+            windowManager.addView(view, windowLayoutParams)
+        } catch (e: WindowManager.BadTokenException) {
+            Log.w("WiredCharging", "Cannot attach charging animation", e)
+            return
+        }
+        active = view
+        handler.postDelayed(dismiss, if (view is ChargingSketchView) 3200L else 10000L)
+        view.post {
+            if (active !== view) return@post
+            when (view) {
+                is RrChargingView -> {
+                    view.play(done)
+                    // USB power negotiation often finishes after the plug callback.
+                    view.postDelayed({ if (active === view) updateSpeed(view) }, 650L)
+                }
+                is BlissChargingAnimationView -> view.startAnimation()
+            }
+        }
+        uiEventLogger.log(WiredChargingRippleEvent.CHARGING_RIPPLE_PLAYED)
+    }
+
+    private fun updateSpeed(view: RrChargingView) {
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let {
+            RrChargingStyles.describe(view, it)
         }
     }
+
+    private fun portPosition(): PointF =
+        when (context.display?.rotation) {
+            Surface.ROTATION_90 -> PointF(normalizedPortPosY, 1 - normalizedPortPosX)
+            Surface.ROTATION_180 -> PointF(1 - normalizedPortPosX, 1 - normalizedPortPosY)
+            Surface.ROTATION_270 -> PointF(1 - normalizedPortPosY, normalizedPortPosX)
+            else -> PointF(normalizedPortPosX, normalizedPortPosY)
+        }
 
     private fun isChargingAnimationSettingEnabled(): Boolean {
         return Settings.System.getIntForUser(
@@ -216,13 +326,10 @@ class WiredChargingRippleController @Inject constructor(
     }
 
     /**
-     * Removes a window overlay only if it is still attached. The ripple animation end callback
+     * Remove even before the first traversal if unplug is immediate. The end callback
      * can run after the view was already removed (rapid plug cycles, display changes, etc.).
      */
     private fun safeRemoveWindowOverlay(root: View) {
-        if (!root.isAttachedToWindow) {
-            return
-        }
         try {
             windowManager.removeView(root)
         } catch (_: IllegalArgumentException) {

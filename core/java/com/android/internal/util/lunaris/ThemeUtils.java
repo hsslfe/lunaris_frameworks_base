@@ -146,6 +146,11 @@ public class ThemeUtils {
     }
 
     public void writeSettings(String category, String packageName, boolean disable) {
+        // A new charging selection in Themes takes precedence over the Settings picker.
+        if (OVERLAY_CATEGORY_CHARGING_ANIMATION.equals(category)) {
+            Settings.System.putStringForUser(mContext.getContentResolver(),
+                    "rr_charging_animation", null, UserHandle.USER_CURRENT);
+        }
         final String overlayPackageJson = Settings.Secure.getStringForUser(
                 mContext.getContentResolver(),
                 Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES, UserHandle.USER_CURRENT);
