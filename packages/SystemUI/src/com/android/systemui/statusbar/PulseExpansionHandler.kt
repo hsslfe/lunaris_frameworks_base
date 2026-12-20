@@ -171,7 +171,8 @@ constructor(
             MotionEvent.ACTION_MOVE -> {
                 val h = y - mInitialTouchY
                 if (h > touchSlop && h > Math.abs(x - mInitialTouchX)) {
-                    if (!forbiddenSwipeDownQSController.getForbiddenSwipeDownQS()) {
+                    if (!forbiddenSwipeDownQSController.getForbiddenSwipeDownQS() &&
+                        !forbiddenSwipeDownQSController.getForbiddenNotificationShade()) {
                         isExpanding = true
                         captureStartingChild(mInitialTouchX, mInitialTouchY)
                         mInitialTouchY = y
@@ -233,7 +234,9 @@ constructor(
                             velocityTracker!!.getYVelocity() > -1000 &&
                             statusBarStateController.state != StatusBarState.SHADE
                 if (!falsingManager.isUnlockingDisabled && !isFalseTouch && canExpand) {
-                    if (forbiddenSwipeDownQSController.getForbiddenSwipeDownQS()) {
+                    if (forbiddenSwipeDownQSController.getForbiddenSwipeDownQS() ||
+                        forbiddenSwipeDownQSController.getForbiddenNotificationShade()) {
+                        if (isExpanding) cancelExpansion()
                         swipeDownWhenForbidden = false
                         if (statusBarStateController.isDozing) {
                             wakeUpCoordinator.willWakeUp = true
