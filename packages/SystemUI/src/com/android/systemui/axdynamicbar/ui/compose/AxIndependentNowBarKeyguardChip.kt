@@ -292,6 +292,8 @@ internal fun IndependentNowBarKeyguardChip(
                     interactor = viewModel.interactor,
                     onCollapse = { viewModel.keyguardExpansion.collapse() },
                     hapticsViewModelFactory = viewModel.interactor.sliderHapticsViewModelFactory,
+                    cosTileBackground = nowBarStyle.enabled &&
+                        nowBarStyle.expandedCosTileBackground && !isDozing,
                 )
             }
         }
@@ -516,7 +518,7 @@ internal fun IndependentNowBarKeyguardChip(
                 // The compact pill is mutually exclusive with lockscreen
                 // indication text. Neither alters Dynamic Bar's battery UI.
                 if (showIdleBatteryOnly) {
-                    NowBarIdleBatteryChip(info = batteryInfo)
+                    NowBarIdleBatteryChip(info = batteryInfo, settings = nowBarStyle, isDozing = isDozing)
                 }
             } else if (chipState != null) {
                 val rawEvent = chipState.notificationAlert ?: chipState.event
@@ -715,6 +717,7 @@ private fun KeyguardChipBody(
         }
     }
     val isMedia = event is IslandEvent.Media
+    val effects = nowBarStyle?.takeUnless { isDozing }
     val parts = rememberChargingParts(batteryString)
     val isMultiLineCharging = event is IslandEvent.Charging && parts.size >= 2
     val dynamicHeight = when {
@@ -766,6 +769,8 @@ private fun KeyguardChipBody(
         nowBarStyle.material == 0 -> Color.White
         else -> contentColor
     }
+    val customEdge = isMedia && effects?.edgeGradient == true
+    val customProgress = isMedia && effects != null && effects.mediaProgress != 0
     val styledStroke = when (nowBarStyle?.outline) {
         0 -> Color.Transparent
         2 -> accent
@@ -824,16 +829,21 @@ private fun KeyguardChipBody(
                 .height(styledHeight)
                 .then(chipWidthModifier)
                 .shadow(styledShadow, styledShape)
-                .border(BorderStroke(styledStrokeWidth, styledStroke), styledShape)
+                .border(BorderStroke(if (customEdge) 0.dp else styledStrokeWidth,
+                    if (customEdge) Color.Transparent else styledStroke), styledShape)
                 .clip(styledShape)
                 // Decoration remains clipped to the shape. The full classic
                 // pill, including blur and border, is animated at its parent.
                 .background(if (nowBarStyle == null) Color.Transparent else
                     styledColor.copy(alpha = nowBarStyle.opacity / 100f *
                         (if (nowBarStyle.material == 1) 0.24f else 1f)))
+                .then(if (event is IslandEvent.Media && effects != null &&
+                    (customEdge || customProgress)) nowBarMediaDecoration(
+                    event, effects, styledShape, styledContentColor, accent,
+                ) else Modifier)
                 .animateContentSize(motionScheme.defaultSpatialSpec())
                 .then(
-                    if (progress != null) {
+                    if (progress != null && !customProgress) {
                         val trackColor = lerp(accent, styledContentColor, 0.2f)
                         val fillColor = lerp(accent, styledContentColor, 0.6f)
                         Modifier.drawWithContent {
@@ -1290,7 +1300,8 @@ private fun KeyguardChipBody(
  * The original Dynamic Bar battery implementation below stays unchanged.
  */
 @Composable
-private fun NowBarIdleBatteryChip(info: IslandEvent.Charging) {
+private fun NowBarIdleBatteryChip(info: IslandEvent.Charging,
+    settings: AxLockscreenNowBarSettings, isDozing: Boolean) {
     val accent = if (info.isPowerSave) BatteryPowerSaveColor else BatteryNeutralColor
     val contentColor = chipContentColorOn(accent)
     Box(contentAlignment = Alignment.Center) {

@@ -90,6 +90,10 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     private boolean mUseAlternateColor;
     private boolean mCosTileBackgroundEnabled;
     private boolean mUseCosTileBackground;
+    static final String HEADS_UP_COS_TILE_BG = "lunaris_heads_up_cos_tile_bg";
+    private boolean mHeadsUpCosTileBackground;
+    static final String LOCKSCREEN_COS_TILE_BG = "lunaris_lockscreen_cos_tile_bg";
+    private boolean mLockscreenCosTileBackground;
     private boolean mBackgroundTintNeedsUpdate;
 
     int mBgTint = NO_COLOR;
@@ -177,6 +181,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         NotificationRowSettingsCache settings = NotificationRowSettingsCache.get(mContext);
         mCosTileBackgroundEnabled = settings.isCosTileBackgroundEnabled();
         mUseAlternateColor = settings.isAlternateColorEnabled();
+        mHeadsUpCosTileBackground = settings.isHeadsUpCosEnabled();
+        mLockscreenCosTileBackground = settings.isLockscreenCosEnabled();
 
         if (usesTransparentBackground()) {
             mNormalColor = usesCosTileBackground() || mUseAlternateColor
@@ -475,6 +481,12 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected boolean usesCosTileBackground() {
+        // The border is a tile style, not a blur capability.
+        if (mIsDozing) return false;
+        if (supportsIndependentCosTileBackground()) {
+            if (mOnKeyguard) return mLockscreenCosTileBackground;
+            if (mHeadsUpCosTileBackground && !mShadeExpanded && isHeadsUpState()) return true;
+        }
         return mCosTileBackgroundEnabled && isShadeTileBackgroundAllowed()
                 && (mShadeExpanded || (!isHeadsUpState() && !isPinned()));
     }
@@ -483,8 +495,14 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         return !mOnKeyguard && !mIsDozing;
     }
 
+    protected boolean supportsIndependentCosTileBackground() {
+        return false;
+    }
+
     protected void updateCosTileBackground() {
-        if ((mCosTileBackgroundEnabled || mUseCosTileBackground) && mBackgroundNormal != null) {
+        if ((mCosTileBackgroundEnabled || mUseCosTileBackground
+                || mHeadsUpCosTileBackground || mLockscreenCosTileBackground)
+                && mBackgroundNormal != null) {
             updateIfNeeded();
         }
     }
@@ -1013,6 +1031,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         NotificationRowSettingsCache settings = NotificationRowSettingsCache.get(mContext);
         settings.addListener(mSettingsListener);
         if (mCosTileBackgroundEnabled != settings.isCosTileBackgroundEnabled()
+                || mLockscreenCosTileBackground != settings.isLockscreenCosEnabled()
+                || mHeadsUpCosTileBackground != settings.isHeadsUpCosEnabled()
                 || mUseAlternateColor != settings.isAlternateColorEnabled()) {
             updateBackgroundColors();
         }
