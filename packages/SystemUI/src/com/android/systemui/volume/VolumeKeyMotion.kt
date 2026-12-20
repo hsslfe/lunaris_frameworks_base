@@ -7,6 +7,7 @@ import android.animation.ValueAnimator
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.LinearInterpolator
 import com.android.systemui.statusbar.CommandQueue
 import kotlinx.coroutines.awaitCancellation
@@ -35,7 +36,7 @@ internal object VolumeKeyMotion : CommandQueue.Callbacks {
                 } else if (key != current) {
                     current = key
                     holding = false
-                    panels.forEach { if (key.downTime > it.attachedAt) it.tap(direction) }
+                    panels.forEach { if (it.wasVisible(key.downTime)) it.tap(direction) }
                 }
             }
             KeyEvent.ACTION_UP -> {
@@ -58,122 +59,128 @@ internal object VolumeKeyMotion : CommandQueue.Callbacks {
         } finally {
             panels.remove(panel)
             panel.dispose()
-            if (panels.isEmpty() && holding) {
-                holding = false
-                current = null
-            }
+            // A replacement panel can attach during a hold. Only the key-up or
+            // a new key-down ends ownership of that press.
         }
     }
 
     private class Panel(private val view: View, private val applyOffset: (Float) -> Unit) {
-        val attachedAt = SystemClock.uptimeMillis()
+        private val attachedAt = SystemClock.uptimeMillis()
         private val density = view.resources.displayMetrics.density
         private val path = VolumeKeyPath()
-        private var pressed = false
-        private var holding = false
-        private val fallback = Runnable { release(false) }
+        private val settle = Runnable { returnToRest() }
         private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             interpolator = LinearInterpolator()
             addUpdateListener {
-                val time = if (holding) it.currentPlayTime.toFloat()
+                val ms = if (path.held) it.currentPlayTime.toFloat()
                     else it.animatedFraction * it.duration
-                applyOffset(density * path.sample(time))
+                applyOffset(density * path.sample(ms))
             }
         }
 
-        fun tap(direction: Int) {
-            view.removeCallbacks(fallback)
-            animator.cancel()
-            pressed = true
-            holding = false
-            path.press(direction)
-            animator.repeatCount = 0
-            animator.duration = 200L
+        fun wasVisible(downTime: Long) = downTime > attachedAt && view.isShown
+
+        private fun animate(durationMs: Long) {
+            animator.repeatCount = if (path.held) ValueAnimator.INFINITE else 0
+            animator.duration = durationMs
             animator.start()
-            // A missing key-up can only produce a single tap, never a periodic pulse.
-            view.postDelayed(fallback, android.view.ViewConfiguration.getKeyRepeatTimeout() + 100L)
+        }
+
+        fun tap(direction: Int) {
+            view.removeCallbacks(settle)
+            // A new tap within the same run keeps the current lift in flight.
+            if (!path.continuing(direction)) {
+                animator.cancel()
+                animate(path.press(direction))
+            }
+            // Guard only an unconfirmed down with no matching up. A confirmed
+            // hold removes this callback and stays active until key-up.
+            view.postDelayed(settle, ViewConfiguration.getKeyRepeatTimeout() + 100L)
         }
 
         fun hold(direction: Int) {
-            view.removeCallbacks(fallback)
+            view.removeCallbacks(settle)
             animator.cancel()
-            pressed = true
-            holding = true
-            path.hold(direction)
-            animator.repeatCount = ValueAnimator.INFINITE
-            animator.duration = 460L
-            animator.start()
+            animate(path.hold(direction))
         }
 
         fun release(canceled: Boolean) {
-            if (!pressed) return
-            view.removeCallbacks(fallback)
+            view.removeCallbacks(settle)
+            if (!path.active) return
+            if (canceled || path.held) {
+                returnToRest()
+            } else {
+                // Give the next tap a chance to cancel the return. This overlaps
+                // the lift on short taps and never defers a long-press release.
+                view.postDelayed(settle, VolumeKeyPath.TAP_GAP_MS)
+            }
+        }
+
+        private fun returnToRest() {
+            if (!path.active) return
             animator.cancel()
-            holding = false
-            pressed = false
-            animator.repeatCount = 0
-            animator.duration = path.release(canceled)
-            animator.start()
+            animate(path.release())
         }
 
         fun dispose() {
-            view.removeCallbacks(fallback)
+            view.removeCallbacks(settle)
             animator.cancel()
             applyOffset(0f)
         }
     }
 }
 
-/** Rigid panel translation in dp. Key repeats keep a single continuous time base. */
+/** A single bounded vertical translation, independent of the entrance and level animations. */
 internal class VolumeKeyPath {
+    companion object {
+        const val TAP_GAP_MS = 150L
+        private const val LIFT_MS = 150L
+        private const val RETURN_MS = 165L
+        private const val HOLD_PERIOD_MS = 650L
+    }
+
     private var offset = 0f
     private var start = 0f
     private var direction = 0
-    private var peak = 0f
-    private var holding = false
-    private var returning = false
-    private var shortTap = false
-    private var returnTime = 0f
-    private var elapsed = 0f
+    private var duration = LIFT_MS
+    var held = false
+        private set
+    val active: Boolean get() = direction != 0
 
-    fun press(sign: Int) {
+    fun continuing(sign: Int) = direction == sign && !held
+
+    fun press(sign: Int): Long {
         start = offset
         direction = sign
-        peak = sign * (sign * start + 1.5f).coerceIn(7f, 13f)
-        holding = false
-        returning = false
-        elapsed = 0f
+        held = false
+        duration = LIFT_MS
+        return duration
     }
 
-    fun hold(sign: Int) {
-        press(sign)
-        holding = true
-    }
-
-    fun release(canceled: Boolean): Long {
-        returning = true
-        shortTap = !holding && !canceled && elapsed < 100f && offset * direction < 2f
+    fun hold(sign: Int): Long {
         start = offset
-        returnTime = if (!holding) 296f else 390f
-        return (returnTime * 1.65f).toLong() + if (shortTap) 101L else 1L
+        direction = sign
+        held = true
+        return HOLD_PERIOD_MS
+    }
+
+    fun release(): Long {
+        start = offset
+        direction = 0
+        held = false
+        duration = RETURN_MS
+        return duration
     }
 
     fun sample(ms: Float): Float {
-        elapsed = ms
-        offset = when {
-            !returning && !holding -> start + (peak - start) * ease(ms / 200f)
-            !returning -> {
-                val pulse = kotlin.math.sin(Math.PI * ms / 460.0).toFloat()
-                start + (12f * direction - start) * ease(ms / 320f) +
-                    direction * 3.4f * ease(ms / 320f) * pulse * pulse
-            }
-            shortTap && ms < 100f -> start + (peak - start) * ease(ms / 100f)
-            else -> {
-                val q = (ms - if (shortTap) 100f else 0f) / returnTime
-                val from = if (shortTap) peak else start
-                if (q < 1f) from * (1f - (if (holding) 1.06f else 1f) * ease(q))
-                else if (!holding) 0f else -0.06f * from * (1f - ease((q - 1f) / .65f))
-            }
+        if (held) {
+            // Keep the entire pulse on the pressed side, even at its trough.
+            val wave = kotlin.math.sin(Math.PI * ms / HOLD_PERIOD_MS).toFloat()
+            val target = direction * (10f + 1.4f * wave * wave)
+            offset = start + (target - start) * ease(ms / 260f)
+        } else {
+            val target = direction * 7f
+            offset = start + (target - start) * ease(ms / duration)
         }
         return offset
     }
