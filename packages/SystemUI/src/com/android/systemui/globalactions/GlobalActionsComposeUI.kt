@@ -56,6 +56,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -117,6 +121,36 @@ private const val ENTRANCE_MS = 1260
 
 // Share one frame clock across the panel and actions. Only layers read it during motion.
 private val LocalPowerEntrance = staticCompositionLocalOf<State<Float>?> { null }
+
+// One clock for the incoming screen. Reading it during drawing avoids recomposition.
+private class MenuShine {
+    val progress = Animatable(1f)
+    var origin = Offset(.5f, .5f)
+    var nextOrigin = origin
+}
+
+private val LocalMenuShine = staticCompositionLocalOf<MenuShine?> { null }
+
+@Composable
+private fun Modifier.menuShine(): Modifier {
+    val shine = LocalMenuShine.current ?: return this
+    return clip(RoundedCornerShape(32.dp)).drawBehind {
+        val t = shine.progress.value
+        if (t >= 1f || t <= 0f || size.width <= 0f) return@drawBehind
+        val center = Offset(size.width * shine.origin.x, size.height * shine.origin.y)
+        val radius = size.width * (.2f + 1.5f * t)
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to Color(0x304d83ce), .82f to Color(0x304d83ce),
+                .93f to Color(0x665990db), 1f to Color(0x005990db),
+                center = center, radius = radius
+            ),
+            radius = radius,
+            center = center,
+            alpha = sin(Math.PI * t).toFloat()
+        )
+    }
+}
 
 internal object PowerMenuMotion {
     private fun response(t: Float, decay: Float, frequency: Float): Float {
@@ -570,9 +604,36 @@ private fun GlobalActionsScreen(
                 enter = if (motion) fadeIn(tween(440)) else fadeIn(tween(300)) + scaleIn(initialScale = 0.95f),
                 exit = fadeOut(tween(250)) + scaleOut(targetScale = 0.95f)
             ) {
+                val target = (if (confirmation != null) GlobalActionsView.CONFIRMATION
+                    else currentView) to confirmation
+                val shine = remember { MenuShine() }
+                var previous by remember { mutableStateOf(target) }
+                LaunchedEffect(target) {
+                    if (previous == target) return@LaunchedEffect
+                    previous = target
+                    if (!motion) return@LaunchedEffect
+                    shine.origin = shine.nextOrigin
+                    shine.progress.snapTo(0f)
+                    shine.progress.animateTo(1f, tween(360, easing = Easing {
+                        ((1.0 - cos(Math.PI * it)) * .5).toFloat()
+                    }))
+                }
                 AnimatedContent(
-                    targetState = (if (confirmation != null) GlobalActionsView.CONFIRMATION
-                        else currentView) to confirmation,
+                    targetState = target,
+                    modifier = if (!motion) Modifier else Modifier.pointerInput(shine) {
+                        // Observe the press without consuming slider drags or button taps.
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val down = event.changes.firstOrNull { it.pressed && !it.previousPressed }
+                                    ?: continue
+                                shine.nextOrigin = Offset(
+                                    (down.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                    (down.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                )
+                            }
+                        }
+                    },
                     transitionSpec = {
                         (fadeIn(tween(220)) + scaleIn(initialScale = 0.9f))
                             .togetherWith(fadeOut(tween(200)))
@@ -594,7 +655,11 @@ private fun GlobalActionsScreen(
                         }
                         items.asState()
                     } else null
-                    CompositionLocalProvider(LocalPowerEntrance provides clock) {
+                    val incoming = screen == target.first && screenAction == target.second
+                    CompositionLocalProvider(
+                        LocalPowerEntrance provides clock,
+                        LocalMenuShine provides if (motion && incoming) shine else null
+                    ) {
                     when (screen) {
                         GlobalActionsView.CONFIRMATION -> screenAction?.let { action ->
                             ConfirmationSliderView(
@@ -794,7 +859,7 @@ private fun RestartChoiceMenu(
         border = menuCardBorder()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            modifier = Modifier.menuShine().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -867,7 +932,7 @@ private fun RestartOptionsGrid(
         border = menuCardBorder()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            modifier = Modifier.menuShine().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1017,7 +1082,7 @@ private fun ActionMenu(
         border = menuCardBorder()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            modifier = Modifier.menuShine().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1064,7 +1129,7 @@ private fun PowerMenuCard(
         border = menuCardBorder()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState())
+            modifier = Modifier.menuShine().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 24.dp)
                 .then(if (isLandscape) Modifier.width(420.dp) else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1295,6 +1360,7 @@ private fun ConfirmationSliderView(
     Column(
         modifier = Modifier.width(320.dp).padding(16.dp)
             .pointerInput(Unit) { detectTapGestures { } }
+            .menuShine()
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
@@ -1579,6 +1645,7 @@ private fun SliderPowerMenu(
         modifier = Modifier
             .padding(horizontal = 16.dp)
             .pointerInput(Unit) { detectTapGestures { } }
+            .menuShine()
             .verticalScroll(rememberScrollState())
             .padding(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
