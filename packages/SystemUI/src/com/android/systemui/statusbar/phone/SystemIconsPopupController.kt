@@ -24,7 +24,7 @@ import android.content.IntentFilter
 import android.content.BroadcastReceiver
 import android.content.Intent.ACTION_SCREEN_OFF
 import android.graphics.PixelFormat
-import android.hardware.display.ColorDisplayManager
+import android.os.UserManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -105,7 +105,10 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import android.graphics.Matrix as AndroidMatrix
 import android.graphics.Path as AndroidPath
 import android.graphics.RectF
+import com.android.settingslib.wifi.WifiEnterpriseRestrictionUtils
 import com.android.systemui.Dependency
+import com.android.systemui.statusbar.connectivity.NetworkController
+import com.android.systemui.statusbar.policy.HotspotController
 import com.android.systemui.res.R
 import com.android.systemui.qs.panels.ui.compose.SharedMediaState
 import com.android.systemui.qs.panels.ui.compose.rememberMediaState
@@ -136,8 +139,8 @@ class SystemIconsPopupController(
     private val locationManagerRef by lazy {
         context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
     }
-    private val colorDisplayManagerRef by lazy {
-        context.getSystemService(ColorDisplayManager::class.java)
+    private val hotspotController by lazy {
+        Dependency.get(HotspotController::class.java)
     }
 
     private val flashlightController by lazy {
@@ -152,9 +155,6 @@ class SystemIconsPopupController(
         try { locationManagerRef?.isLocationEnabled ?: false } catch (e: Exception) { false }
     )
     private val airplaneModeState = mutableStateOf(readAirplaneModeOn())
-    private val extraDimState = mutableStateOf(
-        try { colorDisplayManagerRef?.isReduceBrightColorsActivated ?: false } catch (e: Exception) { false }
-    )
 
     private val torchCallback = object : FlashlightController.FlashlightListener {
         override fun onFlashlightChanged(enabled: Boolean) {
@@ -735,7 +735,17 @@ class SystemIconsPopupController(
     private fun QuickTogglesSection(onDismiss: () -> Unit) {
         val wifiManager = wifiManagerRef
         val bluetoothAdapter = bluetoothAdapterRef
-        val colorDisplayManager = colorDisplayManagerRef
+        val hotspot = hotspotController
+        var hotspotEnabled by remember { mutableStateOf(hotspot.isHotspotEnabled) }
+        DisposableEffect(hotspot) {
+            val callback = object : HotspotController.Callback {
+                override fun onHotspotChanged(enabled: Boolean, numDevices: Int) {
+                    hotspotEnabled = enabled
+                }
+            }
+            hotspot.addCallback(callback)
+            onDispose { hotspot.removeCallback(callback) }
+        }
         val haptic = LocalHapticFeedback.current
 
         var isWifiEnabled by wifiEnabledState
@@ -743,13 +753,12 @@ class SystemIconsPopupController(
         val isTorchEnabled by torchEnabledState
         val isTorchUnavailable by torchUnavailableState
         var isAirplaneModeEnabled by airplaneModeState
-        var isExtraDimEnabled by extraDimState
 
         var wifiToggleCount by remember { mutableStateOf(0) }
         var btToggleCount by remember { mutableStateOf(0) }
         var torchToggleCount by remember { mutableStateOf(0) }
         var airplaneToggleCount by remember { mutableStateOf(0) }
-        var extraDimToggleCount by remember { mutableStateOf(0) }
+        var hotspotToggleCount by remember { mutableStateOf(0) }
         var memoryCleanToggleCount by remember { mutableStateOf(0) }
 
         Column(
@@ -846,21 +855,28 @@ class SystemIconsPopupController(
 
                 ShapeMorphingToggle(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Default.Brightness4,
-                    isEnabled = isExtraDimEnabled,
-                    toggleCount = extraDimToggleCount,
+                    icon = Icons.Default.WifiTethering,
+                    isEnabled = hotspotEnabled,
+                    toggleCount = hotspotToggleCount,
                     onToggle = {
-                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        isExtraDimEnabled = !isExtraDimEnabled
-                        extraDimToggleCount++
-                        try {
-                            colorDisplayManager?.setReduceBrightColorsActivated(isExtraDimEnabled)
-                        } catch (e: Exception) {
+                        if (hotspot.isHotspotTransient) return@ShapeMorphingToggle
+                        val enable = !hotspot.isHotspotEnabled
+                        if (enable && (!hotspot.isHotspotSupported ||
+                                Dependency.get(NetworkController::class.java)
+                                    .dataSaverController.isDataSaverEnabled ||
+                                context.getSystemService(UserManager::class.java)
+                                    .hasUserRestriction(UserManager.DISALLOW_CONFIG_TETHERING) ||
+                                !WifiEnterpriseRestrictionUtils.isWifiTetheringAllowed(context))) {
+                            openSettingsAction(Settings.ACTION_WIFI_TETHER_SETTING, onDismiss)
+                            return@ShapeMorphingToggle
                         }
+                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        hotspotToggleCount++
+                        hotspot.setHotspotEnabled(enable)
                     },
                     onLongPress = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        openSettingsAction(Settings.ACTION_DISPLAY_SETTINGS, onDismiss)
+                        openSettingsAction(Settings.ACTION_WIFI_TETHER_SETTING, onDismiss)
                     }
                 )
 
