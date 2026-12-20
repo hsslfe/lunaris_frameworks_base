@@ -1158,9 +1158,10 @@ internal class EdgeAuroraWindow(
         val frame =
             object : Runnable {
                 override fun run() {
-                    if (isAttachedToWindow) {
-                        if (ValueAnimator.areAnimatorsEnabled()) invalidate()
-                        postDelayed(this, if (ValueAnimator.areAnimatorsEnabled()) 33 else 250)
+                    if (isAttachedToWindow && glows.isNotEmpty()) {
+                        val enabled = ValueAnimator.areAnimatorsEnabled()
+                        if (enabled && glows.values.any { it.opacity > 0f }) invalidate()
+                        postDelayed(this, if (enabled) 33 else 250)
                     }
                 }
             }
@@ -1195,7 +1196,7 @@ internal class EdgeAuroraWindow(
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             viewTreeObserver.addOnComputeInternalInsetsListener(this)
-            post(frame)
+            if (glows.isNotEmpty()) post(frame)
             requestApplyInsets()
         }
 
@@ -1209,6 +1210,7 @@ internal class EdgeAuroraWindow(
         }
 
         fun updateGlows(items: List<AuroraPayload>, deferEntrance: Boolean = false) {
+            val wasEmpty = glows.isEmpty()
             val ids = items.mapTo(mutableSetOf()) { it.id }
             glows.toMap().forEach { (id, glow) ->
                 if (id !in ids) setGlowVisible(id, glow, false)
@@ -1217,6 +1219,12 @@ internal class EdgeAuroraWindow(
                 val glow = glows.getOrPut(payload.id) { Glow(payload.profile) }
                 glow.profile = payload.profile
                 setGlowVisible(payload.id, glow, true, deferEntrance)
+            }
+            if (glows.isEmpty()) {
+                removeCallbacks(frame)
+            } else if (wasEmpty && isAttachedToWindow) {
+                removeCallbacks(frame)
+                post(frame)
             }
             removeIfHidden()
         }
