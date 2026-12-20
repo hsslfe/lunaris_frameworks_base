@@ -75,6 +75,8 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.IBatteryStats;
 import com.android.internal.display.BrightnessSynchronizer;
 import com.android.internal.logging.MetricsLogger;
+import com.android.internal.lunaris.ScreenOffRenderer;
+import com.android.internal.lunaris.ScreenOffShaders;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.RingBuffer;
@@ -514,6 +516,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
     static final int SCREEN_OFF_PEEL = 14;
     static final int SCREEN_OFF_RIPPLE = 15;
     private int mScreenOffAnimation = SCREEN_OFF_FADE;
+    private final java.util.ArrayList<Integer> mRemainingScreenOffStyles = new java.util.ArrayList<>();
 
     // True if this DisplayPowerController has been stopped and should no longer be running.
     private boolean mStopped;
@@ -795,6 +798,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         if (mAutomaticBrightnessController != null) {
             mAutomaticBrightnessController.resetShortTermModel();
         }
+        mRemainingScreenOffStyles.clear();
         mBrightnessClamperController.onUserSwitch();
         sendUpdatePowerState();
     }
@@ -1040,28 +1044,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
     }
 
     private int readScreenOffAnimationSetting() {
-        final int style = Settings.System.getIntForUser(mContext.getContentResolver(),
-                Settings.System.SCREEN_OFF_ANIMATION, SCREEN_OFF_FADE, UserHandle.USER_CURRENT);
-        switch (style) {
-            case SCREEN_OFF_CRT:
-            case SCREEN_OFF_SCALE:
-            case SCREEN_OFF_IRIS:
-            case SCREEN_OFF_DESATURATE:
-            case SCREEN_OFF_SHUTTER:
-            case SCREEN_OFF_BLACKHOLE:
-            case SCREEN_OFF_BURN:
-            case SCREEN_OFF_PARTICLE:
-            case SCREEN_OFF_SHATTER:
-            case SCREEN_OFF_NEON:
-            case SCREEN_OFF_HALFTONE:
-            case SCREEN_OFF_FLASH:
-            case SCREEN_OFF_THERMAL:
-            case SCREEN_OFF_PEEL:
-            case SCREEN_OFF_RIPPLE:
-                return style;
-            default:
-                return SCREEN_OFF_FADE;
-        }
+        return ScreenOffShaders.readStyle(mContext.getContentResolver());
     }
 
     @Nullable
@@ -1115,40 +1098,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                 // A plain black cover is all that is needed while turning on.
                 return ScreenStateAnimator.MODE_FADE;
             }
-            switch (mScreenOffAnimation) {
-                case SCREEN_OFF_CRT:
-                    return ScreenStateAnimator.MODE_COOL_DOWN;
-                case SCREEN_OFF_SCALE:
-                    return ScreenStateAnimator.MODE_SCALE_DOWN;
-                case SCREEN_OFF_IRIS:
-                    return ScreenStateAnimator.MODE_IRIS;
-                case SCREEN_OFF_DESATURATE:
-                    return ScreenStateAnimator.MODE_DESATURATE;
-                case SCREEN_OFF_SHUTTER:
-                    return ScreenStateAnimator.MODE_SHUTTER;
-                case SCREEN_OFF_BLACKHOLE:
-                    return ScreenStateAnimator.MODE_BLACKHOLE;
-                case SCREEN_OFF_BURN:
-                    return ScreenStateAnimator.MODE_BURN;
-                case SCREEN_OFF_PARTICLE:
-                    return ScreenStateAnimator.MODE_PARTICLE;
-                case SCREEN_OFF_SHATTER:
-                    return ScreenStateAnimator.MODE_SHATTER;
-                case SCREEN_OFF_NEON:
-                    return ScreenStateAnimator.MODE_NEON;
-                case SCREEN_OFF_HALFTONE:
-                    return ScreenStateAnimator.MODE_HALFTONE;
-                case SCREEN_OFF_FLASH:
-                    return ScreenStateAnimator.MODE_FLASH;
-                case SCREEN_OFF_THERMAL:
-                    return ScreenStateAnimator.MODE_THERMAL;
-                case SCREEN_OFF_PEEL:
-                    return ScreenStateAnimator.MODE_PEEL;
-                case SCREEN_OFF_RIPPLE:
-                    return ScreenStateAnimator.MODE_RIPPLE;
-                default:
-                    return ScreenStateAnimator.MODE_FADE;
-            }
+            return ScreenOffRenderer.modeForStyle(mScreenOffAnimation);
         }
         // Stock ColorFade behaviour.
         if (mColorFadeFadesConfig) {
@@ -1157,7 +1107,36 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         return turningOff ? ScreenStateAnimator.MODE_COOL_DOWN : ScreenStateAnimator.MODE_WARM_UP;
     }
 
+    // One cycle per display. The two families use disjoint style IDs.
+    private int nextScreenOffStyle() {
+        if (mRemainingScreenOffStyles.isEmpty()) {
+            for (int i = 0; i < ScreenOffShaders.LEGACY_COUNT; i++) {
+                mRemainingScreenOffStyles.add(i);
+            }
+            for (int i = 0; i < ScreenOffShaders.COUNT; i++) {
+                mRemainingScreenOffStyles.add(ScreenOffShaders.FIRST + i);
+            }
+            java.util.Collections.shuffle(mRemainingScreenOffStyles);
+            int last = mRemainingScreenOffStyles.size() - 1;
+            if (last > 0 && mRemainingScreenOffStyles.get(last) == mScreenOffAnimation) {
+                java.util.Collections.swap(mRemainingScreenOffStyles, 0, last);
+            }
+        }
+        return mRemainingScreenOffStyles.remove(mRemainingScreenOffStyles.size() - 1);
+    }
+
     private boolean prepareScreenOffAnimation() {
+        if (!mColorFadeEnabled) return false;
+        final android.content.ContentResolver resolver = mContext.getContentResolver();
+        // Choose once per sleep transition. Never persist a random choice over the user's pick.
+        if (ScreenOffShaders.shuffles(resolver)) {
+            mScreenOffAnimation = nextScreenOffStyle();
+        } else {
+            mRemainingScreenOffStyles.clear();
+            mScreenOffAnimation = readScreenOffAnimationSetting();
+        }
+        mColorFadeOffAnimator.setDuration(ScreenOffShaders.duration(mScreenOffAnimation)
+                * ScreenOffShaders.speed(resolver) / 100L);
         // Nothing is prepared at this point (screen is on, level is 1), so a pending
         // animator switch can be applied safely now.
         updateScreenStateAnimator();
