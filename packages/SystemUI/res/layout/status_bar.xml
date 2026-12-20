@@ -95,30 +95,58 @@
                         android:layout_height="match_parent"
                         android:layout="@layout/operator_name" />
 
-                    <com.android.systemui.lunaris.logo.LogoImageView
-                        android:id="@+id/statusbar_logo"
+                    <com.android.systemui.statusbar.pipeline.shared.ui.binder.ClockChipRow
+                        android:id="@+id/clock_chip_row"
                         android:layout_width="wrap_content"
                         android:layout_height="match_parent"
-                        android:layout_gravity="center_vertical"
-                        android:scaleType="centerInside"
-                        android:paddingEnd="3dp"
-                        android:visibility="gone" />
+                        android:baselineAligned="false"
+                        android:clipChildren="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <com.android.systemui.statusbar.policy.Clock
-                        android:id="@+id/clock"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minHeight="@dimen/status_bar_system_icons_height"
-                        android:layout_gravity="center_vertical"
-                        android:textAppearance="@style/TextAppearance.StatusBar.Default"
-                        android:singleLine="true"
-                        android:paddingStart="@dimen/status_bar_left_clock_starting_padding"
-                        android:paddingEnd="@dimen/status_bar_left_clock_end_padding"
-                        android:gravity="center_vertical|start"
-                        systemui:isStatusBar="true"
-                    />
+                        <com.android.systemui.lunaris.logo.LogoImageView
+                            android:id="@+id/statusbar_logo"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:layout_gravity="center_vertical"
+                            android:scaleType="centerInside"
+                            android:paddingEnd="3dp"
+                            android:visibility="gone" />
 
-                    <FrameLayout
+                        <com.android.systemui.statusbar.policy.Clock
+                            android:id="@+id/clock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="@dimen/status_bar_system_icons_height"
+                            android:layout_gravity="center_vertical"
+                            android:textAppearance="@style/TextAppearance.StatusBar.Default"
+                            android:singleLine="true"
+                            android:paddingStart="@dimen/status_bar_left_clock_starting_padding"
+                            android:paddingEnd="@dimen/status_bar_left_clock_end_padding"
+                            android:gravity="center_vertical|start"
+                            systemui:isStatusBar="true"
+                        />
+
+                        <LinearLayout
+                            android:id="@+id/status_bar_weather_container"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent">
+                            <TextView
+                                android:id="@+id/status_bar_weather_start"
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:drawablePadding="2dp"
+                                android:gravity="center_vertical"
+                                android:includeFontPadding="false"
+                                android:paddingEnd="4dp"
+                                android:singleLine="true"
+                                android:textAppearance="@style/TextAppearance.StatusBar.Default"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </com.android.systemui.statusbar.pipeline.shared.ui.binder.ClockChipRow>
+
+                    <!-- Share the visibility policy for notifications, heads-up and ongoing chips. -->
+                    <LinearLayout
                         android:id="@+id/network_speed_left_container"
                         android:layout_width="wrap_content"
                         android:layout_height="match_parent">
@@ -128,7 +156,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="match_parent"
                             android:visibility="gone" />
-                    </FrameLayout>
+                    </LinearLayout>
 
                     <include layout="@layout/ongoing_activity_chip_primary"
                         android:id="@+id/ongoing_activity_chip_primary"/>
@@ -178,6 +206,18 @@
                 android:gravity="center_vertical|end"
                 android:clipChildren="false">
 
+                <TextView
+                    android:id="@+id/status_bar_weather_end"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:drawablePadding="2dp"
+                    android:gravity="center_vertical"
+                    android:includeFontPadding="false"
+                    android:paddingEnd="4dp"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.StatusBar.Default"
+                    android:visibility="gone" />
+
                 <include
                     android:id="@+id/user_switcher_container"
                     android:layout_width="wrap_content"
@@ -189,6 +229,18 @@
                      android:layout_gravity="center_vertical"
                      android:layout_width="wrap_content"
                      android:layout_height="@dimen/status_bar_system_icons_height" />
+
+                <TextView
+                    android:id="@+id/status_bar_weather_after_icons"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:drawablePadding="2dp"
+                    android:gravity="center_vertical"
+                    android:includeFontPadding="false"
+                    android:paddingStart="4dp"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.StatusBar.Default"
+                    android:visibility="gone" />
 
                 <com.android.systemui.lunaris.logo.LogoImageViewRight
                     android:id="@+id/statusbar_logo_right"

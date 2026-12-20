@@ -135,6 +135,7 @@ public class CollapsedStatusBarFragment extends Fragment implements CommandQueue
     private LinearLayout mEndSideContent;
     private View mClockView;
     private View mNetworkSpeedLeftContainer;
+    private View mWeatherContainer;
     private View mPrimaryOngoingActivityChip;
     private View mSecondaryOngoingActivityChip;
     private View mNotificationIconAreaInner;
@@ -396,6 +397,7 @@ public class CollapsedStatusBarFragment extends Fragment implements CommandQueue
         mEndSideAlphaController = new MultiSourceMinAlphaController(mEndSideContent);
         mClockView = mStatusBar.findViewById(R.id.clock);
         mNetworkSpeedLeftContainer = mStatusBar.findViewById(R.id.network_speed_left_container);
+        mWeatherContainer = mStatusBar.findViewById(R.id.status_bar_weather_container);
         mPrimaryOngoingActivityChip = mStatusBar.findViewById(R.id.ongoing_activity_chip_primary);
         mSecondaryOngoingActivityChip =
                 mStatusBar.findViewById(R.id.ongoing_activity_chip_secondary);
@@ -894,12 +896,14 @@ public class CollapsedStatusBarFragment extends Fragment implements CommandQueue
         StatusBarRootModernization.assertInLegacyMode();
         animateHide(mNotificationIconAreaInner, animate);
         animateHide(mNetworkSpeedLeftContainer, animate);
+        animateHide(mWeatherContainer, animate);
     }
 
     public void showNotificationIconArea(boolean animate) {
         StatusBarRootModernization.assertInLegacyMode();
         animateShow(mNotificationIconAreaInner, animate);
         animateShow(mNetworkSpeedLeftContainer, animate);
+        animateShow(mWeatherContainer, animate);
     }
 
     public void hideOperatorName(boolean animate) {

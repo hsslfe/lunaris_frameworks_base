@@ -528,6 +528,15 @@ internal fun LunarisBarPopupMotion(
     val currentFrame by rememberUpdatedState(frame)
     var secondaryBounds by remember { mutableStateOf(Rect.Zero) }
     val currentSecondary by rememberUpdatedState(secondaryBounds)
+    val weatherRegion = rememberWeatherRegion()
+    androidx.compose.runtime.SideEffect {
+        val offset = screenOffset
+        if (offset != null && ready && surfaceAlpha > 0f) {
+            weatherRegion.update(frame.translate(offset),
+                secondaryBounds.takeUnless { it.isEmpty }?.translate(offset),
+                settings.isReducedMotion, settings.animationSpeed)
+        } else weatherRegion.clear()
+    }
     LunarisBarPopupTouchRegion(
         enabled = allowOutsideInteraction,
         bounds = if (isVisible && ready) frame else Rect.Zero,

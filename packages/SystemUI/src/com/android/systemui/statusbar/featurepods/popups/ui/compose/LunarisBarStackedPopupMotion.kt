@@ -40,6 +40,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -305,6 +306,18 @@ internal fun LunarisBarStackedPopupMotion(
                                 )
                             }
                         }
+                        val weatherRegion = rememberWeatherRegion()
+                        var weatherFrame by remember { mutableStateOf(Rect.Zero) }
+                        val cardVisible by remember(itemProgress, alpha) {
+                            derivedStateOf { alpha.value * itemProgress.value > 0f }
+                        }
+                        SideEffect {
+                            val offset = screenOffset
+                            if (offset != null && cardVisible && !weatherFrame.isEmpty) {
+                                weatherRegion.update(weatherFrame.translate(offset), null,
+                                    settings.isReducedMotion, settings.animationSpeed)
+                            } else weatherRegion.clear()
+                        }
                         Box(
                             modifier =
                                 Modifier.fillMaxWidth()
@@ -346,6 +359,9 @@ internal fun LunarisBarStackedPopupMotion(
                                         translationY =
                                             (1f - cardFraction.coerceAtMost(1f)) * -slideOffsetPx
                                         transformOrigin = TransformOrigin(0.5f, 0f)
+                                    }
+                                    .onGloballyPositioned { coordinates ->
+                                        weatherFrame = coordinates.boundsInWindow()
                                     }
                         ) {
                             val itemShape =
