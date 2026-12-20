@@ -611,7 +611,10 @@ private fun GlobalActionsScreen(
                 LaunchedEffect(target) {
                     if (previous == target) return@LaunchedEffect
                     previous = target
-                    if (!motion) return@LaunchedEffect
+                    if (!motion || target.first == GlobalActionsView.CONFIRMATION) {
+                        shine.progress.snapTo(1f)
+                        return@LaunchedEffect
+                    }
                     shine.origin = shine.nextOrigin
                     shine.progress.snapTo(0f)
                     shine.progress.animateTo(1f, tween(360, easing = Easing {
@@ -1358,10 +1361,11 @@ private fun ConfirmationSliderView(
 
     val titleColor = if (isSystemInDarkTheme()) Color.White else Color.Black
     Column(
-        modifier = Modifier.width(320.dp).padding(16.dp)
+        modifier = Modifier.width(320.dp).padding(vertical = 16.dp)
             .pointerInput(Unit) { detectTapGestures { } }
-            .menuShine()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            // Keep the side insets inside the viewport for the track's spring overshoot.
+            .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
