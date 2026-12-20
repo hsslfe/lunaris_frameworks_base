@@ -23,6 +23,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.text.LineBreakConfig;
 import android.os.Build;
@@ -217,10 +219,73 @@ public class CollapsingToolbarDelegate {
             }
         }
         autoSetCollapsingToolbarLayoutScrolling(appBarLayout);
+        if (collapsingToolbarLayout != null && appBarLayout != null) {
+            protectCollapsingHeader(collapsingToolbarLayout, appBarLayout);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
                 && collapsingToolbarLayout != null && appBarLayout != null
                 && SettingsThemeHelper.isExpressiveTheme(collapsingToolbarLayout.getContext())) {
             OneUiCollapsingToolbarController.attach(collapsingToolbarLayout, appBarLayout);
+        }
+    }
+
+    /**
+     * Keep scrolling content behind the header even during a fast fling or spring
+     * overscroll. The normal and One UI title animations share the same opaque
+     * backing; neither should depend on the timing of the content scrim.
+     */
+    private static void protectCollapsingHeader(CollapsingToolbarLayout toolbar,
+            AppBarLayout appBar) {
+        final Drawable background = appBar.getBackground();
+        // Retain an explicitly supplied opaque header background. For transparent
+        // headers, use the page surface, not the elevated content-scrim surface.
+        if (background == null
+                || background.getOpacity() != android.graphics.PixelFormat.OPAQUE) {
+            final int color = resolveHeaderBackgroundColor(appBar);
+            appBar.setBackground(new ColorDrawable(color));
+
+            // Expressive headers share the same surface while expanded and
+            // collapsed. Keep the scrim opaque for fling protection without
+            // reintroducing a different color during the title transition.
+            if (SettingsThemeHelper.isExpressiveTheme(toolbar.getContext())
+                    && toolbar.getContentScrim() instanceof ColorDrawable) {
+                toolbar.setContentScrimColor(color);
+            }
+        }
+        // The normal lift/elevation animator may return to zero. Keep the
+        // header above its scrolling sibling independently of that animator.
+        appBar.setTranslationZ(Math.max(appBar.getTranslationZ(),
+                appBar.getResources().getDisplayMetrics().density));
+        toolbar.setScrimAnimationDuration(0L);
+    }
+
+    private static int resolveHeaderBackgroundColor(AppBarLayout appBar) {
+        // AppBarLayout has its own Material theme overlay. Resolve the surface
+        // from the containing page instead, so it matches the host in either mode.
+        final View parent = appBar.getParent() instanceof View
+                ? (View) appBar.getParent() : null;
+        if (parent != null && parent.getBackground() instanceof ColorDrawable) {
+            final int color = ((ColorDrawable) parent.getBackground()).getColor();
+            if (Color.alpha(color) == 255) {
+                return color;
+            }
+        }
+        final Context context = parent != null ? parent.getContext() : appBar.getContext();
+        final boolean night = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        final TypedArray colors = context.obtainStyledAttributes(new int[] {
+                android.R.attr.windowBackground, android.R.attr.colorBackground});
+        try {
+            final Drawable window = colors.getDrawable(0);
+            if (window instanceof ColorDrawable) {
+                final int color = ((ColorDrawable) window).getColor();
+                if (Color.alpha(color) == 255) {
+                    return color;
+                }
+            }
+            return colors.getColor(1, night ? Color.BLACK : Color.WHITE) | 0xff000000;
+        } finally {
+            colors.recycle();
         }
     }
 
