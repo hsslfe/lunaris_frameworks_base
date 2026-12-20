@@ -38,6 +38,7 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
     var edgeStyle = STYLE_DEFAULT
     var animationEffect = EFFECT_NONE
     var userPulseCount = 3
+    var repeatPulseWhileRinging = false
     var animationSpeed = 100
     var designLength = 35
     var designSize = 30
@@ -138,6 +139,9 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
         }
         pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = totalPulseDuration
+            // Repeat the existing pulse sequence, without restarting the renderer/window.
+            repeatCount = if (repeatPulseWhileRinging && ValueAnimator.areAnimatorsEnabled())
+                ValueAnimator.INFINITE else 0
             interpolator = LinearInterpolator()
             addUpdateListener {
                 alpha = EdgeLightRenderer.pulseAlpha(it.animatedValue as Float, userPulseCount)
