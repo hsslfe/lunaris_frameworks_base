@@ -190,8 +190,8 @@ public class KeyguardIndicationController {
     private FaceUnlockImageView mFaceIconView;
     private KeyguardIndicationTextView mTopIndicationView;
     private KeyguardIndicationTextView mLockScreenIndicationView;
-    // Observe the actual text, not queued indications: the compact Now Bar
-    // battery pill must yield only while an indication is on screen.
+    // Observe displayed and actively transitioning text so the compact Now Bar
+    // battery can leave before the first indication becomes visible.
     private final List<LockScreenTextListener> mLockScreenTextListeners = new ArrayList<>();
     private final TextWatcher mLockScreenTextWatcher = new TextWatcher() {
         @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -351,7 +351,8 @@ public class KeyguardIndicationController {
         return mVisible && !mDozing && !mSuppressIndication
                 && mLockScreenIndicationView != null
                 && mLockScreenIndicationView.getVisibility() == View.VISIBLE
-                && !TextUtils.isEmpty(mLockScreenIndicationView.getText());
+                && (!TextUtils.isEmpty(mLockScreenIndicationView.getText())
+                        || !TextUtils.isEmpty(mLockScreenIndicationView.getMessage()));
     }
 
     public void addLockScreenTextListener(LockScreenTextListener listener) {
@@ -378,6 +379,33 @@ public class KeyguardIndicationController {
     public static final int AX_TYPE_ALIGNMENT = 5;
     public static final int AX_TYPE_PERSISTENT_UNLOCK = 6;
     public static final int AX_TYPE_BATTERY = 7;
+    // Separate from AX_TYPE_OWNER_INFO, which may contain a mandatory
+    // device-administrator message instead of the user's optional text.
+    public static final int AX_TYPE_CUSTOM_OWNER_INFO = 8;
+    private String mNowBarCustomOwnerInfo = "";
+    private int mNowBarCustomOwnerInfoUser = UserHandle.USER_NULL;
+    private int mOwnerInfoGeneration;
+    private boolean mNowBarOwnsCustomText;
+
+    public String getNowBarCustomOwnerInfo() {
+        return mNowBarCustomOwnerInfoUser == getCurrentUser() ? mNowBarCustomOwnerInfo : "";
+    }
+
+    public void setNowBarOwnsCustomText(boolean owns) {
+        if (mNowBarOwnsCustomText == owns) return;
+        mNowBarOwnsCustomText = owns;
+        if (mVisible && mRotateTextViewController != null) updateLockScreenOwnerInfo();
+    }
+
+    private void publishCustomOwnerInfo(int user, @Nullable String text) {
+        String next = text == null ? "" : text;
+        if (mNowBarCustomOwnerInfoUser == user && TextUtils.equals(mNowBarCustomOwnerInfo, next)) {
+            return;
+        }
+        mNowBarCustomOwnerInfoUser = user;
+        mNowBarCustomOwnerInfo = next;
+        notifyIndicationListeners(AX_TYPE_CUSTOM_OWNER_INFO, next);
+    }
     private final java.util.List<IndicationListener> mIndicationListeners =
             new java.util.ArrayList<>();
     public void addIndicationListener(IndicationListener listener) {
@@ -551,6 +579,7 @@ public class KeyguardIndicationController {
     public void setIndicationArea(ViewGroup indicationArea) {
         if (mLockScreenIndicationView != null) {
             mLockScreenIndicationView.removeTextChangedListener(mLockScreenTextWatcher);
+            mLockScreenIndicationView.setIndicationChangeListener(null);
         }
         mIndicationArea = indicationArea;
         mTopIndicationView = indicationArea.findViewById(R.id.keyguard_indication_text);
@@ -582,6 +611,8 @@ public class KeyguardIndicationController {
         );
         if (mLockScreenIndicationView != null) {
             mLockScreenIndicationView.addTextChangedListener(mLockScreenTextWatcher);
+            mLockScreenIndicationView.setIndicationChangeListener(
+                    this::notifyLockScreenTextListeners);
         }
         updateDeviceEntryIndication(false /* animate */);
         notifyLockScreenTextListeners();
@@ -764,28 +795,37 @@ public class KeyguardIndicationController {
     private void updateLockScreenOwnerInfo() {
         // Check device owner info on a bg thread.
         // It makes multiple IPCs that could block the thread it's run on.
+        final int user = getCurrentUser();
+        final int generation = ++mOwnerInfoGeneration;
         mBackgroundExecutor.execute(() -> {
             String info = mLockPatternUtils.getDeviceOwnerInfo();
+            final boolean isCustom = info == null;
             if (info == null) {
                 // Use the current user owner information if enabled.
-                final boolean ownerInfoEnabled = mLockPatternUtils.isOwnerInfoEnabled(
-                        getCurrentUser());
+                final boolean ownerInfoEnabled = mLockPatternUtils.isOwnerInfoEnabled(user);
                 if (ownerInfoEnabled) {
-                    info = mLockPatternUtils.getOwnerInfo(getCurrentUser());
+                    info = mLockPatternUtils.getOwnerInfo(user);
                 }
             }
 
             // Update the UI on the main thread.
             final String finalInfo = info;
             mExecutor.execute(() -> {
-                if (!TextUtils.isEmpty(finalInfo) && mKeyguardStateController.isShowing()) {
-                    mRotateTextViewController.updateIndication(
+                if (generation != mOwnerInfoGeneration || user != getCurrentUser()) return;
+                final boolean showing = mKeyguardStateController.isShowing();
+                publishCustomOwnerInfo(user, isCustom && showing ? finalInfo : null);
+                if (!TextUtils.isEmpty(finalInfo) && showing) {
+                    if (isCustom && mNowBarOwnsCustomText && !mDozing) {
+                        mRotateTextViewController.hideIndication(INDICATION_TYPE_OWNER_INFO);
+                    } else {
+                        mRotateTextViewController.updateIndication(
                             INDICATION_TYPE_OWNER_INFO,
                             new KeyguardIndication.Builder()
                                     .setMessage(finalInfo)
                                     .setTextColor(getInitialTextColorState())
                                     .build(),
                             false);
+                    }
                     notifyIndicationListeners(AX_TYPE_OWNER_INFO, finalInfo);
                 } else {
                     mRotateTextViewController.hideIndication(INDICATION_TYPE_OWNER_INFO);
@@ -2010,6 +2050,8 @@ public class KeyguardIndicationController {
 
         @Override
         public void onUserSwitchComplete(int userId) {
+            ++mOwnerInfoGeneration;
+            publishCustomOwnerInfo(userId, null);
             if (mVisible) {
                 updateDeviceEntryIndication(false);
             }
