@@ -20,6 +20,7 @@ import com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarInteractor
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -83,6 +84,10 @@ constructor(
         )
     }
 
+    fun interface RevealContentSource {
+        fun hasRevealableContent(): Boolean
+    }
+
     private val pillAnchorRect = RectF()
     private val anchorLock = Any()
 
@@ -109,7 +114,14 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
 
     private val _isRevealed = MutableStateFlow(false)
-    val isRevealed: StateFlow<Boolean> = _isRevealed.asStateFlow()
+    // Request state is private; the pill follows the same effective state as the native stack.
+    private var pendingRevealDeadline = 0L
+    private var emptyCheckScheduled = false
+    private val retryReveal = Runnable { tryCommitReveal() }
+    private val verifyEmptyReveal = Runnable {
+        emptyCheckScheduled = false
+        if (_isRevealed.value && !hasNativeRevealContent()) collapse()
+    }
 
     private val hasRevealableEvents: StateFlow<Boolean> =
         combine(
@@ -186,6 +198,10 @@ constructor(
             .stateIn(applicationScope, SharingStarted.Eagerly, Triple(false, false, false))
     }
 
+    val isRevealed: StateFlow<Boolean> =
+        stackGatingState.map { it.second }.distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
     /**
      * Keep the dynamic clock in sync with the native notification stack, not with the
      * activity card's expansion. A regular tap opens a separate card without revealing
@@ -212,11 +228,39 @@ constructor(
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, false)
+    private data class DimState(
+        val eligible: Boolean = false,
+        val revealed: Boolean = false,
+        val amount: Float = 0f,
+    )
+
+    // Independent of standard keyguard scrims and notification/media blur.
+    private val dimState: StateFlow<DimState> = run {
+        val awakeKeyguard = combine(
+            interactor.isOnKeyguard,
+            interactor.isDozing,
+            interactor.dozeAmount.map { it > 0f }.distinctUntilChanged(),
+            interactor.isBouncerShowing,
+            interactor.isDreaming,
+        ) { onKeyguard, dozing, inDozeTransition, bouncer, dreaming ->
+            onKeyguard && !dozing && !inDozeTransition && !bouncer && !dreaming
+        }
+        combine(
+            stackGatingState,
+            awakeKeyguard,
+            interactor.settings.keyguardColorOsDim,
+            keyguardExpansion.isExpanded,
+            interactor.isKeyguardFadingAway,
+        ) { (active, revealed), awake, (enabled, amount), activityExpanded, fadingAway ->
+            val eligible = active && awake && enabled && !activityExpanded && !fadingAway
+            DimState(eligible, eligible && revealed, if (eligible) amount / 100f else 0f)
+        }.distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, DimState())
+    }
 
     init {
         INSTANCE = this
-        val (initActive, initRevealed, initHideNotifsOnly) = stackGatingState.value
-        notifyListeners(initActive, initRevealed, initHideNotifsOnly)
+        notifyListeners()
 
         combine(
             isModeActive,
@@ -237,9 +281,9 @@ constructor(
             interactor.qsExpansion.map { it > 0f }.distinctUntilChanged(),
             interactor.isPanelExpanded,
             keyguardExpansion.isExpanded,
-            hasRevealablePill,
-        ) { qsOpen, panelExpanded, kgExpanded, hasPill ->
-            !qsOpen && !panelExpanded && !kgExpanded && hasPill
+        ) { qsOpen, panelExpanded, kgExpanded ->
+            // Losing the media pill is not a collapse request if other rows remain.
+            !qsOpen && !panelExpanded && !kgExpanded
         }
             .distinctUntilChanged()
             .onEach { canStayRevealed ->
@@ -248,9 +292,19 @@ constructor(
             .launchIn(applicationScope)
 
         stackGatingState
-            .onEach { (active, revealed, hideNotifsOnly) ->
+            .onEach { (active, _) ->
                 if (!active) updateMediaBlurFraction(1f)
-                notifyListeners(active, revealed, hideNotifsOnly)
+                notifyListeners()
+            }
+            .launchIn(applicationScope)
+
+        dimState
+            .onEach { state ->
+                postToMain {
+                    for (listener in dimListeners) {
+                        listener.onDimStateChanged(state.eligible, state.revealed, state.amount)
+                    }
+                }
             }
             .launchIn(applicationScope)
 
@@ -280,46 +334,91 @@ constructor(
         val state = interactor.uiState.value
         val nowBar = interactor.settings.nowBarAppearance.value
         return nowBar.enabled && nowBar.colorOsSwipeUp &&
-            isModeActive.value && !isRevealed.value &&
+            isModeActive.value && !_isRevealed.value && pendingRevealDeadline == 0L &&
             !keyguardExpansion.isExpanded.value &&
             interactor.isOnKeyguard.value && !interactor.isDozing.value &&
             interactor.dozeAmount.value <= 0f && !interactor.isBouncerShowing.value &&
             !interactor.isPanelExpanded.value && interactor.qsExpansion.value <= 0f &&
             state.shouldShow && !state.manuallyHidden &&
-            state.events.any { it.hasAssociatedLockscreenNotification() }
+            (hasRevealableEvents.value || hasNativeRevealContent())
     }
 
     fun revealFromNowBar(): Boolean {
         if (!canRevealFromNowBar()) return false
-        reveal()
-        return isRevealed.value
+        return requestReveal()
     }
 
+    private fun canPresentReveal(): Boolean =
+        isModeActive.value && interactor.isOnKeyguard.value &&
+            !interactor.isDozing.value && interactor.dozeAmount.value <= 0f &&
+            !interactor.isBouncerShowing.value && !interactor.isPanelExpanded.value &&
+            interactor.qsExpansion.value <= 0f && !interactor.isDreaming.value &&
+            !interactor.isKeyguardFadingAway.value
+
+    private fun hasNativeRevealContent(): Boolean =
+        revealContentSource?.hasRevealableContent() == true
+
     fun reveal() {
-        if (!isModeActive.value ||
-            !interactor.isOnKeyguard.value ||
-            interactor.isDozing.value ||
-            interactor.dozeAmount.value > 0f ||
-            interactor.isBouncerShowing.value ||
-            interactor.isPanelExpanded.value ||
-            interactor.qsExpansion.value > 0f
-        ) {
+        postToMain { requestReveal() }
+    }
+
+    private fun requestReveal(): Boolean {
+        if (!canPresentReveal() || _isRevealed.value || pendingRevealDeadline != 0L) {
+            return false
+        }
+        if (keyguardExpansion.isExpanded.value) keyguardExpansion.collapse()
+        pendingRevealDeadline = SystemClock.uptimeMillis() + REVEAL_CONTENT_TIMEOUT_MS
+        tryCommitReveal()
+        return _isRevealed.value || pendingRevealDeadline != 0L
+    }
+
+    private fun tryCommitReveal() {
+        mainHandler.removeCallbacks(retryReveal)
+        if (pendingRevealDeadline == 0L) return
+        if (!canPresentReveal()) {
+            collapse()
             return
         }
-        if (keyguardExpansion.isExpanded.value) {
-            keyguardExpansion.collapse()
+        if (!keyguardExpansion.isExpanded.value && hasNativeRevealContent()) {
+            pendingRevealDeadline = 0L
+            _isRevealed.value = true
+            return
         }
-        _isRevealed.value = true
+        // Media removal can briefly invalidate the native row layout. Keep the pill
+        // visible during that handoff and retry only for this bounded request.
+        if (SystemClock.uptimeMillis() >= pendingRevealDeadline) {
+            collapse()
+        } else {
+            mainHandler.postDelayed(retryReveal, REVEAL_CONTENT_RETRY_MS)
+        }
+    }
+
+    private fun onNativeContentChanged(source: RevealContentSource, available: Boolean) {
+        if (source !== revealContentSource || !_isRevealed.value) return
+        if (available) {
+            mainHandler.removeCallbacks(verifyEmptyReveal)
+            emptyCheckScheduled = false
+        } else if (!emptyCheckScheduled) {
+            emptyCheckScheduled = true
+            mainHandler.postDelayed(verifyEmptyReveal, REVEAL_CONTENT_TIMEOUT_MS)
+        }
     }
 
     fun collapse() {
-        if (_isRevealed.value) {
+        postToMain {
+            pendingRevealDeadline = 0L
+            emptyCheckScheduled = false
+            mainHandler.removeCallbacks(retryReveal)
+            mainHandler.removeCallbacks(verifyEmptyReveal)
             _isRevealed.value = false
         }
     }
 
     fun toggleReveal() {
-        if (_isRevealed.value) collapse() else reveal()
+        postToMain {
+            if (_isRevealed.value || pendingRevealDeadline != 0L) collapse()
+            else requestReveal()
+        }
     }
 
     fun updatePillAnchorRect(left: Float, top: Float, right: Float, bottom: Float) {
@@ -347,14 +446,12 @@ constructor(
         staticListeners.remove(listener)
     }
 
-    private fun notifyListeners(
-        active: Boolean,
-        revealed: Boolean,
-        hideNotificationsOnly: Boolean,
-    ) {
+    private fun notifyListeners() {
         postToMain {
+            // A queued callback must not replay an obsolete reveal after collapse.
+            val (currentActive, currentRevealed, hideNotifsOnly) = stackGatingState.value
             for (listener in staticListeners) {
-                listener.onColorOsStateChanged(active, revealed, hideNotificationsOnly)
+                listener.onColorOsStateChanged(currentActive, currentRevealed, hideNotifsOnly)
             }
         }
     }
@@ -372,6 +469,10 @@ constructor(
         else mainHandler.post(block)
     }
 
+    fun interface DimListener {
+        fun onDimStateChanged(eligible: Boolean, revealed: Boolean, amount: Float)
+    }
+
     fun interface ClockListener {
         fun onClockNotificationHidingChanged(hiding: Boolean)
     }
@@ -380,8 +481,32 @@ constructor(
         @Volatile
         private var INSTANCE: AxDynamicBarColorOsController? = null
 
+        private const val REVEAL_CONTENT_TIMEOUT_MS = 320L
+        private const val REVEAL_CONTENT_RETRY_MS = 32L
+        // Registered by the attached native stack on the main thread.
+        private var revealContentSource: RevealContentSource? = null
+
+        @JvmStatic
+        fun registerRevealContentSource(source: RevealContentSource) {
+            revealContentSource = source
+        }
+
+        @JvmStatic
+        fun unregisterRevealContentSource(source: RevealContentSource) {
+            if (revealContentSource === source) {
+                revealContentSource = null
+                INSTANCE?.collapse()
+            }
+        }
+
+        @JvmStatic
+        fun reportRevealContent(source: RevealContentSource, available: Boolean) {
+            INSTANCE?.onNativeContentChanged(source, available)
+        }
+
         private val staticListeners = CopyOnWriteArraySet<Listener>()
         private val clockListeners = CopyOnWriteArraySet<ClockListener>()
+        private val dimListeners = CopyOnWriteArraySet<DimListener>()
         private val _hidingClockNotificationsStatic = MutableStateFlow(false)
         private val _hidingClockMediaStatic = MutableStateFlow(false)
         private val _mediaBlurFractionStatic = MutableStateFlow(1f)
@@ -438,6 +563,24 @@ constructor(
         @JvmStatic
         fun unregisterListener(listener: Listener) {
             staticListeners.remove(listener)
+        }
+
+        @JvmStatic
+        fun registerDimListener(listener: DimListener) {
+            dimListeners.add(listener)
+            INSTANCE?.let { controller ->
+                controller.postToMain {
+                    if (dimListeners.contains(listener)) {
+                        val state = controller.dimState.value
+                        listener.onDimStateChanged(state.eligible, state.revealed, state.amount)
+                    }
+                }
+            }
+        }
+
+        @JvmStatic
+        fun unregisterDimListener(listener: DimListener) {
+            dimListeners.remove(listener)
         }
 
         @JvmStatic

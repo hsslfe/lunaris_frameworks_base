@@ -47,6 +47,9 @@ class AxDynamicBarSettings @Inject constructor(
         private const val KEY_LEGACY_KEYGUARD_ENABLED = "ax_dynamic_bar_keyguard_enabled"
         const val KEY_KEYGUARD_MUSIC_PILL_ENABLED = "ax_dynamic_bar_keyguard_music_pill"
         const val KEY_KEYGUARD_COLOROS_STYLE = "ax_dynamic_bar_keyguard_coloros_style"
+        const val KEY_KEYGUARD_COLOROS_DIM = "ax_dynamic_bar_keyguard_coloros_dim"
+        const val KEY_KEYGUARD_COLOROS_DIM_AMOUNT = "ax_dynamic_bar_keyguard_coloros_dim_amount"
+        private const val DEFAULT_COLOROS_DIM_AMOUNT = 75
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
@@ -71,6 +74,10 @@ class AxDynamicBarSettings @Inject constructor(
     private val _isKeyguardColorOsStyleEnabled = MutableStateFlow(false)
     val isKeyguardColorOsStyleEnabled: StateFlow<Boolean> =
         _isKeyguardColorOsStyleEnabled.asStateFlow()
+
+    // A single snapshot keeps the toggle and intensity consistent during user changes.
+    private val _keyguardColorOsDim = MutableStateFlow(true to DEFAULT_COLOROS_DIM_AMOUNT)
+    val keyguardColorOsDim: StateFlow<Pair<Boolean, Int>> = _keyguardColorOsDim.asStateFlow()
 
     private val _keyguardBatteryChipMode = MutableStateFlow(1)
     val keyguardBatteryChipMode: StateFlow<Int> = _keyguardBatteryChipMode.asStateFlow()
@@ -104,6 +111,13 @@ class AxDynamicBarSettings @Inject constructor(
                 refresh()
             }
         }
+
+    // Slider changes only refresh the dim setting, not media/event configuration.
+    private val dimObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            refreshColorOsDim()
+        }
+    }
 
     private var initialized = false
     private val userCallback = object : UserTracker.Callback {
@@ -153,6 +167,11 @@ class AxDynamicBarSettings @Inject constructor(
             settingsObserver,
             UserHandle.USER_ALL,
         )
+        for (key in listOf(KEY_KEYGUARD_COLOROS_DIM, KEY_KEYGUARD_COLOROS_DIM_AMOUNT)) {
+            secureSettings.registerContentObserverForUserSync(
+                key, false, dimObserver, UserHandle.USER_ALL,
+            )
+        }
         secureSettings.registerContentObserverForUserSync(
             KEY_KEYGUARD_BATTERY_CHIP_MODE,
             false,
@@ -194,11 +213,23 @@ class AxDynamicBarSettings @Inject constructor(
         initialized = false
         userTracker.removeCallback(userCallback)
         secureSettings.getContentResolver().unregisterContentObserver(settingsObserver)
+        secureSettings.getContentResolver().unregisterContentObserver(dimObserver)
         contentResolver.unregisterContentObserver(settingsObserver)
         globalSettings.getContentResolver().unregisterContentObserver(settingsObserver)
     }
 
+    private fun refreshColorOsDim() {
+        val enabled = secureSettings.getIntForUser(
+            KEY_KEYGUARD_COLOROS_DIM, 1, UserHandle.USER_CURRENT,
+        ) != 0
+        val amount = secureSettings.getIntForUser(
+            KEY_KEYGUARD_COLOROS_DIM_AMOUNT, DEFAULT_COLOROS_DIM_AMOUNT, UserHandle.USER_CURRENT,
+        ).coerceIn(0, 100)
+        _keyguardColorOsDim.value = enabled to amount
+    }
+
     private fun refresh() {
+        refreshColorOsDim()
         _nowBarAppearance.value =
             AxLockscreenNowBarSettings.read(contentResolver, userTracker.userId)
         if (secureSettings.getStringForUser(KEY_KEYGUARD_ENABLED, UserHandle.USER_CURRENT) == null) {
