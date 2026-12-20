@@ -494,6 +494,9 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
 
     private final AtomicInteger mActiveCount = new AtomicInteger();
 
+    @GuardedBy("mLock")
+    private PackageInstallBoost mWriteBoost;
+
     private final Object mLock = new Object();
 
     /**
@@ -2161,6 +2164,19 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
                     O_CREAT | O_WRONLY, mode);
             Os.chmod(target.getAbsolutePath(), mode);
 
+            // Only trusted installers can request a burst while opening a session.
+            // Split APKs and resumed writes share the same bounded request.
+            if (!params.isStaged && !name.equals(APP_METADATA_FILE_NAME)
+                    && mContext.checkCallingOrSelfPermission(Manifest.permission.INSTALL_PACKAGES)
+                            == PackageManager.PERMISSION_GRANTED) {
+                synchronized (mLock) {
+                    if (!mSealed && !mDestroyed && mWriteBoost == null) {
+                        mWriteBoost = new PackageInstallBoost(mContext, params.installReason,
+                                params.installScenario, true /* writing */);
+                    }
+                }
+            }
+
             // If caller specified a total length, allocate it for them. Free up
             // cache space to grow, if needed.
             if (stageDir != null && lengthBytes > 0) {
@@ -2718,6 +2734,7 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
         try {
             assertNoWriteFileTransfersOpenLocked();
             assertPreparedAndNotDestroyedLocked("sealing of session " + sessionId);
+            if (mWriteBoost != null) mWriteBoost.finish();
             mSealed = true;
         } catch (Throwable e) {
             // Convert all exceptions into package manager exceptions as only those are handled
@@ -5637,6 +5654,7 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
         int activeCount;
         synchronized (mLock) {
             activeCount = mActiveCount.decrementAndGet();
+            if (activeCount == 0 && mWriteBoost != null) mWriteBoost.finish();
         }
         if (activeCount == 0) {
             mCallback.onSessionActiveChanged(this, false);
@@ -6553,6 +6571,7 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
             if (!params.isStaged) {
                 mDestroyed = true;
             }
+            if (mWriteBoost != null) mWriteBoost.finish();
             // Force shut down all bridges
             for (RevocableFileDescriptor fd : mFds) {
                 fd.revoke();

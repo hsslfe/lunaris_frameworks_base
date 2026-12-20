@@ -1030,6 +1030,14 @@ final class InstallPackageHelper {
         boolean success = false;
         final Map<String, Boolean> createdAppId = new ArrayMap<>(requests.size());
         final Map<String, Settings.VersionInfo> versionInfos = new ArrayMap<>(requests.size());
+        final PackageInstallBoost boost;
+        if (moveInfo == null && requests.size() == 1 && mPm.isSystemReady()) {
+            InstallRequest request = requests.get(0);
+            boost = new PackageInstallBoost(mPm.mContext, request.getInstallReason(),
+                    request.getInstallScenario(), false /* writing */);
+        } else {
+            boost = null;
+        }
         final long acquireTime = acquireWakeLock(requests.size());
         try {
             CriticalEventLog.getInstance().logInstallPackagesStarted();
@@ -1044,14 +1052,20 @@ final class InstallPackageHelper {
                 if (renameAndUpdatePaths(requests)) {
                     // rename before dexopt because art will encoded the path in the odex/vdex file
                     pendingForDexopt = true;
-                    final Runnable actionsAfterDexopt = () ->
+                    final Runnable actionsAfterDexopt = () -> {
+                        try {
                             doPostDexopt(reconciledPackages, requests,
                                     createdAppId, moveInfo, acquireTime);
+                        } finally {
+                            if (boost != null) boost.finish();
+                        }
+                    };
                     prepPerformDexoptIfNeeded(reconciledPackages, actionsAfterDexopt);
                 }
             }
         } finally {
             if (!pendingForDexopt) {
+                if (boost != null) boost.finish();
                 completeInstallProcess(requests, createdAppId, success);
                 Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
                 doPostInstall(requests, moveInfo);
