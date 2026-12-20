@@ -614,6 +614,7 @@ public class KeyguardViewMediator implements CoreStartable,
      * can be paused or reversed.
      */
     private boolean mSurfaceBehindRemoteAnimationRunning;
+    private long mSurfaceBehindExitGeneration;
 
     /**
      * Whether we've asked to make the app/launcher surface behind the keyguard visible, via a call
@@ -3740,8 +3741,11 @@ public class KeyguardViewMediator implements CoreStartable,
                 ? mKeyguardStateController.isShowing() : mShowing;
         InteractionJankMonitor.getInstance().end(CUJ_LOCKSCREEN_UNLOCK_ANIMATION);
 
-        // Post layout changes to the next frame, so we don't hang at the end of the animation.
+        final long exitGeneration = mSurfaceBehindExitGeneration;
+        // Multiple animators can finish in the same frame. A traversal only owns the exit
+        // that queued it, even if another exit has already started by the time it runs.
         postAfterTraversal(() -> {
+            if (exitGeneration != mSurfaceBehindExitGeneration) return;
             if (!mPM.isInteractive() && !mPendingLock) {
                 Log.e(TAG, "exitKeyguardAndFinishSurfaceBehindRemoteAnimation#postAfterTraversal:"
                         + " mPM.isInteractive()=" + mPM.isInteractive()
@@ -3860,11 +3864,14 @@ public class KeyguardViewMediator implements CoreStartable,
      * animation on the surface behind the keyguard. This can be called by
      */
     void finishSurfaceBehindRemoteAnimation(boolean showKeyguard) {
+        // Cancelling the child animators invokes their end listeners synchronously.
+        // Retire this exit before they can request another unlock completion.
+        mSurfaceBehindExitGeneration++;
+        mSurfaceBehindRemoteAnimationRequested = false;
+        mSurfaceBehindRemoteAnimationRunning = false;
         mKeyguardUnlockAnimationControllerLazy.get()
                 .notifyFinishedKeyguardExitAnimation(showKeyguard);
 
-        mSurfaceBehindRemoteAnimationRequested = false;
-        mSurfaceBehindRemoteAnimationRunning = false;
         mKeyguardStateController.notifyKeyguardGoingAway(false);
 
         if (mSurfaceBehindRemoteAnimationFinishedCallback != null) {
@@ -4456,6 +4463,56 @@ public class KeyguardViewMediator implements CoreStartable,
     }
 
     /**
+     * Incoming-call UI must cover the keyguard from its first visible frame.
+     * The normal occlusion animation scales an opaque task from half size, exposing
+     * the lock wallpaper during a screen-off call launch. Keep this exception scoped
+     * to the fullscreen Dialer call activity, not camera, dreams or other activities.
+     */
+    boolean finishInCallOcclusion(TransitionInfo info, Transaction t,
+            IRemoteTransitionFinishedCallback finishCallback) throws RemoteException {
+        if (info.isKeyguardGoingAway()) return false;
+
+        ActivityManager.RunningTaskInfo callTask = null;
+        TransitionInfo.Change callChange = null;
+        for (TransitionInfo.Change change : info.getChanges()) {
+            if (change.getMode() != WindowManager.TRANSIT_OPEN
+                    && change.getMode() != WindowManager.TRANSIT_TO_FRONT) {
+                continue;
+            }
+            final ActivityManager.RunningTaskInfo task = change.getTaskInfo();
+            if (task == null) continue;
+            final ComponentName activity = task.topActivity;
+            if (activity == null
+                    || !"com.android.dialer".equals(activity.getPackageName())
+                    || !"com.android.incallui.InCallActivity".equals(activity.getClassName())
+                    || task.configuration.windowConfiguration.getWindowingMode()
+                            != WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+                    || (change.getFlags() & TransitionInfo.FLAG_TRANSLUCENT) != 0
+                    || callTask != null) {
+                return false;
+            }
+            callTask = task;
+            callChange = change;
+        }
+        if (callTask == null || callChange == null) return false;
+
+        // The WM transition has collected the opening task; reveal its full-size
+        // surface in the start transaction rather than starting a translucent,
+        // scaled keyguard launch animation. Preserve the lockscreen state itself.
+        t.show(callChange.getLeash());
+        t.setAlpha(callChange.getLeash(), 1f);
+        t.apply();
+        if (KeyguardWmStateRefactor.isEnabled()) {
+            mWmOcclusionManager.getKeyguardOcclusionInteractor()
+                    .setWmNotifiedShowWhenLockedActivityOnTop(true, callTask);
+        } else {
+            setOccluded(true, false);
+        }
+        finishCallback.onTransitionFinished(null, null);
+        return true;
+    }
+
+    /**
      * LockStyles owns its lockscreen-to-card animation. Do not run the keyguard
      * launch animator on top of it or reset its surface at the end of that animation.
      * Only an opaque gallery task opening by itself is eligible.
@@ -4525,6 +4582,9 @@ public class KeyguardViewMediator implements CoreStartable,
             @Override
             public void startAnimation(IBinder token, TransitionInfo info, Transaction t,
                     IRemoteTransitionFinishedCallback finishCallback) throws RemoteException {
+                // This handoff does not need the keyguard view root or animator.
+                if (finishInCallOcclusion(info, t, finishCallback)) return;
+
                 if (!isViewRootReady()) {
                     Log.w(TAG, "Skipping remote transition - view root not ready");
                     return;

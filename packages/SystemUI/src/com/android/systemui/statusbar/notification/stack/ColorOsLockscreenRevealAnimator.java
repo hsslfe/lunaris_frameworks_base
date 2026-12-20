@@ -197,7 +197,7 @@ final class ColorOsLockscreenRevealAnimator {
             }
             mOrderedChildren.add(child);
         }
-        mOrderedChildren.sort(CARD_ORDER);
+        mOrderedChildren.sort(Comparator.comparingDouble(View::getY));
 
         for (int i = mItems.size() - 1; i >= 0; i--) {
             View v = mItems.keyAt(i);
@@ -434,6 +434,54 @@ final class ColorOsLockscreenRevealAnimator {
                 card.current.height() / card.bounds.height());
         canvas.translate(-card.bounds.left, -card.bounds.top);
         return saveCount;
+    }
+
+    boolean mapTouchToLayout(float rawX, float rawY, float[] out) {
+        if (!isRevealedAndActive() || !mRunning) return false;
+        mHost.getLocationOnScreen(mHostLocation);
+        final float x = rawX - mHostLocation[0];
+        final float y = rawY - mHostLocation[1];
+        // Prefer the highest rendered row when cards briefly overlap.
+        View bestChild = null;
+        float bestZ = -Float.MAX_VALUE;
+        int bestIndex = -1;
+        float bestX = x;
+        float bestY = y;
+        for (int i = 0; i < mHost.getChildCount(); i++) {
+            View child = mHost.getChildAt(i);
+            if (!(child instanceof ExpandableView expandable)
+                    || !mHost.isInteractiveRevealedChild(expandable)
+                    || child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0f) {
+                continue;
+            }
+            Card item = mItems.get(child);
+            if (item == null || item.bounds.isEmpty() || !shouldDraw(child)) continue;
+            final RectF mRevealBounds = item.current;
+            if (item.occluder != null && item.occluder.current.contains(x, y)) continue;
+            if (mRevealBounds.isEmpty() || !mRevealBounds.contains(x, y)) continue;
+            final float mappedX = item.bounds.left + (x - mRevealBounds.left)
+                    * item.bounds.width() / mRevealBounds.width();
+            final float mappedY = item.bounds.top + (y - mRevealBounds.top)
+                    * item.bounds.height() / mRevealBounds.height();
+            final float scaleY = Math.max(0.001f, child.getScaleY());
+            final float top = item.bounds.top + Math.max(expandable.getClipTopAmount(),
+                    expandable.getTopOverlap()) * scaleY;
+            final float bottom = item.bounds.bottom - Math.max(expandable.getClipBottomAmount(),
+                    expandable.getBottomOverlap()) * scaleY;
+            if (mappedY < top || mappedY >= bottom) continue;
+            if (bestChild == null || child.getZ() > bestZ
+                    || (child.getZ() == bestZ && i > bestIndex)) {
+                bestChild = child;
+                bestZ = child.getZ();
+                bestIndex = i;
+                bestX = mappedX;
+                bestY = mappedY;
+            }
+        }
+        if (bestChild == null) return false;
+        out[0] = bestX - x;
+        out[1] = bestY - y;
+        return true;
     }
 
     boolean finishForInteraction() {

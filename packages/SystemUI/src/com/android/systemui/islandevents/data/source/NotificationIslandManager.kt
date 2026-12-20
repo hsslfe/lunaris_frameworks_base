@@ -269,10 +269,6 @@ constructor(
                 if (!acceptNotification(sbn)) return
                 val pkg = sbn.packageName ?: return
                 val extras = sbn.notification?.extras ?: return
-                val isForegroundService =
-                    sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
-                if (isForegroundService) foregroundServiceNotifications[sbn.key] = sbn
-                else foregroundServiceNotifications.remove(sbn.key)
 
                 if (sbn.isOngoing) {
                     activeNotifications.remove(sbn.key)
@@ -562,8 +558,7 @@ constructor(
 
                 if (
                     sbn.isOngoing &&
-                        (liveType != null ||
-                            sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
+                        (sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
                             isPromotable(sbn, extras))
                 ) {
                     if ("promoted_ongoing" !in disabledTypes)
@@ -591,8 +586,17 @@ constructor(
                 if (sbn.isOngoing) return
                 if ("notification" in disabledTypes) return
                 val category = sbn.notification?.category
+                if (category == Notification.CATEGORY_TRANSPORT) return
                 if (category == Notification.CATEGORY_SERVICE && !hasProgress) return
                 if (sbn.packageName == activeMediaPackageProvider?.invoke()) return
+
+                val groupKey = if (sbn.isGroup) sbn.groupKey else null
+
+                val title = extras.getString("android.title")
+                val text =
+                    extras.getCharSequence("android.bigText")?.toString()?.takeIf {
+                        it.isNotEmpty()
+                    } ?: extras.getString("android.text")
 
                 val notif = sbn.notification
                 val isMessagingStyle =
@@ -617,7 +621,8 @@ constructor(
                 val event = buildNotificationEvent(sbn) ?: return
                 activeNotifications[sbn.key] = sbn
                 onNotificationPosted?.invoke(event)
-                notificationFlow.tryEmit(event)
+                // The ongoing USB debugging status is a lockscreen card, not an alert.
+                if (!persistentLockscreen) notificationFlow.tryEmit(event)
             }
         }
 
@@ -743,13 +748,31 @@ constructor(
                     }
             }
 
-            if (senderIcon == null) {
-                senderIcon =
-                    try {
-                        notif.getLargeIcon()?.loadDrawable(context)
-                    } catch (_: Exception) {
-                        null
-                    }
+                val notificationImage = extractNotificationImage(extras, sbn)
+
+                val event =
+                    IslandEvent.Notification(
+                        sbn = sbn,
+                        title = title,
+                        text = latestMessageText ?: text,
+                        appIcon = icon,
+                        appName = appName,
+                        progress = if (hasProgress && !indeterminate) progressRaw else -1,
+                        progressMax = progressMax.coerceAtLeast(1),
+                        isProgressIndeterminate = indeterminate,
+                        actions = actions,
+                        replyAction = replyAction,
+                        isConversation = isConversation,
+                        isGroupConversation = isGroupConversation,
+                        conversationTitle = conversationTitle,
+                        senderIcon = senderIcon,
+                        senderName = senderName,
+                        groupKey = groupKey,
+                        notificationImage = notificationImage,
+                    )
+                activeNotifications[sbn.key] = sbn
+                onNotificationPosted?.invoke(event)
+                notificationFlow.tryEmit(event)
             }
         }
 
@@ -775,6 +798,15 @@ constructor(
             notificationImage = notificationImage,
             createdAt = createdAt,
         )
+    }
+
+    /** Seed the lockscreen with existing notifications, without replaying known cards. */
+    fun refreshLockscreenNotifications(notifications: Collection<StatusBarNotification>) {
+        if (!listening || "notification" in disabledTypes) return
+        notifications.asSequence()
+            .filter { !it.isOngoing && !activeNotifications.containsKey(it.key) }
+            .sortedBy { it.postTime }
+            .forEach { scrimListener.onNotificationPosted(it) }
     }
 
     fun startListening() {

@@ -33,6 +33,13 @@ class AxDynamicBarSettings @Inject constructor(
     private val statusBarStateController: StatusBarStateController,
 ) {
     companion object {
+        internal fun resolveKeyguardColorOsMode(
+            keyguardEnabled: Boolean,
+            colorOsEnabled: Boolean,
+            nowBar: AxLockscreenNowBarSettings,
+        ): Boolean = if (nowBar.enabled) nowBar.colorOsSwipeUp
+            else keyguardEnabled && colorOsEnabled
+
         const val KEY_ENABLED = "ax_dynamic_bar_enabled"
         const val KEY_EVENTS = "ax_dynamic_bar_events"
         const val KEY_KEYGUARD_ENABLED = "ax_dynamic_bar_lockscreen_enabled"
@@ -46,6 +53,11 @@ class AxDynamicBarSettings @Inject constructor(
     }
 
     private val contentResolver = context.contentResolver
+
+    private val _nowBarAppearance =
+        MutableStateFlow(AxLockscreenNowBarSettings.read(contentResolver, userTracker.userId))
+    val nowBarAppearance: StateFlow<AxLockscreenNowBarSettings> =
+        _nowBarAppearance.asStateFlow()
 
     private val _isEnabled = MutableStateFlow(false)
     @get:JvmName("getIsEnabled") val isEnabled: StateFlow<Boolean> = _isEnabled.asStateFlow()
@@ -159,6 +171,11 @@ class AxDynamicBarSettings @Inject constructor(
             settingsObserver,
             UserHandle.USER_ALL,
         )
+        for (key in AxLockscreenNowBarSettings.KEYS) {
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(key), false, settingsObserver, UserHandle.USER_ALL,
+            )
+        }
         secureSettings.registerContentObserverForUserSync(
             KEY_COMPACT_NOTIFICATIONS,
             false,
@@ -182,6 +199,8 @@ class AxDynamicBarSettings @Inject constructor(
     }
 
     private fun refresh() {
+        _nowBarAppearance.value =
+            AxLockscreenNowBarSettings.read(contentResolver, userTracker.userId)
         if (secureSettings.getStringForUser(KEY_KEYGUARD_ENABLED, UserHandle.USER_CURRENT) == null) {
             val wasEnabled =
                 secureSettings.getIntForUser(KEY_ENABLED, 0, UserHandle.USER_CURRENT) == 1 &&
@@ -255,11 +274,20 @@ class AxDynamicBarSettings @Inject constructor(
             "notification" !in _disabledEventTypes.value
 
     fun isKeyguardNotificationEventsActive(): Boolean =
-        _isKeyguardEnabled.value && statusBarStateController.state == StatusBarState.KEYGUARD &&
-            "notification" !in _keyguardDisabledEventTypes.value
+        statusBarStateController.state == StatusBarState.KEYGUARD &&
+            if (nowBarAppearance.value.enabled) {
+                isNowBarNotificationEnabled()
+            } else {
+                _isKeyguardEnabled.value && "notification" !in _keyguardDisabledEventTypes.value
+            }
 
     val isKeyguardColorOsActive: Boolean
-        get() = _isKeyguardEnabled.value && _isKeyguardColorOsStyleEnabled.value
+        get() = resolveKeyguardColorOsMode(
+            _isKeyguardEnabled.value, _isKeyguardColorOsStyleEnabled.value, nowBarAppearance.value,
+        )
+
+    fun isNowBarNotificationEnabled(): Boolean =
+        nowBarAppearance.value.let { it.enabled && it.notifications }
 
     fun shouldSuppressHeadsUp(notification: StatusBarNotification): Boolean {
         if (CallNotificationInfo.from(notification) != null) {

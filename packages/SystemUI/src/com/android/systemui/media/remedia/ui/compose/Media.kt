@@ -1524,6 +1524,7 @@ private fun ContentScope.PlayPauseAction(
     if (viewModel == null) return
 
     val animationsEnabled = LocalMediaAnimationsEnabled.current
+    val lockscreenTransport = LocalLockscreenMediaTransport.current
     val buttonSize = DpSize(width = 72.dp, height = 48.dp)
     val cornerRadius: Dp by
         animateDpAsState(
@@ -1544,7 +1545,13 @@ private fun ContentScope.PlayPauseAction(
             onClick = {
                 viewModel.onClick?.let {
                     pressWave()
-                    it()
+                    // Compose already verified the down/up gesture on this
+                    // control. Do not reclassify it using stale reveal history.
+                    if (lockscreenTransport && isRevealedColorOsLockscreenMedia()) {
+                        (viewModel.onLockscreenTransportClick ?: it)()
+                    } else {
+                        it()
+                    }
                     if (!squish && animationsEnabled) scope.launch {
                         scaleAnimatable.animateTo(
                             targetValue = 1.125f,
@@ -1648,11 +1655,14 @@ private fun SecondaryActionContent(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val lockscreenTransport = LocalLockscreenMediaTransport.current
     val pressWave = rememberMediaPressWaveTrigger()
     val onClick: () -> Unit = {
         (viewModel as? MediaSecondaryActionViewModel.Action)?.onClick?.let {
             pressWave()
-            it()
+            if (lockscreenTransport && isRevealedColorOsLockscreenMedia()) {
+                (viewModel.onLockscreenTransportClick ?: it)()
+            } else it()
         }
     }
     val sharedModifier = modifier.size(48.dp).then(pressWave.modifier).padding(13.dp).then(

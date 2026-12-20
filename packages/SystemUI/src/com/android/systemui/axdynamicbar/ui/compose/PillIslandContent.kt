@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -164,9 +163,10 @@ internal fun PillEventIcon(
     event: IslandEvent,
     tint: Color? = null,
     animated: Boolean = true,
+    staticIconSize: Dp = SizeBadge,
 ) {
     if (!animated) {
-        StaticPillEventIcon(event, tint)
+        StaticPillEventIcon(event, tint, staticIconSize)
         return
     }
     when (event) {
@@ -198,7 +198,11 @@ internal fun PillEventIcon(
 }
 
 @Composable
-private fun StaticPillEventIcon(event: IslandEvent, tint: Color? = null) {
+private fun StaticPillEventIcon(
+    event: IslandEvent,
+    tint: Color? = null,
+    iconSize: Dp = SizeBadge,
+) {
     when (event) {
         is IslandEvent.Media -> MediaPillIcon(event, animated = false)
         is IslandEvent.Notification -> NotificationPillIcon(event)
@@ -217,7 +221,7 @@ private fun StaticPillEventIcon(event: IslandEvent, tint: Color? = null) {
                     Icons.Filled.Notifications,
                     null,
                     tint = tint ?: BlueAccent,
-                    modifier = Modifier.size(SizeBadge),
+                    modifier = Modifier.size(iconSize),
                 )
             }
         else -> {
@@ -227,7 +231,7 @@ private fun StaticPillEventIcon(event: IslandEvent, tint: Color? = null) {
                     it,
                     null,
                     tint = tint ?: style.accent,
-                    modifier = Modifier.size(SizeBadge),
+                    modifier = Modifier.size(iconSize),
                 )
             }
         }

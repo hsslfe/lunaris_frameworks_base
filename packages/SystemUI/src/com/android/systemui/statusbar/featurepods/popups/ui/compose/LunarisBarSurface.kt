@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -42,6 +44,7 @@ import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActio
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import com.android.systemui.axdynamicbar.ui.compose.LocalSwipePageOpacity
 import kotlin.math.min
 
 internal data class LunarisBarSquircle(val radius: Dp) : Shape {
@@ -179,7 +182,7 @@ internal fun LunarisBarSurface(
         if (resting) colors.miniSurface.copy(alpha = settings.collapsedOpacity)
         else if (mini) colors.miniSurface else colors.surface
     val foreground = if (mini) colors.miniContent else colors.content
-    val blur = !mini && settings.isCapsuleBlur
+    val blur = !mini && settings.enabled("capsule_blur", false)
     val elevation = if (settings.shadow(colors.dark)) settings.shadowElevation.dp else 0.dp
     val restBlend = restingProgress?.coerceIn(0f, 1f)?.takeIf { resting && mini }
     val blendedBorder =
@@ -226,6 +229,26 @@ internal fun LunarisBarSurface(
                 )
             }
             CompositionLocalProvider(LocalContentColor provides foreground) { content() }
+        }
+    }
+}
+
+/** Fade the media gradient with its page, independently of the stationary outline. */
+@Composable
+internal fun BoxScope.PagingMediaPopupBackground(shape: Shape) {
+    val pageOpacity = LocalSwipePageOpacity.current
+    val surfaceColor = LocalLunarisBarColors.current.surface
+    Box(
+        Modifier.matchParentSize().drawBehind {
+            // Keep a plain surface behind the incoming artwork rather than
+            // exposing a completely empty window at the page hand-off.
+            drawRect(surfaceColor, alpha = 1f - pageOpacity().coerceIn(0f, 1f))
+        },
+    ) {
+        Box(Modifier.matchParentSize().graphicsLayer {
+            alpha = pageOpacity().coerceIn(0f, 1f)
+        }) {
+            RedesignedMediaPopupBackground(shape)
         }
     }
 }
