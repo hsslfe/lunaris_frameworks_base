@@ -53,7 +53,6 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
     private val totalPulseDuration =
         resources.getInteger(R.integer.doze_pulse_duration_visible).toLong()
     private var pulseAnimator: ValueAnimator? = null
-    private var motionAnimator: ValueAnimator? = null
     private var motionProgress = 0f
     private val cornerRadii = FloatArray(8)
     private var cutoutBounds: List<Rect> = emptyList()
@@ -102,21 +101,19 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
             cornerRadii[index * 2 + 1] = radius
         }
         cutoutBounds = insets.displayCutout?.boundingRects ?: emptyList()
+        renderer.setBounds(width.toFloat(), height.toFloat(), cornerRadii)
         invalidate()
         return insets
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        renderer.setBounds(w.toFloat(), h.toFloat(), cornerRadii)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        renderer.configure(
-            edgeStyle, animationEffect,
-            userStrokeWidth.coerceIn(2, 32) * resources.displayMetrics.density,
-            designLength, designSize, designDensity, animationDirection,
-            userSpread, userIntensity,
-        )
-        renderer.setSide(edgeSide)
         renderer.setColor(paintColor, rainbow)
-        renderer.setBounds(width.toFloat(), height.toFloat(), cornerRadii)
         val save = canvas.save()
         for (bounds in cutoutBounds) canvas.clipOutRect(bounds)
         renderer.draw(canvas, motionProgress)
@@ -127,20 +124,17 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
         visible = true
         alpha = 0f
         motionProgress = 0f
-        if (EdgeLightRenderer.isDesign(edgeStyle) || animationEffect != EFFECT_NONE || rainbow) {
-            motionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 2000L * 100 / animationSpeed.coerceIn(25, 200)
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    motionProgress = it.animatedValue as Float
-                    // Keep the motion clock running through pulse gaps, but don't
-                    // record or submit new edge geometry while fully transparent.
-                    if (alpha > 0f) invalidate()
-                }
-                start()
-            }
-        }
+        // The controller stops the pulse before applying a new style.
+        renderer.configure(
+            edgeStyle, animationEffect,
+            userStrokeWidth.coerceIn(2, 32) * resources.displayMetrics.density,
+            designLength, designSize, designDensity, animationDirection,
+            userSpread, userIntensity,
+        )
+        renderer.setSide(edgeSide)
+        invalidate()
+        val moving = EdgeLightRenderer.isDesign(edgeStyle) || animationEffect != EFFECT_NONE || rainbow
+        val motionDuration = 2000L * 100 / animationSpeed.coerceIn(25, 200)
         pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = totalPulseDuration
             // Repeat the existing pulse sequence, without restarting the renderer/window.
@@ -151,19 +145,18 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
                 val nextAlpha = EdgeLightRenderer.pulseAlpha(
                     it.animatedValue as Float, userPulseCount
                 )
-                if (nextAlpha != alpha) {
-                    val wasTransparent = alpha == 0f
-                    alpha = nextAlpha
-                    // Catch up to the current phase when a new pulse becomes visible.
-                    if (wasTransparent && nextAlpha > 0f && motionAnimator != null) {
-                        invalidate()
-                    }
+                if (nextAlpha != alpha) alpha = nextAlpha
+                if (moving && nextAlpha > 0f) {
+                    // Play time spans repeats and honors animator duration scale. Resume
+                    // at the correct phase after transparent gaps without a second clock.
+                    motionProgress = (it.currentPlayTime % motionDuration) / motionDuration.toFloat()
+                    invalidate()
                 }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     pulseAnimator = null
-                    stopMotion()
+                    motionProgress = 0f
                     visible = false
                     onPulseFinished?.invoke()
                 }
@@ -172,19 +165,12 @@ class EdgeLightView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun stopMotion() {
-        motionAnimator?.removeAllUpdateListeners()
-        motionAnimator?.cancel()
-        motionAnimator = null
-        motionProgress = 0f
-    }
-
     private fun stopPulse() {
         pulseAnimator?.removeAllListeners()
         pulseAnimator?.removeAllUpdateListeners()
         pulseAnimator?.cancel()
         pulseAnimator = null
-        stopMotion()
+        motionProgress = 0f
         alpha = 0f
         visible = false
     }
