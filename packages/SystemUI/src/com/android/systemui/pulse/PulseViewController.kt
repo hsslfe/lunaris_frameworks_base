@@ -202,7 +202,8 @@ class PulseViewController @Inject constructor(
             mainScope.launch { updateState() }
             return
         }
-        if (destroyed) return
+        // Scrim callbacks stay registered for user changes even with Pulse off.
+        if (destroyed || !listenersRegistered) return
 
         showDelayJob?.cancel()
         hideDelayJob?.cancel()
@@ -293,7 +294,10 @@ class PulseViewController @Inject constructor(
                     if (visible) PULSE_FADE_IN_DURATION_MS else PULSE_FADE_OUT_DURATION_MS)
             }
 
-            if (visible || (!destroyed && pulseEnabled && hapticsMode > 1)) {
+            // Bass haptics consume FFT only. No client reads a hidden waveform.
+            val backgroundHaptics = !destroyed && pulseEnabled && hapticsMode > 1 &&
+                captureMode == PulseAudioDataProcessor.CaptureMode.FFT
+            if (visible || backgroundHaptics) {
                 audioProcessor.startCapture()
             } else {
                 audioProcessor.stopCapture()
@@ -365,14 +369,14 @@ class PulseViewController @Inject constructor(
     }
 
     override fun onDataUpdate(data: PulseData) {
-        mainScope.launch {
-            if (destroyed) return@launch
-            if (pulseEnabled && hapticsMode > 0 && (pulseRunning || hapticsMode > 1) &&
-                captureMode == PulseAudioDataProcessor.CaptureMode.FFT) {
-                bassHaptics.process(data.fftBytes)
-            }
-            if (pulseRunning) (unlockedView ?: view).updateVisualizerData(data)
+        // PulseAudioDataProcessor dispatches samples on the main handler.
+        if (destroyed || !listenersRegistered) return
+        val mode = hapticsMode
+        if (mode > 0 && (pulseRunning || mode > 1) &&
+            captureMode == PulseAudioDataProcessor.CaptureMode.FFT) {
+            bassHaptics.process(data.fftBytes)
         }
+        if (pulseRunning) (unlockedView ?: view).updateVisualizerData(data)
     }
 
     override fun onPlaybackStateChanged(state: Int) {
@@ -418,7 +422,9 @@ class PulseViewController @Inject constructor(
         view.translationZ = if (ambient) 1f else 0f
     }
 
-    override fun onExpandedFractionChanged(expandedFraction: Float) = updateState()
+    override fun onExpandedFractionChanged(expandedFraction: Float) {
+        if (listenersRegistered && (isMediaPlaying || pulseRunning)) updateState()
+    }
 
     override fun onBarStateChanged(state: Int) = updateState()
 

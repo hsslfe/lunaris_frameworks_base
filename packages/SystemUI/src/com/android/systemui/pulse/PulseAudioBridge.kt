@@ -61,8 +61,9 @@ class PulseAudioBridge @Inject constructor(
             pulseEnabledState.value = newEnabled
             updateCaptureState()
             pulseEnabledListeners.toList().forEach { it.run() }
+        } else if (activeClientCount > 0 && newEnabled) {
+            audioProcessor.captureMode = settingsRepository.getCaptureMode()
         }
-        audioProcessor.captureMode = settingsRepository.getCaptureMode()
     }
 
     init {
@@ -71,16 +72,18 @@ class PulseAudioBridge @Inject constructor(
 
     fun acquire() {
         activeClientCount++
-        updateCaptureState()
+        if (pulseEnabled) updateCaptureState()
     }
 
     fun release() {
-        activeClientCount = (activeClientCount - 1).coerceAtLeast(0)
-        updateCaptureState()
+        if (activeClientCount == 0) return
+        activeClientCount--
+        if (activeClientCount == 0 && pulseEnabled) updateCaptureState()
     }
 
     private fun updateCaptureState() {
         if (activeClientCount > 0 && pulseEnabled) {
+            audioProcessor.captureMode = settingsRepository.getCaptureMode()
             if (!audioProcessor.isCapturing()) audioProcessor.startCapture()
         } else {
             audioProcessor.stopCapture()
