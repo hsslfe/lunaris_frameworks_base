@@ -52,7 +52,40 @@ import com.android.systemui.statusbar.featurepods.media.shared.model.MediaContro
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.LocalLunarisBarColors
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.LocalLunarisBarState
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.LunarisBarSurface
+import com.android.systemui.statusbar.phone.StatusBarLyricFetcher.TimedLine
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlinx.coroutines.delay
+
+// The fetcher publishes sorted cues. For equal timestamps the last line wins.
+private fun List<TimedLine>.activeLineAt(position: Long): Int {
+    var low = 0
+    var high = size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (this[mid].timestampMs <= position) low = mid + 1 else high = mid
+    }
+    return low - 1
+}
+
+private fun List<TimedLine>.nextChange(position: Long, forward: Boolean): Long? {
+    val active = activeLineAt(position)
+    var next: Long? = null
+    fun consider(boundary: Long) {
+        if (forward) {
+            if (boundary > position && boundary < (next ?: Long.MAX_VALUE)) next = boundary
+        } else if (boundary in 1L..position && boundary > (next ?: 0L)) {
+            next = boundary
+        }
+    }
+    getOrNull(if (forward) active + 1 else active)?.let { consider(it.timestampMs) }
+    getOrNull(active)?.words?.forEach { word ->
+        consider(word.beginMs)
+        // Highlighting includes the final millisecond of the word.
+        if (word.endMs < Long.MAX_VALUE) consider(word.endMs + 1L)
+    }
+    return next
+}
 
 @Composable
 fun LyricsCard(
@@ -60,12 +93,10 @@ fun LyricsCard(
     modifier: Modifier = Modifier,
     useRedesignedMedia: Boolean = false,
 ) {
-    val syncedLyrics = model.syncedLyrics
     val plainLyrics = model.lyrics
 
     // Consume the same parsed cues as the status bar and Now Playing.
     val lyricLines = model.lyricLines
-    val hasWordTiming = remember(lyricLines) { lyricLines.any { it.words.isNotEmpty() } }
 
     val settings = LocalLunarisBarState.current.settings
     var positionMs by
@@ -73,40 +104,33 @@ fun LyricsCard(
     LaunchedEffect(
         model.packageName,
         model.songName,
-        syncedLyrics,
+        lyricLines,
+        model.durationMs,
         model.positionMs,
         model.positionUpdateTimeMs,
         model.isPlaying,
         model.playbackSpeed,
     ) {
-        val basePosition = model.currentPositionMs()
+        if (lyricLines.isEmpty()) return@LaunchedEffect
         val start = SystemClock.elapsedRealtime()
-        do {
-            positionMs =
-                basePosition +
-                    if (model.isPlaying)
-                        ((SystemClock.elapsedRealtime() - start) * model.playbackSpeed).toLong()
-                    else 0L
-            if (!model.isPlaying) break
-            delay(if (hasWordTiming) 80L else 200L)
-        } while (true)
+        val basePosition = model.currentPositionMs(start)
+        val speed = model.playbackSpeed.toDouble()
+        while (true) {
+            val elapsed = SystemClock.elapsedRealtime() - start
+            positionMs = basePosition + if (model.isPlaying) (elapsed * speed).toLong() else 0L
+            if (!model.isPlaying || !speed.isFinite() || speed == 0.0) break
+            val next = lyricLines.nextChange(positionMs, speed > 0) ?: break
+            if (speed > 0 && model.durationMs > 0 && next > model.durationMs) break
+            val distance = if (speed > 0) next - positionMs else positionMs - next + 1L
+            delay(ceil(distance / abs(speed)).toLong().coerceAtLeast(1L))
+        }
     }
     val colors = LocalLunarisBarColors.current
     LunarisBarSurface(modifier = modifier.widthIn(max = 480.dp).fillMaxWidth().height(200.dp)) {
         if (lyricLines.isNotEmpty()) {
             val activeIndex by
-                remember(lyricLines, positionMs) {
-                    derivedStateOf {
-                        var index = -1
-                        for (i in lyricLines.indices) {
-                            if (positionMs >= lyricLines[i].timestampMs) {
-                                index = i
-                            } else {
-                                break
-                            }
-                        }
-                        index
-                    }
+                remember(lyricLines, model.packageName, model.songName) {
+                    derivedStateOf { lyricLines.activeLineAt(positionMs) }
                 }
 
             val lazyListState = rememberLazyListState()
