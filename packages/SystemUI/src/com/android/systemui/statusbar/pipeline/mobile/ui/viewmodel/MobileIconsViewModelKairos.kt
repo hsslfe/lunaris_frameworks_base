@@ -154,6 +154,7 @@ constructor(
                 latest(SignalIconModel.DEFAULT) { signalLevelIcon }
             override val networkTypeIconGroup: State<NetworkTypeIconModel> =
                 latest(NetworkTypeIconModel.DefaultIcon(TelephonyIcons.G)) { networkTypeIconGroup }
+            override val networkTypeLabel: State<String?> = latest(null) { networkTypeLabel }
             override val showSliceAttribution: State<Boolean> =
                 latest(false) { showSliceAttribution }
             override val isNonTerrestrial: State<Boolean> = latest(false) { isNonTerrestrial }

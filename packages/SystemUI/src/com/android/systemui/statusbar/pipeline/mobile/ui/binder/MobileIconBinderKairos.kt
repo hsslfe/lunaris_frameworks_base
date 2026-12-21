@@ -43,6 +43,7 @@ import com.android.systemui.statusbar.connectivity.ThemeIconController
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.MobileViewLogger
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.LocationBasedMobileViewModelKairos
+import com.android.systemui.statusbar.pipeline.mobile.ui.withNetworkLabel
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.ModernStatusBarViewBinding
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.ModernStatusBarViewVisibilityHelper
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.StatusBarViewBinderConstants
@@ -291,15 +292,17 @@ object MobileIconBinderKairos {
             }
 
             // Set the network type icon
-            viewModel.networkTypeIcon.observe(
+            combine(viewModel.networkTypeIcon, viewModel.iconInteractor.networkTypeLabel) { icon, label ->
+                icon to label
+            }.observe(
                 name = nameTag { "MobileIconBinderKairos.networkTypeIcon" }
-            ) { dataTypeId ->
+            ) { (dataTypeId, label) ->
                 viewModel.verboseLogger?.logBinderReceivedNetworkTypeIcon(
                     view,
                     viewModel.subscriptionId,
                     dataTypeId,
                 )
-                dataTypeId?.let { IconViewBinder.bind(dataTypeId, networkTypeView) }
+                dataTypeId?.let { IconViewBinder.bind(it.withNetworkLabel(label), networkTypeView) }
                 val prevVis = networkTypeContainer.visibility
                 networkTypeContainer.visibility =
                     if (dataTypeId != null) View.VISIBLE else View.GONE

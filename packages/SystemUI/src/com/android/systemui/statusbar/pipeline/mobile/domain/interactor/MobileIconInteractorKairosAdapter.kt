@@ -90,6 +90,12 @@ fun BuildScope.MobileIconInteractorKairosAdapter(
                         "MobileIconInteractorKairosAdapter(subId=$subscriptionId).networkTypeIconGroup"
                     }
                 ),
+            networkTypeLabel =
+                networkTypeLabel.toStateFlow(
+                    nameTag {
+                        "MobileIconInteractorKairosAdapter(subId=$subscriptionId).networkTypeLabel"
+                    }
+                ),
             showSliceAttribution =
                 showSliceAttribution.toStateFlow(
                     nameTag {
@@ -188,6 +194,7 @@ private class MobileIconInteractorKairosAdapter(
     override val alwaysShowDataRatIcon: StateFlow<Boolean>,
     override val signalLevelIcon: StateFlow<SignalIconModel>,
     override val networkTypeIconGroup: StateFlow<NetworkTypeIconModel>,
+    override val networkTypeLabel: StateFlow<String?>,
     override val showSliceAttribution: StateFlow<Boolean>,
     override val isNonTerrestrial: StateFlow<Boolean>,
     override val networkName: StateFlow<NetworkNameModel>,

@@ -43,6 +43,8 @@ interface StackedMobileIconViewModel {
     val dualSim: DualSim?
     val contentDescription: String?
     val networkTypeIcon: Icon.Resource?
+    val networkTypeLabel: String?
+        get() = null
     val activityInVisible: Boolean
     val activityOutVisible: Boolean
     val activityContainerVisible: Boolean
@@ -131,6 +133,18 @@ constructor(
                 flowIfIconIsVisible(
                     iconViewModelFlow.flatMapLatest { viewModels ->
                         viewModels.firstOrNull()?.networkTypeIcon ?: flowOf(null)
+                    }
+                ),
+            initialValue = null,
+        )
+
+    override val networkTypeLabel: String? by
+        hydrator.hydratedStateOf(
+            traceName = "networkTypeLabel",
+            source =
+                flowIfIconIsVisible(
+                    iconViewModelFlow.flatMapLatest { viewModels ->
+                        viewModels.firstOrNull()?.networkTypeLabel ?: flowOf(null)
                     }
                 ),
             initialValue = null,

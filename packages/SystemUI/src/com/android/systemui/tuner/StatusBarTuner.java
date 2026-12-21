@@ -21,16 +21,21 @@ import android.os.Vibrator;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
+import android.text.InputFilter;
+import android.text.InputType;
 
 import androidx.annotation.Nullable;
+import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceScreen;
 
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.settingslib.widget.SettingsBasePreferenceFragment;
+import com.android.systemui.Dependency;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.pipeline.ims.ui.viewmodel.BaseImsStatusBarIconViewModel;
+import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.NetworkTypeLabels;
 
 public class StatusBarTuner extends SettingsBasePreferenceFragment {
 
@@ -41,6 +46,9 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
         setPreferencesFromResource(R.xml.status_bar_prefs, rootKey);
         if (!isVoiceCapable(requireContext())) {
             removeMobilePreferences();
+        } else {
+            setupNetworkLabel(NetworkTypeLabels.FOUR_G);
+            setupNetworkLabel(NetworkTypeLabels.FIVE_G);
         }
         if (!hasVibrator(requireContext())) {
             Preference pref = findPreference("volume");
@@ -48,6 +56,29 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
                 getPreferenceScreen().removePreference(pref);
             }
         }
+    }
+
+    private void setupNetworkLabel(String key) {
+        EditTextPreference pref = findPreference(key);
+        if (pref == null) return;
+        TunerService tuner = Dependency.get(TunerService.class);
+        pref.setText(NetworkTypeLabels.normalize(tuner.getValue(key)));
+        pref.setSummaryProvider((Preference.SummaryProvider<EditTextPreference>) preference -> {
+            String label = NetworkTypeLabels.normalize(preference.getText());
+            return label != null ? label : getString(R.string.status_bar_network_label_default);
+        });
+        pref.setOnBindEditTextListener(input -> {
+            input.setSingleLine(true);
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            input.setFilters(new InputFilter[] {
+                    new InputFilter.LengthFilter(NetworkTypeLabels.MAX_LENGTH)
+            });
+            input.setSelection(input.length());
+        });
+        pref.setOnPreferenceChangeListener((preference, value) -> {
+            tuner.setValue(key, NetworkTypeLabels.normalize((String) value));
+            return true;
+        });
     }
 
     private void updateImsPreviews() {
@@ -88,6 +119,8 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
                 "system:show_fourg_icon",
                 "system:show_fiveg_for_fourg_icon",
                 "system:five_g_icon_style",
+                NetworkTypeLabels.FOUR_G,
+                NetworkTypeLabels.FIVE_G,
                 "volte",
                 "vonr",
                 "vowifi"
