@@ -147,6 +147,7 @@ internal class BarWindowGlowHost(private val source: View) {
         private var pad = 0
         private var blurRadius = -1f
         private val matrix = Matrix()
+        private val matrixValues = FloatArray(9).apply { this[8] = 1f }
         private val drawScope = CanvasDrawScope()
 
         private data class RecordKey(
@@ -191,22 +192,40 @@ internal class BarWindowGlowHost(private val source: View) {
                 active = false
                 return changed
             }
-            val newPose = Pose(origin.x + dx, origin.y + dy,
-                (endX.x - origin.x) / w, (endX.y - origin.y) / w,
-                (endY.x - origin.x) / h, (endY.y - origin.y) / h, alpha)
+            val x = origin.x + dx
+            val y = origin.y + dy
+            val a = (endX.x - origin.x) / w
+            val b = (endX.y - origin.y) / w
+            val c = (endY.x - origin.x) / h
+            val d = (endY.y - origin.y) / h
+            val previous = pose
+            val moved = previous == null || previous.x != x || previous.y != y ||
+                previous.a != a || previous.b != b || previous.c != c || previous.d != d
             val angle = if (config.glowFollowsOutline && config.outlineStyle in 2..6)
                 (config.outlineAngle + (rotation?.value?.toInt() ?: 0)) % 360 else 0
-            val key = RecordKey(contour, w, h, config, angle, density, direction)
-            var changed = !active || pose != newPose
-            if (recordKey != key || node?.hasDisplayList() != true) {
-                record(key)
-                recordKey = key
+            // This runs on every status bar traversal, including unrelated clock and icon draws.
+            val key = recordKey
+            var changed = !active
+            if (key == null || key.shape != contour || key.width != w || key.height != h ||
+                key.effects != config || key.angle != angle || key.density != density ||
+                key.direction != direction || node?.hasDisplayList() != true) {
+                val next = RecordKey(contour, w, h, config, angle, density, direction)
+                record(next)
+                recordKey = next
                 changed = true
             }
-            if (pose != newPose) {
-                matrix.setValues(floatArrayOf(newPose.a, newPose.c, newPose.x,
-                    newPose.b, newPose.d, newPose.y, 0f, 0f, 1f))
-                pose = newPose
+            if (moved || previous?.alpha != alpha) {
+                pose = Pose(x, y, a, b, c, d, alpha)
+                changed = true
+            }
+            if (moved) {
+                matrixValues[0] = a
+                matrixValues[1] = c
+                matrixValues[2] = x
+                matrixValues[3] = b
+                matrixValues[4] = d
+                matrixValues[5] = y
+                matrix.setValues(matrixValues)
             }
             active = true
             return changed
@@ -214,8 +233,12 @@ internal class BarWindowGlowHost(private val source: View) {
 
         private fun record(key: RecordKey) {
             val size = Size(key.width.toFloat(), key.height.toFloat())
-            val contour = key.shape.createOutline(size, key.direction, key.density).toGlowPath()
-            path = contour
+            // A rotating gradient changes the brush, not the chip's clipping path.
+            val old = recordKey
+            val sameGeometry = old != null && old.width == key.width && old.height == key.height &&
+                old.shape == key.shape && old.direction == key.direction && old.density == key.density
+            val contour = (if (sameGeometry) path else null)
+                ?: key.shape.createOutline(size, key.direction, key.density).toGlowPath().also { path = it }
             val radius = key.effects.glowRadius * key.density.density
             pad = ceil(radius * 2f).toInt().coerceAtLeast(2)
             val renderNode = node ?: RenderNode("LunarisBarOuterGlow").also { node = it }
@@ -277,6 +300,7 @@ internal class BarWindowGlowHost(private val source: View) {
             node = null
             path = null
             recordKey = null
+            blurRadius = -1f
         }
     }
 

@@ -236,12 +236,16 @@ private fun effectGradient(
 }
 
 internal fun outlineBrush(effects: BarEffects, width: Float, height: Float, angle: Int): Brush {
+    // A uniform outline doesn't need a gradient shader, even when used by a glow.
+    if (effects.outlineStyle !in 3..4) {
+        return androidx.compose.ui.graphics.SolidColor(
+            if (effects.outlineStyle == 6) effects.progressColor else effects.outlineStart
+        )
+    }
     val colors = when (effects.outlineStyle) {
         3 -> listOfNotNull(effects.outlineStart, effects.outlineMiddle, effects.outlineEnd)
-        4 -> listOf(effects.outlineStart, Color(0xFFE0E0E0), Color(0xFF535359),
+        else -> listOf(effects.outlineStart, Color(0xFFE0E0E0), Color(0xFF535359),
             Color(0xFFB5B5BC), effects.outlineEnd)
-        6 -> listOf(effects.progressColor, effects.progressColor)
-        else -> listOf(effects.outlineStart, effects.outlineStart)
     }
     val type = if (effects.outlineStyle == 3) effects.outlineGradientType else 0
     return effectGradient(colors, width, height, angle, type)
@@ -425,7 +429,9 @@ internal fun BarEffectOutline(
     rotation: State<Float>?,
 ) {
     val model = LocalBarEffectsActivity.current
-    val live = effects.outlineStyle == 6
+    val visibleStroke = width > 0f && effects.outlineStyle in 2..6 && effects.outlineOpacity > 0f
+    if (!visibleStroke && !effects.innerGlow) return
+    val live = visibleStroke && effects.outlineStyle == 6
     val target = if (live) rememberBarActivityProgress(model) else null
     val animatedProgress = animateFloatAsState(
         target ?: 0f,
@@ -454,8 +460,9 @@ internal fun BarEffectOutline(
         val follows = effects.innerGlowFollowsOutline && effects.outlineStyle in 2..6
         val glowBrush = if (follows) brush
             else androidx.compose.ui.graphics.SolidColor(effects.innerGlowColor)
-        val measure = PathMeasure(path.asAndroidPath(), true)
-        val segment = android.graphics.Path()
+        val measure = if (target != null) PathMeasure(path.asAndroidPath(), true) else null
+        val segment = if (measure != null) android.graphics.Path() else null
+        val stroke = Stroke(px)
         val glowWidth = effects.innerGlowRadius.dp.toPx().coerceAtMost(size.minDimension / 2f)
         onDrawBehind {
             val currentBrush = if (rotation != null) outlineBrush(
@@ -466,14 +473,13 @@ internal fun BarEffectOutline(
                 drawContourGlow(path, effects, glowWidth,
                     if (follows) currentBrush else glowBrush, true)
             }
-            if (px > 0f && effects.outlineStyle in 2..6) {
-                val stroke = Stroke(px)
+            if (visibleStroke && px > 0f) {
                 if (!live) drawPath(path, currentBrush, alpha = effects.outlineOpacity, style = stroke)
                 else {
                     drawPath(path, effects.trackColor, alpha = effects.outlineOpacity, style = stroke)
                     if (call) drawPath(path, effects.progressColor,
                         alpha = effects.outlineOpacity * (pulse?.value ?: 1f), style = stroke)
-                    else if (target != null && measure.length > 0f) {
+                    else if (measure != null && segment != null && measure.length > 0f) {
                         val distance = measure.length * animatedProgress.value.coerceIn(0f, 1f)
                         segment.reset()
                         val from = if (effects.reverseProgress) measure.length - distance else 0f
