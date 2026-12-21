@@ -118,6 +118,7 @@ internal fun LunarisBarSurface(
     restingProgress: Float? = null,
     drawOuterGlow: Boolean = true,
     outlineRotationOverride: State<Float>? = null,
+    effectsActive: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
@@ -156,7 +157,9 @@ internal fun LunarisBarSurface(
     val effectOpacity = if (restBlend != null)
         colors.miniSurface.alpha + (settings.collapsedOpacity - colors.miniSurface.alpha) * restBlend
         else surfaceColor.alpha
-    val outlineRotation = outlineRotationOverride ?: rememberBarOutlineRotation(effects, effectWidth)
+    val outlineRotation = if (effectsActive) {
+        outlineRotationOverride ?: rememberBarOutlineRotation(effects, effectWidth)
+    } else null
     val chipGlow = LocalBarChipGlow.current
     val glowModifier = when {
         !drawOuterGlow -> Modifier
@@ -199,7 +202,7 @@ internal fun LunarisBarSurface(
                 )
             }
             CompositionLocalProvider(LocalContentColor provides foreground) { content() }
-            if (effects.outlineStyle != 0 || effects.innerGlow) {
+            if (effectsActive && (effects.outlineStyle != 0 || effects.innerGlow)) {
                 BarEffectOutline(
                     effects.copy(innerGlow = effects.innerGlow && (!resting || effectOpacity > 0f)),
                     shape, effectWidth, Modifier.matchParentSize(), outlineRotation,

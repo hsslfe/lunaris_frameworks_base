@@ -295,29 +295,39 @@ private fun LunarisBarChipContent(
     val originalContentActive = !original || (!hideForPopup && !resting)
     val chipInteractive = !collapseForShade && (!original || !hideForPopup)
     val compactGlow = original && resting && originalExpansion != null
-    val collapse by
+    val collapseState =
         animateFloatAsState(
             if (hideForPopup && !(original && (popupAttached || viewModel.isPopupShown))) 0f
             else 1f,
             tween(if (settings.isReducedMotion) 0 else (240 / settings.animationSpeed).toInt()),
             label = "lunarisbar_compact",
         )
+    val collapse by collapseState
+    val fadedOut by remember(collapseState) { derivedStateOf { collapseState.value <= 0f } }
+    val legacy =
+        if (state.alternativeAnimation && !settings.isReducedMotion && !measuring)
+            rememberDynamicIslandCollapseState(viewModel.isPopupShown, popupAttached)
+        else null
+    // Keep the compact layout measured through popup and shade transitions. Only stop
+    // effects after the last visible frame, including the legacy morph's own fade.
+    val surfaceActive = !measuring && !isShadeCollapsed && when {
+        legacy != null -> legacy.surfaceAlpha > 0f
+        original -> true
+        settings.enabled("mini_fade", true) -> !fadedOut
+        else -> !hideForPopup
+    }
+    val mediaActive = surfaceActive && mainContentVisible && originalContentActive &&
+        (legacy == null || legacy.contentAlpha > 0f)
     var rotation by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(
         media?.isPlaying,
         settings.isArtworkRotating,
         settings.isReducedMotion,
         popupAttached,
-        measuring,
-        isShadeCollapsed,
-        mainContentVisible,
-        originalContentActive,
+        mediaActive,
     ) {
         if (
-            measuring ||
-                isShadeCollapsed ||
-                !mainContentVisible ||
-                !originalContentActive ||
+            !mediaActive ||
                 media?.isPlaying != true ||
                 !settings.isArtworkRotating ||
                 settings.isReducedMotion ||
@@ -436,10 +446,6 @@ private fun LunarisBarChipContent(
                 colors.miniSurface to colors.miniContent,
             ),
         )
-    val legacy =
-        if (state.alternativeAnimation && !settings.isReducedMotion && !measuring)
-            rememberDynamicIslandCollapseState(viewModel.isPopupShown, popupAttached)
-        else null
     // The legacy compact morph clips the card body. Draw its halo outside
     // that clip instead of inside the Surface modifier.
     val glowHost = LocalBarGlowHost.current
@@ -460,7 +466,7 @@ private fun LunarisBarChipContent(
     val morphGlow = if (legacy != null && !measuring)
         rememberBarEffects(settings, true, colors).takeIf { it.outerGlow && it.glowStrength > 0f }
     else null
-    val morphRotation = morphGlow?.let {
+    val morphRotation = morphGlow?.takeIf { surfaceActive }?.let {
         rememberBarOutlineRotation(it, if (resting) settings.collapsedBorder.toFloat() else it.outlineWidth)
     }
     val bodyShape =
@@ -541,6 +547,7 @@ private fun LunarisBarChipContent(
                     modifier = modifier,
                     drawOuterGlow = legacy == null,
                     outlineRotationOverride = morphRotation,
+                    effectsActive = surfaceActive,
                     content = content,
                 )
             }
@@ -787,14 +794,11 @@ private fun LunarisBarChipContent(
                                 isPlaying = !settings.isReducedMotion,
                                 color = if (ownMedia) rightPalette.second else colors.miniContent,
                                 artworkDrawable = (media.artworkIcon as? IconModel.Loaded)?.drawable,
-                                active =
-                                    !isShadeCollapsed &&
-                                        mainContentVisible &&
-                                        originalContentActive,
+                                active = mediaActive,
                                 barCount = settings.integer("equalizer_count", 4, 2, 6),
                                 barStyle = settings.integer("equalizer_style", 0, 0, 5),
                                 glow = settings.enabled("equalizer_glow", false),
-                                motionEnabled = !settings.isReducedMotion && !measuring,
+                                motionEnabled = !settings.isReducedMotion && mediaActive,
                                 drawingHeight = settings.integer("equalizer_bar_height", 13, 6, 20).dp,
                                 // The existing row is taller than the original 13 dp canvas.
                                 // Leave clearance for the indicator halo without changing measurement.
