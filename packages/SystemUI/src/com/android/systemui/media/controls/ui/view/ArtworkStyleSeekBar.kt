@@ -36,6 +36,8 @@ class ArtworkStyleSeekBar(
 ) : SeekBar(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val wave = Path()
+    private val trackGradient = GradientCache()
+    private val fillGradient = GradientCache()
     private val density = resources.displayMetrics.density
     private var artwork: Drawable? = null
     private var palette: Pair<Int, Int>? = null
@@ -147,9 +149,29 @@ class ArtworkStyleSeekBar(
         paint.color = color
     }
 
-    private fun gradient(x1: Float, y1: Float, x2: Float, y2: Float, a: Int, b: Int) {
-        paint.color = Color.WHITE
-        paint.shader = LinearGradient(x1, y1, x2, y2, a, b, Shader.TileMode.CLAMP)
+    // Each track has at most one stationary gradient and one played gradient.
+    // Keep separate slots so advancing the thumb doesn't evict the background.
+    private class GradientCache {
+        private var shader: LinearGradient? = null
+        private var left = 0f
+        private var top = 0f
+        private var right = 0f
+        private var bottom = 0f
+        private var start = 0
+        private var end = 0
+
+        fun get(x1: Float, y1: Float, x2: Float, y2: Float, a: Int, b: Int): LinearGradient {
+            val cached = shader
+            if (cached != null && left == x1 && top == y1 && right == x2 && bottom == y2 &&
+                start == a && end == b) return cached
+            left = x1
+            top = y1
+            right = x2
+            bottom = y2
+            start = a
+            end = b
+            return LinearGradient(x1, y1, x2, y2, a, b, Shader.TileMode.CLAMP).also { shader = it }
+        }
     }
 
     private fun rounded(canvas: Canvas, l: Float, t: Float, r: Float, b: Float) {
@@ -210,11 +232,12 @@ class ArtworkStyleSeekBar(
         when (style) {
             MediaSeekBarStyle.DUAL_TONE_GLASS -> {
                 val half = minOf(4f * density, available * 0.25f)
-                gradient(left, y - half, right, y + half,
+                paint.color = Color.WHITE
+                paint.shader = trackGradient.get(left, y - half, right, y + half,
                     ColorUtils.setAlphaComponent(secondary, 105), ColorUtils.setAlphaComponent(primary, 48))
                 rounded(canvas, left, y - half, right, y + half)
                 if (head > left) {
-                    gradient(left, y - half, head, y + half, bright, secondary)
+                    paint.shader = fillGradient.get(left, y - half, head, y + half, bright, secondary)
                     rounded(canvas, left, y - half, head, y + half)
                     if (motion > 0f) {
                         // Reflect only inside the played fill; fade at the cycle boundary.
@@ -249,14 +272,15 @@ class ArtworkStyleSeekBar(
                     val span = head - left
                     for (i in 0..48) {
                         val f = i / 48f
-                        val envelope = sin(PI * f).toFloat()
+                        val envelope = WAVE_ENVELOPE[i]
                         val ripple = sin(phase - f * 4f * PI.toFloat())
                         val rise = envelope * amplitude * (1f - 0.18f * motion + 0.18f * motion * ripple)
                         wave.lineTo(left + span * f, y - rise)
                     }
                     wave.lineTo(head, y)
                     wave.close()
-                    gradient(left, y - amplitude, head, y, bright, primary)
+                    paint.color = Color.WHITE
+                    paint.shader = fillGradient.get(left, y - amplitude, head, y, bright, primary)
                     canvas.drawPath(wave, paint)
                     rounded(canvas, left, y - half, head, y + half)
                 }
@@ -266,8 +290,7 @@ class ArtworkStyleSeekBar(
                 val step = length / count
                 val gap = minOf(2.5f * density, step * 0.25f)
                 val half = minOf(3.5f * density, available * 0.25f)
-                val activeGradient = LinearGradient(0f, y - half, 0f, y + half,
-                    bright, primary, Shader.TileMode.CLAMP)
+                val activeGradient = fillGradient.get(0f, y - half, 0f, y + half, bright, primary)
                 for (i in 0 until count) {
                     val l = left + i * step
                     val r = l + step - gap
@@ -281,8 +304,11 @@ class ArtworkStyleSeekBar(
                         paint.shader = activeGradient
                         rounded(canvas, l, y - barHalf, end, y + barHalf)
                         // A traveling highlight stays inside the played portion.
-                        solid(ColorUtils.setAlphaComponent(Color.WHITE, (motion * pulse * 38f).toInt()))
-                        rounded(canvas, l, y - barHalf, end, y + barHalf)
+                        val highlight = (motion * pulse * 38f).toInt()
+                        if (highlight > 0) {
+                            solid(ColorUtils.setAlphaComponent(Color.WHITE, highlight))
+                            rounded(canvas, l, y - barHalf, end, y + barHalf)
+                        }
                     }
                 }
             }
@@ -294,8 +320,8 @@ class ArtworkStyleSeekBar(
         }
         paint.shader = null
         // No perpetual animator or callbacks when paused, hidden or detached.
-        if (animate && (active || motion > 0f ||
-                (playing && abs(displayedProgress - target) >= 1f))) {
+        val visibleMotion = head > left && (active || motion > 0f)
+        if (animate && (visibleMotion || (playing && abs(displayedProgress - target) >= 1f))) {
             postInvalidateOnAnimation()
         } else {
             lastFrame = 0L
@@ -303,6 +329,7 @@ class ArtworkStyleSeekBar(
     }
 
     companion object {
+        private val WAVE_ENVELOPE = FloatArray(49) { sin(PI * (it / 48f)).toFloat() }
         private val executor = Executors.newSingleThreadExecutor()
         private val cache = WeakHashMap<Drawable, Pair<Int, Int>?>()
 
