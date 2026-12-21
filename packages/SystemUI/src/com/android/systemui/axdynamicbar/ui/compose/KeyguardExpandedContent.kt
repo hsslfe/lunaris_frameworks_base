@@ -755,6 +755,19 @@ private fun KeyguardMediaPanel(
     }
 }
 
+/** The timer only changes scale during its final ten seconds. */
+@Composable
+internal fun Modifier.timerCountdownPulse(remainingMs: Long): Modifier {
+    if (remainingMs >= 10_000L) return this
+    val transition = rememberInfiniteTransition(label = "timer_pulse")
+    val pulseScale by transition.animateFloat(
+        initialValue = 1f, targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
+        label = "timer_pulse_scale",
+    )
+    return graphicsLayer { scaleX = pulseScale; scaleY = pulseScale }
+}
+
 @Composable
 private fun KeyguardTimerPanel(event: IslandEvent.Timer, interactor: IslandActions) {
     val context = LocalContext.current
@@ -774,13 +787,6 @@ private fun KeyguardTimerPanel(event: IslandEvent.Timer, interactor: IslandActio
     val elapsedFraction = if (event.originalDurationMs > 0L)
         (remainingMs.toFloat() / event.originalDurationMs).coerceIn(0f, 1f)
     else 0f
-
-    val pulseTransition = rememberInfiniteTransition(label = "timer_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1f, targetValue = if (remainingMs < 10_000L) 1.06f else 1f,
-        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
-        label = "timer_pulse_scale",
-    )
 
     KeyguardPanelSurface { Column(
         modifier = Modifier
@@ -809,7 +815,7 @@ private fun KeyguardTimerPanel(event: IslandEvent.Timer, interactor: IslandActio
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(SizeAlbumLg)
-                .graphicsLayer { scaleX = pulseScale; scaleY = pulseScale },
+                .timerCountdownPulse(remainingMs),
         ) {
             ProgressRing(
                 progress = elapsedFraction,
