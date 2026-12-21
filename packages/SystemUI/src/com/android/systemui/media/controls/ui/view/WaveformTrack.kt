@@ -118,7 +118,7 @@ open class WaveformTrack @JvmOverloads constructor(
             interpolator = LinearInterpolator()
             addUpdateListener {
                 wavePhase = it.animatedValue as Float
-                invalidate()
+                if (progress > 0 && max > 0) invalidate()
             }
             start()
         }
@@ -230,8 +230,8 @@ open class WaveformTrack @JvmOverloads constructor(
         )
 
         val waveStartX = startX + edgeRadius
-        val firstWaveY = calculateWaveY(waveStartX, waveStartX, endX, trackTop, progressLengthFactor)
-        progressPath.quadTo(startX, trackTop, waveStartX, firstWaveY)
+        // The taper envelope is exactly zero at the start.
+        progressPath.quadTo(startX, trackTop, waveStartX, trackTop)
 
         drawSmoothWave(waveStartX, endX, trackTop, progressLengthFactor)
 
@@ -250,7 +250,7 @@ open class WaveformTrack @JvmOverloads constructor(
         progressLengthFactor: Float
     ): Float {
         val totalDist = waveEndX - waveStartX
-        if (totalDist <= 0) return trackTop
+        if (totalDist <= 0 || x <= waveStartX || x >= waveEndX) return trackTop
 
         val waveProgress = (x - waveStartX) / waveLength
         val sinValue = sin(waveProgress * 2 * PI.toFloat() + wavePhase)
@@ -291,7 +291,8 @@ open class WaveformTrack @JvmOverloads constructor(
         val step = 2f * density
         val pointCount = max(2, ceil((endX - startX) / step).toInt() + 1)
         if (wavePoints.size < pointCount * 2) {
-            wavePoints = FloatArray(pointCount * 2)
+            // Reserve a full track once instead of growing the array at every new sample.
+            wavePoints = FloatArray(max(pointCount, ceil(width / step).toInt() + 1) * 2)
         }
         for (i in 0 until pointCount) {
             val x = min(startX + i * step, endX)

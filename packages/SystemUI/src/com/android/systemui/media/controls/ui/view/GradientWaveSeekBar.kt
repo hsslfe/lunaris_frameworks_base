@@ -269,7 +269,9 @@ constructor(
         }
 
         if (thumb.alpha > 0) drawThumb(canvas, head, centerY, fraction)
-        if (animate && playing && !isScrubbing) postInvalidateOnAnimation()
+        if (animate && playing && !isScrubbing && head > left && trackTop > paddingTop + density) {
+            postInvalidateOnAnimation()
+        }
     }
 
     private fun drawWave(canvas: Canvas, layer: Int, left: Float, head: Float, baseline: Float) {
