@@ -32,6 +32,7 @@ import android.os.Looper
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.Log
+import android.util.LruCache
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
@@ -64,7 +65,11 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         textAlign = Paint.Align.LEFT
     }
 
-    private val lyricSidePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    // A transition has at most four visible lines. Keep a spare for the next advance.
+    private class LyricMask(val bitmap: Bitmap, val baseline: Float)
+    private val lyricMasks = LruCache<String, LyricMask>(5)
+    private val lyricMaskPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val lyricTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
 
@@ -99,7 +104,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             trackPaint.color = value
             artistPaint.color = value and 0x00FFFFFF or 0xB3000000.toInt()
             compactPaint.color = value
-            lyricSidePaint.color = value and 0x00FFFFFF or 0x66000000.toInt()
+            lyricMaskPaint.color = value and 0x00FFFFFF or 0x66000000.toInt()
             updateIconTint()
             invalidate()
         }
@@ -140,37 +145,35 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
     private var lyricLines: List<LyricsFetcher.LyricLine> = emptyList()
     private var lyricIndex = -1
     private val currentLyric get() = lyricLines.getOrNull(lyricIndex)?.text.orEmpty()
-    private var lyricLineAnimator: ValueAnimator? = null
-    private var lyricAnimProgress = 1f
+    private var lyricPosition = -1f
+    private val lyricLineAnimator = ValueAnimator().apply {
+        duration = 260
+        interpolator = DecelerateInterpolator()
+        addUpdateListener {
+            lyricPosition = it.animatedValue as Float
+            invalidate()
+        }
+    }
 
     fun setLyricPosition(lines: List<LyricsFetcher.LyricLine>, index: Int, advance: Boolean) {
+        if (lines === lyricLines && index == lyricIndex) return
         val animate = advance && lines === lyricLines && index == lyricIndex + 1 &&
-            lyricsMode && isShown
-        lyricLineAnimator?.cancel()
+            currentLyric.isNotEmpty() && lyricsMode && isShown
+        // A second advance can arrive before the previous line has settled. Cancel without
+        // snapping to its target and continue from the fractional row currently on screen.
+        lyricLineAnimator.cancel()
+        if (lines !== lyricLines) lyricMasks.evictAll()
         if (index >= 0 && currentLyric.isEmpty()) resetMarquee()
         lyricLines = lines
         lyricIndex = index
-        lyricAnimProgress = 1f
-        if (animate) startLyricLineAnimation()
-        invalidate()
-    }
-
-    private fun startLyricLineAnimation() {
-        lyricAnimProgress = 0f
-        lyricLineAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 260
-            interpolator = DecelerateInterpolator()
-            addUpdateListener {
-                lyricAnimProgress = it.animatedValue as Float
-                invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    lyricAnimProgress = 1f
-                    lyricLineAnimator = null
-                }
-            })
-            start()
+        if (animate && currentLyric.isNotEmpty() && ValueAnimator.areAnimatorsEnabled()) {
+            // Prepare the arriving row before the first moving frame.
+            prepareLyricMasks(index)
+            lyricLineAnimator.setFloatValues(lyricPosition, index.toFloat())
+            lyricLineAnimator.start()
+        } else {
+            lyricPosition = index.toFloat()
+            invalidate()
         }
     }
 
@@ -244,7 +247,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         trackPaint.textSize = 14f * density
         artistPaint.textSize = 12f * density
         compactPaint.textSize = 14f * density
-        lyricSidePaint.textSize = 14f * density * 0.72f
+        lyricTextPaint.textSize = trackPaint.textSize
         textColor = 0xFFFFFFFF.toInt()
         updateFontFamily()
         updateIconSize()
@@ -259,14 +262,14 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
             trackPaint.typeface = typeface
             artistPaint.typeface = typeface
             compactPaint.typeface = typeface
-            lyricSidePaint.typeface = typeface
+            lyricTextPaint.typeface = typeface
         } catch (e: Exception) {
             Log.e(TAG, "Error loading system font, using default", e)
             val typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             trackPaint.typeface = typeface
             artistPaint.typeface = typeface
             compactPaint.typeface = typeface
-            lyricSidePaint.typeface = typeface
+            lyricTextPaint.typeface = typeface
         }
     }
 
@@ -418,6 +421,7 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         resetMarquee()
+        if (cachedWidth != w) lyricMasks.evictAll()
         cachedWidth = w
         cachedMaxWidth = w * MAX_WIDTH_RATIO
     }
@@ -460,8 +464,9 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         fadeAnimator = null
         stopMarquee()
 
-        lyricLineAnimator?.cancel()
-        lyricLineAnimator = null
+        lyricLineAnimator.cancel()
+        lyricPosition = lyricIndex.toFloat()
+        lyricMasks.evictAll()
         
         mainHandler.removeCallbacksAndMessages(null)
         
@@ -483,7 +488,8 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
 
         if (cachedWidth != width) {
             resetMarquee()
-        cachedWidth = width
+            lyricMasks.evictAll()
+            cachedWidth = width
             cachedMaxWidth = width * MAX_WIDTH_RATIO
         }
 
@@ -503,22 +509,55 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
     private fun hasDisplayContent(): Boolean =
         if (lyricsMode) currentLyric.isNotEmpty() || trackTitle.isNotEmpty() else trackTitle.isNotEmpty()
 
+    // Shape and truncate each line once at its largest size. Scaling the same glyph mask
+    // keeps hinting, kerning and the ellipsis fixed throughout the move. Tint stays live.
+    private fun prepareLyricMasks(center: Int) {
+        if (cachedMaxWidth <= 0f) return
+        for (index in center - 1..center + 1) {
+            val line = lyricLines.getOrNull(index)?.text ?: continue
+            if (line.isNotEmpty()) lyricMask(line, cachedMaxWidth)
+        }
+    }
+
+    private fun lyricMask(line: String, maxWidth: Float): LyricMask {
+        lyricMasks.get(line)?.let { return it }
+        val paint = lyricTextPaint
+        val text = TextUtils.ellipsize(line, paint, maxWidth, TextUtils.TruncateAt.END)
+        val metrics = paint.fontMetricsInt
+        val mask = Bitmap.createBitmap(
+            kotlin.math.ceil(maxWidth).toInt().coerceAtLeast(1) + 2,
+            (metrics.bottom - metrics.top).coerceAtLeast(1) + 2,
+            Bitmap.Config.ALPHA_8,
+        )
+        mask.density = Bitmap.DENSITY_NONE
+        Canvas(mask).drawText(text, 0, text.length, mask.width / 2f, 1f - metrics.top, paint)
+        mask.prepareToDraw()
+        return LyricMask(mask, 1f - metrics.top).also { lyricMasks.put(line, it) }
+    }
+
     private fun drawLyricsStyle(canvas: Canvas, centerX: Float, yPosition: Float, maxWidth: Float) {
         val mainSize = trackPaint.textSize
         val gap = mainSize * 1.12f
-        val paint = lyricSidePaint
+        val paint = lyricMaskPaint
         val originalAlpha = paint.alpha
-        for (offset in -2..1) {
-            val line = lyricLines.getOrNull(lyricIndex + offset)?.text ?: continue
-            val row = offset + 1f - lyricAnimProgress
+        val first = lyricPosition.toInt() - 1
+        for (index in first..first + 3) {
+            val row = index - lyricPosition
             val distance = kotlin.math.abs(row)
+            if (distance >= 2f) continue
+            val line = lyricLines.getOrNull(index)?.text ?: continue
+            if (line.isEmpty()) continue
+            val mask = lyricMask(line, maxWidth)
             val emphasis = (1f - distance).coerceIn(0f, 1f)
             val opacity = (2f - distance).coerceIn(0f, 1f)
-            if (opacity == 0f) continue
-            paint.textSize = mainSize * (0.72f + 0.28f * emphasis)
-            paint.alpha = ((originalAlpha + (trackPaint.alpha - originalAlpha) * emphasis) * opacity).toInt()
-            val text = TextUtils.ellipsize(line, paint, maxWidth, TextUtils.TruncateAt.END)
-            canvas.drawText(text, 0, text.length, centerX, yPosition + row * gap, paint)
+            val scale = 0.72f + 0.28f * emphasis
+            val alpha = originalAlpha + (trackPaint.alpha - originalAlpha) * emphasis
+            paint.alpha = (alpha * opacity).toInt()
+            val save = canvas.save()
+            canvas.translate(centerX, yPosition + row * gap)
+            canvas.scale(scale, scale)
+            canvas.drawBitmap(mask.bitmap, -mask.bitmap.width / 2f, -mask.baseline, paint)
+            canvas.restoreToCount(save)
         }
         paint.alpha = originalAlpha
         contentLeft = centerX - maxWidth / 2f
@@ -677,7 +716,10 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         trackPaint.textSize = trackSize * density
         artistPaint.textSize = artistSize * density
         compactPaint.textSize = trackSize * density
-        lyricSidePaint.textSize = trackSize * density * 0.72f
+        if (lyricTextPaint.textSize != trackPaint.textSize) {
+            lyricTextPaint.textSize = trackPaint.textSize
+            lyricMasks.evictAll()
+        }
         resetMarquee()
         invalidate()
     }
