@@ -59,7 +59,7 @@ class NetworkSpeedView @JvmOverloads constructor(
     private lateinit var speedText: LinearLayout
     private lateinit var dotView: StatusBarIconView
     private var slot: String = NetworkSpeedController.SLOT_NETWORK_SPEED
-    private var speed: Long = 0L
+    private var speed: Long = -1L
     private var iconTint: Int = -1
     private var isStaticDrawableColor: Boolean = false
     private var visibleState: Int = 0
@@ -89,32 +89,14 @@ class NetworkSpeedView @JvmOverloads constructor(
         addView(dotView, layoutParams)
     }
 
-    private fun updateNetworkSpeed(parts: List<String>) {
-        if (parts.size < 2) return
-        speedNumber?.text = parts[0]
-        speedUnit?.text = parts[1]
-        contentDescription = parts.joinToString(" ")
-    }
-
     private fun speedChanged(newSpeed: Long) {
-        if (newSpeed < 0) return
-
+        if (newSpeed < 0 || speed == newSpeed) return
         speed = newSpeed
-        val formatted = formatSpeed(speed)
-        updateNetworkSpeed(formatted.split(":"))
-    }
-
-    private fun formatSpeed(speed: Long): String {
         val divisor: Long
         val unit: String
         val decimals: Int
 
         when {
-            speed < 1024 -> {
-                divisor = KB
-                unit = "KB"
-                decimals = 2
-            }
             speed < 10240 -> {
                 divisor = KB
                 unit = "KB"
@@ -163,7 +145,13 @@ class NetworkSpeedView @JvmOverloads constructor(
         }
 
         val value = divToFractionDigits(speed, divisor, decimals)
-        return "$value:$unit/s"
+        val suffix = "$unit/s"
+        // Different byte counts often truncate to the same visible reading.
+        val numberChanged = speedNumber?.text?.toString() != value
+        val unitChanged = speedUnit?.text?.toString() != suffix
+        if (numberChanged) speedNumber?.text = value
+        if (unitChanged) speedUnit?.text = suffix
+        if (numberChanged || unitChanged) contentDescription = "$value $suffix"
     }
 
     private fun divToFractionDigits(number: Long, divisor: Long, maxNum: Int): String {
