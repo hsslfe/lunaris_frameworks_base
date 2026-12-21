@@ -55,6 +55,8 @@ interface MobileIconViewModelCommon {
     val isRoamingVisible: Flow<Boolean>
     /** The RAT icon (LTE, 3G, 5G, etc) to be displayed. Null if we shouldn't show anything */
     val networkTypeIcon: Flow<Icon.Resource?>
+    val networkTypeLabel: Flow<String?>
+        get() = flowOf(null)
     /** The slice attribution. Drawn as a background layer */
     val networkTypeBackground: StateFlow<Icon.Resource?>
     val activityInVisible: Flow<Boolean>
@@ -82,6 +84,8 @@ class MobileIconViewModel(
     constants: ConnectivityConstants,
     scope: CoroutineScope,
 ) : MobileIconViewModelCommon {
+    override val networkTypeLabel = iconInteractor.networkTypeLabel
+
     private val cellProvider by lazy {
         CellularIconViewModel(
             subscriptionId,

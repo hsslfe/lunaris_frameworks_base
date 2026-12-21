@@ -91,6 +91,15 @@ constructor(
             initialValue = null,
         )
 
+    override val networkTypeLabel: String? by
+        hydratedComposeStateOf(
+            "StackedMobileIconViewModelKairos.networkTypeLabel",
+            iconList.flatMap { icons ->
+                icons.firstOrNull()?.iconInteractor?.networkTypeLabel ?: stateOf(null)
+            },
+            initialValue = null,
+        )
+
     override val activityInVisible: Boolean by
         hydratedComposeStateOf(
             name = "activityInVisible",

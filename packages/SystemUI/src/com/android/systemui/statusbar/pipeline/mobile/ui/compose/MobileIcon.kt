@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -58,12 +60,14 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.Flags
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.dynamicIslandIconFade
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
+import com.android.systemui.statusbar.pipeline.mobile.ui.NetworkTypeLabelDrawable
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconViewModelCommon
 import kotlin.math.max
 import kotlin.math.min
@@ -86,6 +90,8 @@ fun MobileIcon(
         viewModel.contentDescription.collectAsStateWithLifecycle(initialValue = null)
     val networkTypeIcon by
         viewModel.networkTypeIcon.collectAsStateWithLifecycle(initialValue = null)
+    val networkTypeLabel by
+        viewModel.networkTypeLabel.collectAsStateWithLifecycle(initialValue = null)
     val roaming by viewModel.roaming.collectAsStateWithLifecycle(initialValue = false)
     val activityInVisible by
         viewModel.activityInVisible.collectAsStateWithLifecycle(initialValue = false)
@@ -120,6 +126,7 @@ fun MobileIcon(
         if (smallNetworkIcon != null) {
             SmallNetworkTypeSignalIcon(
                 networkIcon = smallNetworkIcon,
+                label = networkTypeLabel,
                 signalIcon = icon as SignalIconModel.Cellular,
                 color = contentColor,
                 modifier = Modifier.dynamicIslandIconFade(),
@@ -132,7 +139,7 @@ fun MobileIcon(
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
-                        painter = painterResource(networkIcon.resId),
+                        painter = networkTypePainter(networkIcon, networkTypeLabel),
                         contentDescription = networkIcon.contentDescription?.load(),
                         modifier = Modifier.height(height),
                         colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
@@ -169,8 +176,15 @@ fun MobileIcon(
 }
 
 @Composable
+internal fun networkTypePainter(icon: Icon.Resource, label: String?): Painter {
+    if (label == null) return painterResource(icon.resId)
+    return rememberDrawablePainter(remember(label) { NetworkTypeLabelDrawable(label) })
+}
+
+@Composable
 private fun SmallNetworkTypeSignalIcon(
     networkIcon: Icon.Resource,
+    label: String?,
     signalIcon: SignalIconModel.Cellular,
     color: Color,
     modifier: Modifier = Modifier,
@@ -182,7 +196,7 @@ private fun SmallNetworkTypeSignalIcon(
         content = {
             MobileSignalIcon(viewModel = signalIcon, color = color)
             Image(
-                painter = painterResource(networkIcon.resId),
+                painter = networkTypePainter(networkIcon, label),
                 contentDescription = networkIcon.contentDescription?.load(),
                 modifier = Modifier.height(networkTypeHeight),
                 colorFilter = ColorFilter.tint(color, BlendMode.SrcIn),

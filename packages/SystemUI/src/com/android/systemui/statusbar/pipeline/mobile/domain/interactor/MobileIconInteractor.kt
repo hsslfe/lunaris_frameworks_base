@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -89,6 +90,9 @@ interface MobileIconInteractor {
 
     /** Observable for RAT type (network type) indicator */
     val networkTypeIconGroup: Flow<NetworkTypeIconModel>
+
+    val networkTypeLabel: Flow<String?>
+        get() = flowOf(null)
 
     /** Whether or not to show the slice attribution */
     val showSliceAttribution: Flow<Boolean>
@@ -338,6 +342,12 @@ class MobileIconInteractorImpl(
                 SharingStarted.WhileSubscribed(),
                 connectionRepository.carrierName.value.name,
             )
+
+    override val networkTypeLabel =
+        combine(connectionRepository.resolvedNetworkType, NetworkTypeLabels.observe()) { type, labels ->
+                labels.forNetwork(type)
+            }
+            .stateIn(scope, SharingStarted.WhileSubscribed(), null)
 
     /** What the mobile icon would be before carrierId overrides */
     private val defaultNetworkType: StateFlow<MobileIconGroup> =

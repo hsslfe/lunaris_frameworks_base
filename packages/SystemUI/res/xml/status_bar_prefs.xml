@@ -183,6 +183,20 @@
         android:title="@string/status_bar_small_network_type_title"
         sysui:defValue="false" />
 
+    <androidx.preference.EditTextPreference
+        android:icon="@drawable/ic_statusbar_fourg"
+        android:key="status_bar_custom_4g_text"
+        android:title="@string/status_bar_custom_4g_text"
+        android:dialogMessage="@string/status_bar_network_label_hint"
+        android:persistent="false" />
+
+    <androidx.preference.EditTextPreference
+        android:icon="@drawable/ic_statusbar_fiveg"
+        android:key="status_bar_custom_5g_text"
+        android:title="@string/status_bar_custom_5g_text"
+        android:dialogMessage="@string/status_bar_network_label_hint"
+        android:persistent="false" />
+
     <!-- other weird signal stuff -->
 
     <com.android.systemui.tuner.StatusBarSwitch

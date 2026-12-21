@@ -30,6 +30,7 @@ import com.android.systemui.kairos.State
 import com.android.systemui.kairos.combine
 import com.android.systemui.kairos.flatMap
 import com.android.systemui.kairos.map
+import com.android.systemui.kairos.stateOf
 import com.android.systemui.kairos.util.nameTag
 import com.android.systemui.kairosBuilder
 import com.android.systemui.log.table.TableLogBuffer
@@ -86,6 +87,9 @@ interface MobileIconInteractorKairos {
 
     /** Observable for RAT type (network type) indicator */
     val networkTypeIconGroup: State<NetworkTypeIconModel>
+
+    val networkTypeLabel: State<String?>
+        get() = stateOf(null)
 
     /** Whether or not to show the slice attribution */
     val showSliceAttribution: State<Boolean>
@@ -204,6 +208,13 @@ class MobileIconInteractorKairosImpl(
                 networkName.name
             }
         }
+
+    override val networkTypeLabel: State<String?> = buildState {
+        val labels = NetworkTypeLabels.observe().toState(initialValue = NetworkTypeLabels())
+        combine(connectionRepository.resolvedNetworkType, labels) { type, current ->
+            current.forNetwork(type)
+        }
+    }
 
     /** What the mobile icon would be before carrierId overrides */
     private val defaultNetworkType: State<MobileIconGroup> =
