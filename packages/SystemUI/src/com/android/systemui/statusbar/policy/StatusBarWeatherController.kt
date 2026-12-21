@@ -48,6 +48,7 @@ internal class StatusBarWeatherController(
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private val queryLock = Mutex()
     private var query: Job? = null
+    private val pendingRefresh = Runnable { queryWeather() }
     private var userContext: Context? = null
     private var attached = false
     private var client: OmniJawsClient? = null
@@ -108,13 +109,14 @@ internal class StatusBarWeatherController(
 
     private fun configure() {
         if (!attached) return
+        if (status.isDozing) return stop()
         fun setting(key: String, default: Int = 0) =
             Settings.System.getIntForUser(resolver, key, default, users.userId)
         val wasLocked = locked
         locked = keyguard.isShowing || status.state != StatusBarState.SHADE
         val screens = setting(SCREENS)
         val nextMode = setting(MODE)
-        if (nextMode !in BOTH..ICON || status.isDozing ||
+        if (nextMode !in BOTH..ICON ||
             (locked && (screens == HOME_ONLY || keyguard.isOccluded ||
                 status.state != StatusBarState.KEYGUARD)) || (!locked && screens == LOCK_ONLY)) {
             stop()
@@ -172,6 +174,7 @@ internal class StatusBarWeatherController(
     }
 
     private fun stop() {
+        main.removeCallbacks(pendingRefresh)
         query?.cancel()
         query = null
         val old = client ?: return
@@ -205,12 +208,19 @@ internal class StatusBarWeatherController(
 
     override fun weatherError(errorReason: Int) {
         if (errorReason == OmniJawsClient.EXTRA_ERROR_DISABLED) {
+            main.removeCallbacks(pendingRefresh)
             query?.cancel()
             clear()
         }
     }
 
     private fun refresh() {
+        // A single publication can notify both provider URIs and send a broadcast.
+        // Coalesce callbacks before starting an uninterruptible provider query.
+        if (!main.hasCallbacks(pendingRefresh)) main.post(pendingRefresh)
+    }
+
+    private fun queryWeather() {
         val source = client ?: return
         val context = userContext ?: return
         val showIcon = mode != TEMPERATURE
