@@ -79,6 +79,8 @@ internal class ParticleStyleRenderer(
     }
 
     override fun onColor(color: Int) {
+        // New particles already pick up the current base color in spawnParticle().
+        if (baseColorArgb == color) return
         baseColorArgb = color
 
         // Recolor every existing particle so the swap is immediate
@@ -129,7 +131,10 @@ internal class ParticleStyleRenderer(
         val w = viewWidth.toFloat()
         val h = viewHeight.toFloat()
 
+        // Compact in drawing order as we integrate. A burst can expire together,
+        // so removing each element separately would shift the same tail repeatedly.
         val n = particles.size
+        var live = 0
         var i = 0
         while (i < n) {
             val p = particles[i]
@@ -169,18 +174,16 @@ internal class ParticleStyleRenderer(
                 p.vy *= -0.8f
                 p.y = p.y.coerceIn(0f, h)
             }
+            if (p.life > 0f && p.alpha > 0) {
+                if (live != i - 1) particles[live] = p
+                live++
+            }
         }
-
-        val it = particles.iterator()
-        while (it.hasNext()) {
-            val p = it.next()
-            if (p.life <= 0f || p.alpha <= 0) it.remove()
-        }
+        while (particles.size > live) particles.removeAt(particles.lastIndex)
 
         if (showTrails) {
             for (j in particles.indices) {
                 val p = particles[j]
-                if (p.life <= 0f || p.alpha <= 0) continue
 
                 val velMagSq = p.vx * p.vx + p.vy * p.vy
                 if (velMagSq < 0.04f) continue  // skip near-stationary particles
@@ -204,7 +207,6 @@ internal class ParticleStyleRenderer(
 
         for (j in particles.indices) {
             val p = particles[j]
-            if (p.life <= 0f || p.alpha <= 0) continue
 
             val a = p.alpha.coerceIn(0, 255)
             particlePaint.color = p.color

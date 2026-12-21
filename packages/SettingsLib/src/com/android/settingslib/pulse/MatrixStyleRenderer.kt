@@ -23,8 +23,7 @@ internal class MatrixStyleRenderer(
     private val settings: PulseRenderSettings
 ) : PulseStyleRenderer {
 
-    private var baseColor = Color.argb(255, 0, 255, 65)
-    private var currentColorMode = "accent"
+    private var lastColor = 0
 
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -69,7 +68,6 @@ internal class MatrixStyleRenderer(
 
     private val smoothing = 0.22f
     private val numbers = arrayOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")
-    private val hsvScratch = FloatArray(3).apply { this[1] = 1f; this[2] = 1f }
 
     private var changeCounter = 0
     private val changeInterval = 3
@@ -104,15 +102,9 @@ internal class MatrixStyleRenderer(
     }
 
     override fun onColor(color: Int) {
-        baseColor = color
-        currentColorMode = settings.getColorMode()
-
-        if (currentColorMode != "lavalamp") {
-            updatePaintColors(color)
-        }
-    }
-
-    private fun updatePaintColors(color: Int) {
+        // PulseRenderer already supplies the animated hue in lava lamp mode.
+        if (color == lastColor) return
+        lastColor = color
         val r = Color.red(color)
         val g = Color.green(color)
         val b = Color.blue(color)
@@ -121,6 +113,7 @@ internal class MatrixStyleRenderer(
         mediumTextPaint.color = Color.argb(200, (r * 0.86f).toInt(), (g * 0.86f).toInt(), (b * 0.86f).toInt())
         darkTextPaint.color = Color.argb(120, (r * 0.63f).toInt(), (g * 0.63f).toInt(), (b * 0.63f).toInt())
         textGlowPaint.color = Color.argb(150, r, g, b)
+        glowPaint.color = Color.rgb((r * 0.78f).toInt(), (g * 0.78f).toInt(), (b * 0.78f).toInt())
     }
 
     override fun onData(heights: FloatArray) {
@@ -156,14 +149,6 @@ internal class MatrixStyleRenderer(
         val gap = settings.getBarGapPx()
         val fullBarWidth = columnWidth + gap
 
-        if (currentColorMode == "lavalamp") {
-            val time = System.currentTimeMillis()
-            val hue = (time / 50) % 360
-            hsvScratch[0] = hue.toFloat()
-            val lavaColor = Color.HSVToColor(255, hsvScratch)
-            updatePaintColors(lavaColor)
-        }
-
         for (i in 0 until count) {
             val column = barColumns[i]
             val height = currentHeights[i]
@@ -186,10 +171,7 @@ internal class MatrixStyleRenderer(
             val heightRatio = height / viewHeight.toFloat()
             val glowAlpha = (160 * heightRatio).toInt().coerceIn(0, 160)
 
-            val r = Color.red(brightTextPaint.color)
-            val g = Color.green(brightTextPaint.color)
-            val b = Color.blue(brightTextPaint.color)
-            glowPaint.color = Color.argb(glowAlpha, (r * 0.78f).toInt(), (g * 0.78f).toInt(), (b * 0.78f).toInt())
+            glowPaint.alpha = glowAlpha
 
             canvas.drawRect(
                 x - glowWidth / 2f,
@@ -213,7 +195,7 @@ internal class MatrixStyleRenderer(
 
                 if (fadeRatio < 0.4f) {
                     val glowStrength = ((1f - fadeRatio * 2.5f) * 200).toInt().coerceIn(0, 200)
-                    textGlowPaint.color = Color.argb(glowStrength, r, g, b)
+                    textGlowPaint.alpha = glowStrength
                     canvas.drawText(char, x, y, textGlowPaint)
                 }
 
