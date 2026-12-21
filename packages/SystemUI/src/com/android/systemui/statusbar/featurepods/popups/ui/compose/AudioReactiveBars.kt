@@ -38,7 +38,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,7 +52,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -164,46 +162,56 @@ fun AudioReactiveBars(
 
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
-    var lastCaptureUptimeMs by remember { mutableStateOf(0L) }
-    var reactiveActive by remember { mutableStateOf(false) }
+    var reactiveActive by remember(captureActive, count) { mutableStateOf(false) }
 
-    LaunchedEffect(captureActive, count, barStyle) {
-        lastCaptureUptimeMs = 0L
-        reactiveActive = false
+    LaunchedEffect(captureActive, count) {
         if (!captureActive) {
             rest.forEachIndexed { i, v -> rawLevels[i] = v }
             return@LaunchedEffect
-        } else {
+        }
 
-            val captureJob = coroutineContext[kotlinx.coroutines.Job]
-            val listener = object : Visualizer.OnDataCaptureListener {
-                override fun onWaveFormDataCapture(
-                    visualizer: Visualizer?,
-                    waveform: ByteArray?,
-                    samplingRate: Int,
-                ) {
-                    val safe = waveform ?: return
-                    if (safe.isEmpty()) return
-
-                    val energies = FloatArray(count) { idx ->
-                        safe.windowEnergy(idx * safe.size / count, (idx + 1) * safe.size / count)
+        val captureJob = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
+        // Keep one deadline while samples arrive, and no timer when capture is unavailable.
+        var lastSample = 0L
+        val checkSignal = object : Runnable {
+            override fun run() {
+                if (!captureJob.isActive) return
+                val remaining = lastSample + STALE_SIGNAL_TIMEOUT_MS - SystemClock.uptimeMillis()
+                if (remaining > 0) mainHandler.postDelayed(this, remaining)
+                else reactiveActive = false
+            }
+        }
+        val listener = object : Visualizer.OnDataCaptureListener {
+            override fun onWaveFormDataCapture(
+                visualizer: Visualizer?,
+                waveform: ByteArray?,
+                samplingRate: Int,
+            ) {
+                val safe = waveform ?: return
+                if (safe.isEmpty() || !captureJob.isActive) return
+                val energies = FloatArray(count) { idx ->
+                    safe.windowEnergy(idx * safe.size / count, (idx + 1) * safe.size / count)
+                }
+                mainHandler.post {
+                    if (!captureJob.isActive) return@post
+                    lastSample = SystemClock.uptimeMillis()
+                    if (!reactiveActive) {
+                        reactiveActive = true
+                        mainHandler.postDelayed(checkSignal, STALE_SIGNAL_TIMEOUT_MS)
                     }
-                    mainHandler.post {
-                        if (captureJob?.isActive != true) return@post
-                        lastCaptureUptimeMs = SystemClock.uptimeMillis()
-                        for (i in energies.indices) {
-                            rawLevels[i] = (rawLevels[i] * 0.55f + energies[i] * 0.45f)
-                                .coerceIn(0.08f, 1f)
-                        }
+                    for (i in energies.indices) {
+                        rawLevels[i] = (rawLevels[i] * 0.55f + energies[i] * 0.45f)
+                            .coerceIn(0.08f, 1f)
                     }
                 }
-
-                override fun onFftDataCapture(
-                    visualizer: Visualizer?,
-                    fft: ByteArray?,
-                    samplingRate: Int,
-                ) = Unit
             }
+
+            override fun onFftDataCapture(
+                visualizer: Visualizer?,
+                fft: ByteArray?,
+                samplingRate: Int,
+            ) = Unit
+        }
 
         val visualizerRef = AtomicReference<Visualizer?>(null)
         try {
@@ -213,13 +221,13 @@ fun AudioReactiveBars(
                     visualizerRef.set(v)
                     val captureSizes = Visualizer.getCaptureSizeRange()
                     v.captureSize = captureSizes[1].coerceAtMost(256)
-                    v.setDataCaptureListener(
+                    check(v.setDataCaptureListener(
                         listener,
                         Visualizer.getMaxCaptureRate() / 2,
                         /* waveform = */ true,
                         /* fft = */ false,
-                    )
-                    v.enabled = true
+                    ) == Visualizer.SUCCESS)
+                    check(v.setEnabled(true) == Visualizer.SUCCESS)
                     v
                 }.getOrNull()
             }
@@ -229,6 +237,7 @@ fun AudioReactiveBars(
             }
             awaitCancellation()
         } finally {
+            mainHandler.removeCallbacks(checkSignal)
             val toRelease = visualizerRef.getAndSet(null)
             if (toRelease != null) {
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -237,7 +246,6 @@ fun AudioReactiveBars(
                 }
             }
         }
-            }
     }
 
     LaunchedEffect(count, motionEnabled) {
@@ -256,7 +264,7 @@ fun AudioReactiveBars(
             }
     }
 
-    val idleFloats = if (active && motionEnabled) {
+    val idleFloats = if (active && motionEnabled && !reactiveActive) {
         val idleTransition = rememberInfiniteTransition(label = "visualizer_idle")
         List(count) { index ->
             val cfg = IdleConfigs[index * (BAR_COUNT - 1) / (count - 1)]
@@ -274,18 +282,6 @@ fun AudioReactiveBars(
             )
         }
     } else emptyList()
-
-    LaunchedEffect(captureActive, count) {
-        if (!captureActive) {
-            reactiveActive = false
-            return@LaunchedEffect
-        }
-        while (true) {
-            reactiveActive = lastCaptureUptimeMs != 0L &&
-                (SystemClock.uptimeMillis() - lastCaptureUptimeMs) < STALE_SIGNAL_TIMEOUT_MS
-            kotlinx.coroutines.delay(120L)
-        }
-    }
 
     // Preserve the current indicator footprint even with six bars.
     val totalWidth = barWidth * BAR_COUNT + spacing * (BAR_COUNT - 1)
@@ -315,9 +311,8 @@ fun AudioReactiveBars(
         val startX = maxShift + horizontalOffset.toPx().coerceIn(-maxShift, maxShift)
         val rootColor = customColor ?: color
         for (index in 0 until count) {
-            val idle = idleFloats.getOrNull(index)?.value ?: rest[index]
-            val level = (if (captureActive && reactiveActive) animatedLevels[index].value else idle)
-                .coerceIn(0.08f, 1f)
+            val level = (if (reactiveActive) animatedLevels[index].value
+                else idleFloats.getOrNull(index)?.value ?: rest[index]).coerceIn(0.08f, 1f)
             val position = index.toFloat() / (count - 1)
             val centerWeight = 1f - kotlin.math.abs(position * 2f - 1f)
             val heightLevel = when (barStyle) {
