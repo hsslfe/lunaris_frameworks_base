@@ -14,10 +14,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -928,13 +924,6 @@ private fun KeyguardTimerPanel(event: IslandEvent.Timer, interactor: IslandActio
         (remainingMs.toFloat() / event.originalDurationMs).coerceIn(0f, 1f)
     else 0f
 
-    val pulseTransition = rememberInfiniteTransition(label = "timer_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1f, targetValue = if (remainingMs < 10_000L) 1.06f else 1f,
-        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
-        label = "timer_pulse_scale",
-    )
-
     KeyguardPanelSurface { Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -962,7 +951,7 @@ private fun KeyguardTimerPanel(event: IslandEvent.Timer, interactor: IslandActio
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(SizeAlbumLg)
-                .graphicsLayer { scaleX = pulseScale; scaleY = pulseScale },
+                .timerCountdownPulse(remainingMs),
         ) {
             ProgressRing(
                 progress = elapsedFraction,
