@@ -1250,7 +1250,7 @@ class SystemIconsPopupController(
 
         val strokeColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.3f)
         val isLowBattery = percentage <= 15 && !isCharging
-        val lowBatteryPulse by infiniteTransition.animateFloat(
+        val lowBatteryPulse = if (isLowBattery) infiniteTransition.animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
             animationSpec = infiniteRepeatable(
@@ -1258,7 +1258,7 @@ class SystemIconsPopupController(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "lowBatteryPulse"
-        )
+        ) else null
         val fillColor by animateColorAsState(
             targetValue = if (isCharging) BatteryChargingColor
                 else if (isLowBattery) LowBatteryColor 
@@ -1271,6 +1271,10 @@ class SystemIconsPopupController(
             MaterialShapes.Cookie9Sided.toPath().asComposePath().asAndroidPath()
         }
         val cookieBounds = remember { RectF().also { cookieAndroidPath.computeBounds(it, true) } }
+        // The fill clips to a rotating path. The border rotates its own graphics layer.
+        val cookieMatrix = remember { AndroidMatrix() }
+        val fillClip = remember { AndroidPath().asComposePath() }
+        val border = remember { AndroidPath().asComposePath() }
 
         Box(
             modifier = Modifier.size(60.dp),
@@ -1284,14 +1288,13 @@ class SystemIconsPopupController(
                 if (cookieDiameter <= 0f) return@Canvas
                 val scale = diameter / cookieDiameter
 
-                val matrix = AndroidMatrix().apply {
-                    postTranslate(-cookieBounds.centerX(), -cookieBounds.centerY())
+                cookieMatrix.apply {
+                    setTranslate(-cookieBounds.centerX(), -cookieBounds.centerY())
                     postScale(scale, scale)
                     postRotate(cookieRotation, 0f, 0f)
                     postTranslate(center.x, center.y)
                 }
-                val scaledCookiePath = AndroidPath(cookieAndroidPath).apply { transform(matrix) }
-                val cookieComposePath = scaledCookiePath.asComposePath()
+                cookieAndroidPath.transform(cookieMatrix, fillClip.asAndroidPath())
 
                 val fillHeight = size.height * (percentage / 100f)
                 wavePath.reset()
@@ -1313,10 +1316,10 @@ class SystemIconsPopupController(
                     close()
                 }
 
-                clipPath(cookieComposePath) {
+                clipPath(fillClip) {
                     drawPath(
                         path = wavePath,
-                        color = if (isLowBattery) fillColor.copy(alpha = fillColor.alpha * lowBatteryPulse)
+                        color = if (lowBatteryPulse != null) fillColor.copy(alpha = fillColor.alpha * lowBatteryPulse.value)
                             else fillColor
                     )
                 }
@@ -1334,16 +1337,16 @@ class SystemIconsPopupController(
                 if (cookieDiameter <= 0f) return@Canvas
                 val scale = diameter / cookieDiameter
 
-                val matrix = AndroidMatrix().apply {
-                    postTranslate(-cookieBounds.centerX(), -cookieBounds.centerY())
+                cookieMatrix.apply {
+                    setTranslate(-cookieBounds.centerX(), -cookieBounds.centerY())
                     postScale(scale, scale)
                     postTranslate(center.x, center.y)
                 }
-                val scaledCookiePath = AndroidPath(cookieAndroidPath).apply { transform(matrix) }
+                cookieAndroidPath.transform(cookieMatrix, border.asAndroidPath())
 
                 drawPath(
-                    path = scaledCookiePath.asComposePath(),
-                    color = if (isLowBattery) strokeColor.copy(alpha = strokeColor.alpha * lowBatteryPulse)
+                    path = border,
+                    color = if (lowBatteryPulse != null) strokeColor.copy(alpha = strokeColor.alpha * lowBatteryPulse.value)
                         else strokeColor,
                     style = Stroke(width = 2.dp.toPx())
                 )
