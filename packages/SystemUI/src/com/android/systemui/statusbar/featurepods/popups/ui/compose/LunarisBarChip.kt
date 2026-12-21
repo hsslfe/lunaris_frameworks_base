@@ -320,29 +320,39 @@ private fun LunarisBarChipContent(
         }
     }
     val compactGlow = original && resting && originalExpansion != null
-    val collapse by
+    val collapseState =
         animateFloatAsState(
             if (hideForPopup && !(original && (popupAttached || viewModel.isPopupShown))) 0f
             else 1f,
             tween(if (settings.isReducedMotion) 0 else (240 / settings.animationSpeed).toInt()),
             label = "lunarisbar_compact",
         )
+    val collapse by collapseState
+    val fadedOut by remember(collapseState) { derivedStateOf { collapseState.value <= 0f } }
+    val legacy =
+        if (state.alternativeAnimation && !settings.isReducedMotion && !measuring && !morph)
+            rememberDynamicIslandCollapseState(viewModel.isPopupShown, popupAttached)
+        else null
+    // Keep the compact layout measured through popup and shade transitions. Only stop
+    // effects after the last visible frame, including the legacy morph's own fade.
+    val surfaceActive = !measuring && !isShadeCollapsed && when {
+        legacy != null -> legacy.surfaceAlpha > 0f
+        original -> true
+        settings.enabled("mini_fade", true) -> !fadedOut
+        else -> !hideForPopup
+    }
+    val mediaActive = surfaceActive && mainContentVisible && originalContentActive &&
+        (legacy == null || legacy.contentAlpha > 0f)
     var rotation by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(
         media?.isPlaying,
         settings.isArtworkRotating,
         settings.isReducedMotion,
         popupAttached,
-        measuring,
-        isShadeCollapsed,
-        mainContentVisible,
-        originalContentActive,
+        mediaActive,
     ) {
         if (
-            measuring ||
-                isShadeCollapsed ||
-                !mainContentVisible ||
-                !originalContentActive ||
+            !mediaActive ||
                 media?.isPlaying != true ||
                 !settings.isArtworkRotating ||
                 settings.isReducedMotion ||
@@ -525,10 +535,6 @@ private fun LunarisBarChipContent(
                 colors.miniSurface to colors.miniContent,
             ),
         )
-    val legacy =
-        if (state.alternativeAnimation && !settings.isReducedMotion && !measuring)
-            rememberDynamicIslandCollapseState(viewModel.isPopupShown, popupAttached)
-        else null
     // The legacy compact morph clips the card body. Draw its halo outside
     // that clip instead of inside the Surface modifier.
     val glowHost = LocalBarGlowHost.current
@@ -549,7 +555,7 @@ private fun LunarisBarChipContent(
     val morphGlow = if (legacy != null && !measuring)
         rememberBarEffects(settings, true, colors).takeIf { it.outerGlow && it.glowStrength > 0f }
     else null
-    val morphRotation = morphGlow?.let {
+    val morphRotation = morphGlow?.takeIf { surfaceActive }?.let {
         rememberBarOutlineRotation(it, if (resting) settings.collapsedBorder.toFloat() else it.outlineWidth)
     }
     val bodyShape =
@@ -630,6 +636,7 @@ private fun LunarisBarChipContent(
                     modifier = modifier,
                     drawOuterGlow = legacy == null,
                     outlineRotationOverride = morphRotation,
+                    effectsActive = surfaceActive,
                     content = content,
                 )
             }
@@ -939,51 +946,58 @@ private fun LunarisBarChipContent(
                         }
                     }
                 }
-                if (!companion && media != null && settings.enabled("media_mini", true)) {
-                    val appIcon = media.appIcon
-                    if (
-                        settings.integer("media_mini_right", 1, 0, 1) == 1 &&
-                            settings.isEqualizerEnabled &&
-                            media.isPlaying
-                    ) {
-                        if (measuring) {
-                            Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
-                        } else if (!isShadeCollapsed && mainContentVisible && originalContentActive) {
-                            AudioReactiveBars(
-                                isPlaying = !settings.isReducedMotion,
-                                color = if (ownMedia) rightPalette.second else colors.miniContent,
-                                artworkDrawable = (media.artworkIcon as? IconModel.Loaded)?.drawable,
-                                active =
-                                    !isShadeCollapsed &&
-                                        mainContentVisible &&
-                                        originalContentActive,
-                                barCount = settings.integer("equalizer_count", 4, 2, 6),
-                                barStyle = settings.integer("equalizer_style", 0, 0, 5),
-                                glow = settings.enabled("equalizer_glow", false),
-                                motionEnabled = !settings.isReducedMotion && !measuring,
-                                drawingHeight = settings.integer("equalizer_bar_height", 13, 6, 20).dp,
-                                // The existing row is taller than the original 13 dp canvas.
-                                // Leave clearance for the indicator halo without changing measurement.
-                                drawingHeightLimit = (dimensions - 6.dp * scale - 4.dp)
-                                    .coerceAtLeast(13.dp),
-                                horizontalInset = 2.dp,
-                                horizontalOffset = settings.integer("equalizer_bar_offset_x", 0, -2, 2).dp,
-                                customColor = if (settings.integer("equalizer_bar_color_mode", 0, 0, 1) == 1)
-                                    Color(settings.integer("equalizer_bar_color", -1, Int.MIN_VALUE, Int.MAX_VALUE))
-                                else null,
+                @Composable
+                fun TrailingPart(modifier: Modifier, textInset: Dp = 5.dp) {
+                    if (!companion && media != null && settings.enabled("media_mini", true)) {
+                        val appIcon = media.appIcon
+                        if (equalizerShown) {
+                            if (measuring) {
+                                Spacer(modifier.size(width = 16.1.dp, height = 14.dp))
+                            } else {
+                                AudioReactiveBars(
+                                    isPlaying = !settings.isReducedMotion,
+                                    color = equalizerColor,
+                                    modifier = modifier,
+                                    artworkDrawable =
+                                        (media.artworkIcon as? IconModel.Loaded)?.drawable,
+                                    active =
+                                        !isShadeCollapsed &&
+                                            mainContentVisible &&
+                                            originalContentActive,
+                                )
+                            }
+                        } else if (appIcon != null) {
+                            Icon(
+                                appIcon,
+                                modifier =
+                                    modifier
+                                        .size(iconSize)
+                                        .clip(rightShape)
+                                        .then(
+                                            if (ownMedia) Modifier.background(rightPalette.first)
+                                            else Modifier
+                                        ),
+                                tint = androidx.compose.ui.graphics.Color.Unspecified,
                             )
-                        } else if (original) Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
-                    } else if (appIcon != null) {
-                        Icon(
-                            appIcon,
-                            modifier =
-                                Modifier.size(iconSize)
-                                    .clip(rightShape)
-                                    .then(
-                                        if (ownMedia) Modifier.background(rightPalette.first)
-                                        else Modifier
-                                    ),
-                            tint = androidx.compose.ui.graphics.Color.Unspecified,
+                        }
+                    } else if (!companion && utility?.type == "battery") {
+                        batteryPart("battery_right", 1, modifier)
+                    } else if (!companion && utility?.type == "clock") {
+                        AndroidView(
+                            factory = { TextClock(it) },
+                            modifier = modifier,
+                            update = {
+                                it.format12Hour =
+                                    if (utility.enabled("seconds", false)) "h:mm:ss" else "h:mm"
+                                it.format24Hour =
+                                    if (utility.enabled("seconds", false)) "HH:mm:ss" else "HH:mm"
+                                it.timeZone =
+                                    utility.text("timezone", "").takeIf { zone ->
+                                        zone.isNotBlank()
+                                    }
+                                it.setTextColor(colors.miniContent.toArgb())
+                                it.textSize = 12f
+                            },
                         )
                     } else if (
                         !companion &&
