@@ -268,18 +268,9 @@ class NotchStyleController @Inject constructor(
                 configuration.removeCallback(this)
             }
         }
-        val tasks = homeProfile.optBoolean("enabled") &&
-            homeProfile.optBoolean("home", true) != homeProfile.optBoolean("apps", true)
-        if (tasks != watchingTasks) {
-            watchingTasks = tasks
-            val listeners = TaskStackChangeListeners.getInstance()
-            if (tasks) {
-                listeners.registerTaskStackListener(this)
-                onTaskStackChanged()
-            } else listeners.unregisterTaskStackListener(this)
-        }
         // Fingerprint events can arrive before the state switches to the home profile.
-        val unlock = homeProfile.optBoolean("enabled") && homeProfile.optBoolean("island", true)
+        val unlock = homeProfile.optBoolean("enabled") && homeProfile.optInt("opacity", 100) > 0 &&
+            homeProfile.optBoolean("island", true)
         if (unlock != watchingUnlock) {
             watchingUnlock = unlock
             if (unlock) {
@@ -298,14 +289,33 @@ class NotchStyleController @Inject constructor(
             previous.optInt("style", 29) == selected) current else selected
     }
 
+    // A lock-only profile never needs to query the foreground task. Sample it
+    // synchronously when returning to an unlocked profile, before revealing the window.
+    private fun watchTasks() {
+        val watch = enabled && !locked && !status.isDozing && hasArtwork() &&
+            config.optBoolean("home", true) != config.optBoolean("apps", true)
+        if (watchingTasks == watch) return
+        watchingTasks = watch
+        val listeners = TaskStackChangeListeners.getInstance()
+        if (watch) {
+            listeners.registerTaskStackListener(this)
+            home = isHomeTask()
+        } else {
+            listeners.unregisterTaskStackListener(this)
+        }
+    }
+
+    private fun hasArtwork() = config.optBoolean("enabled") && config.optInt("opacity", 100) > 0
+
     private fun applyProfile() {
-        watchCamera(config.optBoolean("enabled") && config.optBoolean("camera", true))
+        watchTasks()
+        watchCamera(hasArtwork() && config.optBoolean("camera", true))
         watchOccupancy()
         update(true)
     }
 
     private fun watchOccupancy() {
-        val active = config.optBoolean("enabled")
+        val active = hasArtwork()
         val lunaris = active && config.optBoolean("island", true)
         val dynamic = active && config.optBoolean("dynamic", lunaris)
         val ring = active && config.optBoolean("ring", true)
@@ -389,11 +399,17 @@ class NotchStyleController @Inject constructor(
         }
     }
 
+    private fun isHomeTask(): Boolean {
+        val task = ActivityTaskManager.getInstance().getTasks(1).firstOrNull()
+        return task?.configuration?.windowConfiguration?.activityType ==
+            WindowConfiguration.ACTIVITY_TYPE_HOME
+    }
+
     override fun onTaskStackChanged() {
         if (!watchingTasks) return
-        val task = ActivityTaskManager.getInstance().getTasks(1).firstOrNull()
-        home = task?.configuration?.windowConfiguration?.activityType ==
-            WindowConfiguration.ACTIVITY_TYPE_HOME
+        val next = isHomeTask()
+        if (home == next) return
+        home = next
         update()
     }
 
@@ -459,6 +475,7 @@ class NotchStyleController @Inject constructor(
 
     override fun onDozingChanged(isDozing: Boolean) {
         if (isDozing) clearUnlockHandoff()
+        watchTasks()
         update()
     }
     override fun onConfigChanged(newConfig: Configuration) = update(true)
@@ -474,10 +491,11 @@ class NotchStyleController @Inject constructor(
             appearanceRegions?.any { it.appearance and
                 WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS != 0 } == true
         val color = if (dark) Color.BLACK else Color.WHITE
-        if (fullscreen == hidden && color == tint) return
+        val tintChanged = !locked && color != tint && config.optInt("color") == 1
+        val visibilityChanged = !locked && fullscreen != hidden
         fullscreen = hidden
         tint = color
-        if (enabled) update(config.optInt("color") == 1)
+        if (enabled && (visibilityChanged || tintChanged)) update(tintChanged)
     }
 
     private var fadingOut = false
@@ -544,8 +562,7 @@ class NotchStyleController @Inject constructor(
             if (claimed && !occupied && !reservedInShade) handler.postAtTime(reveal, resumeAfter)
             return
         }
-        if (!enabled || !config.optBoolean("enabled") || status.isDozing ||
-            config.optInt("opacity", 100) == 0) {
+        if (!enabled || !hasArtwork() || status.isDozing) {
             return hide(immediate = true)
         }
         val shade = status.state == StatusBarState.SHADE_LOCKED || (!locked && panelExpanded)

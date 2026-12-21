@@ -179,7 +179,9 @@ public final class NotchStyleView extends View {
     }
 
     public void setAnchor(float radiusDp, float rotation) {
-        mRadius = Math.max(4, Math.min(24, radiusDp));
+        float radius = Math.max(4, Math.min(24, radiusDp));
+        if (mRadius == radius && mAngle == rotation) return;
+        mRadius = radius;
         mAngle = rotation;
         invalidate();
     }
@@ -300,6 +302,7 @@ public final class NotchStyleView extends View {
 
     @Override protected void onDetachedFromWindow() {
         stopMotion();
+        mVisible = false;
         mScreenOn = true;
         super.onDetachedFromWindow();
     }
@@ -310,9 +313,24 @@ public final class NotchStyleView extends View {
         mPhase = 0;
     }
 
+    private static float heartbeatScale(float phase) {
+        float peak = Math.min(Math.abs(phase - .15f), Math.abs(phase - .35f));
+        return 1 + .1f * Math.max(0, 1 - peak * 11);
+    }
+
+    private void onMotionFrame(ValueAnimator animator) {
+        float previous = mPhase;
+        mPhase = animator.getAnimatedFraction();
+        // Both beats have a long, completely still tail. Keep the animator's clock
+        // (including duration scale), but only redraw when the artwork changes.
+        if (mEffect == 4 && heartbeatScale(previous) == heartbeatScale(mPhase)) return;
+        invalidate();
+    }
+
     private void updateMotion() {
         if (!mEnabled || !mScreenOn || mMask == null || !isAttachedToWindow() || !mVisible || mEffect == 0
-                || mOpacity == 0 || !ValueAnimator.areAnimatorsEnabled()) {
+                || mOpacity == 0 || (mEffect == 3 && mTint == Color.WHITE)
+                || !ValueAnimator.areAnimatorsEnabled()) {
             stopMotion();
             return;
         }
@@ -320,7 +338,7 @@ public final class NotchStyleView extends View {
             mAnimator = ValueAnimator.ofFloat(0, 1);
             mAnimator.setRepeatCount(ValueAnimator.INFINITE);
             mAnimator.setInterpolator(new LinearInterpolator());
-            mAnimator.addUpdateListener(a -> { mPhase = a.getAnimatedFraction(); invalidate(); });
+            mAnimator.addUpdateListener(this::onMotionFrame);
             mAnimator.setDuration(mDuration);
             mAnimator.start();
         } else {
@@ -365,15 +383,12 @@ public final class NotchStyleView extends View {
                 mMatrix.setTranslate((mMask.getWidth()+80)*mPhase-80, 0);
                 mGradient.setLocalMatrix(mMatrix);
             }
-            if (mEffect == 4) {
-                float peak = Math.min(Math.abs(mPhase-.15f), Math.abs(mPhase-.35f));
-                unit *= 1 + .1f * Math.max(0, 1-peak*11);
-            }
+            if (mEffect == 4) unit *= heartbeatScale(mPhase);
             c.scale(unit*mScaleX, unit*mScaleY);
             c.translate(-mMask.getWidth()/2f, -mMask.getHeight()/2f);
             mPaint.setColor(tint);
             mPaint.setShader(mEffect == 2 ? null : mGradient);
-            if (mGlow != null) {
+            if (mGlow != null && mGlowAlpha > 0) {
                 mPaint.setAlpha((int)(opacity*mGlowAlpha/100f));
                 c.drawBitmap(mGlow, mBlurOffset[0], mBlurOffset[1], mPaint);
             }
