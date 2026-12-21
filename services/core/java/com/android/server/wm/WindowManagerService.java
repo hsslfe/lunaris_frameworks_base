@@ -9702,12 +9702,21 @@ public class WindowManagerService extends IWindowManager.Stub
             TaskDisplayArea homeTda = task.getDisplayArea();
             WindowState curFocusedWindow = getFocusedWindow();
             if (curFocusedWindow != null && homeTda != null
-                    && curFocusedWindow.isDescendantOf(homeTda)) {
+                    && curFocusedWindow.isDescendantOf(homeTda)
+                    && !isHomeOnlyBehindFloatingTask(task, homeTda, curFocusedWindow)) {
                 return;
             }
         }
 
         mAtmService.setFocusedTask(task.mTaskId, touchedActivity);
+    }
+
+    private static boolean isHomeOnlyBehindFloatingTask(@NonNull Task homeTask,
+            @NonNull TaskDisplayArea homeTda, @NonNull WindowState focusedWindow) {
+        final Task focusedTask = focusedWindow.getTask();
+        return focusedTask != null && focusedTask.getRootTask().isFloatingOrganizedRootTask()
+                && homeTda.getRootTask(t -> t.isVisibleRequested() && !t.isAlwaysOnTop())
+                        == homeTask.getRootTask();
     }
 
     @VisibleForTesting
