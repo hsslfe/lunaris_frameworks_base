@@ -10,6 +10,7 @@ import android.media.audiofx.Visualizer
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -178,8 +179,12 @@ private fun rememberNowBarSpectrum(active: Boolean): State<FloatArray?> {
                     handler.post {
                         if (live.get()) {
                             val previous = levels.value
-                            levels.value = if (previous == null) result else
-                                FloatArray(count) { i -> previous[i] * 0.45f + result[i] * 0.55f }
+                            if (previous != null) {
+                                for (i in result.indices) {
+                                    result[i] = previous[i] * 0.45f + result[i] * 0.55f
+                                }
+                            }
+                            levels.value = result
                         }
                     }
                 }
@@ -191,7 +196,7 @@ private fun rememberNowBarSpectrum(active: Boolean): State<FloatArray?> {
                 capture.captureSize = 256.coerceIn(range[0], range[1])
                 check(capture.setDataCaptureListener(listener,
                     Visualizer.getMaxCaptureRate() / 2, false, true) == Visualizer.SUCCESS)
-                capture.enabled = true
+                check(capture.setEnabled(true) == Visualizer.SUCCESS)
             }.onFailure {
                 runCatching { visualizer?.release() }
                 visualizer = null
@@ -215,8 +220,10 @@ internal fun nowBarMediaDecoration(
     foreground: Color,
     accent: Color,
 ): Modifier {
-    val needPalette = (settings.edgeGradient && !settings.edgeCustom) ||
-        (settings.mediaProgress != 0 && !settings.progressCustom)
+    val drawEdge = settings.edgeGradient && settings.edgeIntensity > 0
+    val drawProgress = settings.mediaProgress != 0 && settings.progressOpacity > 0 && event.duration > 0
+    if (!drawEdge && !drawProgress) return Modifier
+    val needPalette = (drawEdge && !settings.edgeCustom) || (drawProgress && !settings.progressCustom)
     val palette = if (needPalette) rememberNowBarPalette(event, accent) else accent to
         lerp(accent, Color.White, 0.32f)
     val motion = ValueAnimator.areAnimatorsEnabled()
@@ -237,12 +244,16 @@ internal fun nowBarMediaDecoration(
     val progressSecond by animateColorAsState(progressEnd,
         tween(if (settings.edgeTransition && motion) 300 else 0), label = "now_bar_progress_end")
     // Reuse the expanded media player's playback position, including seeks and playback speed.
-    val fraction = if (settings.mediaProgress != 0 && event.duration > 0)
+    val fraction = if (drawProgress)
         rememberMediaProgress(event).progress.coerceIn(0f, 1f) else null
     val spectrum = rememberNowBarSpectrum(fraction != null && event.isPlaying &&
         settings.progressAnimate && motion && settings.mediaProgress == 5)
-    val phase: State<Float>? = if (fraction != null && event.isPlaying &&
-        settings.progressAnimate && motion && settings.mediaProgress in listOf(2, 5)) {
+    // Observe availability here, but read the samples only during drawing. The synthetic
+    // spectrum needs a frame clock only until the first real FFT arrives.
+    val hasBands by remember(spectrum) { derivedStateOf { spectrum.value != null } }
+    val animatePhase = settings.mediaProgress == 2 || (settings.mediaProgress == 5 && !hasBands)
+    val phase: State<Float>? = if (drawProgress && event.isPlaying &&
+        settings.progressAnimate && motion && animatePhase) {
         rememberInfiniteTransition(label = "now_bar_edge_motion").animateFloat(
             0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1100, easing = LinearEasing)),
             label = "now_bar_edge_phase",
@@ -326,31 +337,35 @@ internal fun nowBarMediaDecoration(
             progressHeadroom).coerceAtLeast(0f)
         val offset = settings.progressOffset.dp.toPx().coerceAtMost(maxOffset)
         fun bottom(x: Float): Float = originalBottom(x) - offset
+        val edgeBrush = if (drawEdge) Brush.linearGradient(listOf(edgeStart, edgeEnd), start, end)
+            else null
+        val edgeStyle = Stroke(edgeStroke * 2f)
+        val edgeBlur = if (drawEdge && settings.edgeBlur) {
+            List(12) { i -> Stroke(edgeStroke * 2f + blur * 2f * ((12 - i) / 12f)) }
+        } else emptyList()
+        val track = SolidColor(foreground.copy(alpha = progressAlpha * 0.25f))
+        val active = if (fraction == null || length <= 0f) null else when (settings.mediaProgress) {
+            4 -> gradientWaveBrushes.firstOrNull() ?: SolidColor(progressFirst)
+            5 -> Brush.horizontalGradient(listOf(progressFirst, progressSecond), left, right)
+            else -> SolidColor(progressFirst)
+        }
+        val lineStyle = Stroke(progressStroke, cap = StrokeCap.Round)
+        val glowStyles = if (settings.progressGlow && active != null && settings.mediaProgress != 5) {
+            List(3) { i -> Stroke(progressStroke + (3 - i).dp.toPx(), cap = StrokeCap.Round) }
+        } else emptyList()
         onDrawWithContent {
-            if (settings.edgeGradient && intensity > 0f) {
-                val brush = Brush.linearGradient(listOf(edgeStart, edgeEnd), start, end)
-                if (settings.edgeBlur) {
-                    // Soft falloff drawn inside the pill, so the lockscreen wallpaper
-                    // and nearby shortcuts are never blurred or dimmed.
-                    for (i in 12 downTo 1) {
-                        val f = i / 12f
-                        drawPath(contour, brush, alpha = intensity * 0.13f * (1f - f * 0.7f),
-                            style = Stroke(edgeStroke * 2f + blur * 2f * f))
-                    }
+            if (edgeBrush != null) {
+                edgeBlur.forEachIndexed { index, style ->
+                    val f = (12 - index) / 12f
+                    drawPath(contour, edgeBrush, alpha = intensity * 0.13f * (1f - f * 0.7f),
+                        style = style)
                 }
             }
             drawContent()
-            if (settings.edgeGradient && intensity > 0f) {
-                val brush = Brush.linearGradient(listOf(edgeStart, edgeEnd), start, end)
-                drawPath(contour, brush, alpha = intensity, style = Stroke(edgeStroke * 2f))
+            if (edgeBrush != null) {
+                drawPath(contour, edgeBrush, alpha = intensity, style = edgeStyle)
             }
-            if (fraction != null && length > 0f && progressAlpha > 0f) {
-                val track = SolidColor(foreground.copy(alpha = progressAlpha * 0.25f))
-                val active = when (settings.mediaProgress) {
-                    4 -> gradientWaveBrushes.firstOrNull() ?: SolidColor(progressFirst)
-                    5 -> Brush.horizontalGradient(listOf(progressFirst, progressSecond), left, right)
-                    else -> SolidColor(progressFirst)
-                }
+            if (fraction != null && active != null) {
                 val t = phase?.value ?: 0f
                 fun linePath(from: Float, to: Float, wave: Boolean): Path {
                     wavePath.reset()
@@ -368,11 +383,11 @@ internal fun nowBarMediaDecoration(
                 fun stroke(brush: Brush, from: Float, to: Float, wave: Boolean, glow: Boolean) {
                     if (to <= from) return
                     val path = linePath(from, to, wave)
-                    if (glow) for (i in 3 downTo 1) drawPath(path, brush,
-                        alpha = progressAlpha * 0.12f,
-                        style = Stroke(progressStroke + i.dp.toPx(), cap = StrokeCap.Round))
+                    if (glow) glowStyles.forEach { style ->
+                        drawPath(path, brush, alpha = progressAlpha * 0.12f, style = style)
+                    }
                     drawPath(path, brush, alpha = if (brush === track) 1f else progressAlpha,
-                        style = Stroke(progressStroke, cap = StrokeCap.Round))
+                        style = lineStyle)
                 }
                 when (settings.mediaProgress) {
                     3 -> {
@@ -417,12 +432,12 @@ internal fun nowBarMediaDecoration(
                         stroke(active, 0f, fraction, false, settings.progressGlow)
                     }
                     5 -> {
+                        val bands = spectrum.value
                         val count = (length / 4.dp.toPx()).toInt().coerceIn(12, 64)
                         for (i in 0 until count) {
                             val f = (i + 0.5f) / count
                             val x = left + length * f
                             val y = bottom(x)
-                            val bands = spectrum.value
                             val level = if (bands != null)
                                 bands[(f * bands.size).toInt().coerceIn(0, bands.lastIndex)]
                             else abs(sin(i * 1.37f + t) * cos(i * 0.29f - t * 0.5f))
