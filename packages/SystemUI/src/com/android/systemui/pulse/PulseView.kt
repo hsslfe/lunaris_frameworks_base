@@ -67,8 +67,8 @@ class PulseView @JvmOverloads constructor(
         renderer = PulseRenderer(context, settingsRepo)
         ownsRenderer = true
         engine = PulseEngine(context, settingsRepo) { processedHeights ->
-            renderer?.updateHeights(processedHeights)
-            postInvalidate()
+            // PulseEngine delivers on Main. onDraw already schedules the next frame.
+            if (isAttached && isRenderingAllowed) renderer?.updateHeights(processedHeights)
         }
     }
 
