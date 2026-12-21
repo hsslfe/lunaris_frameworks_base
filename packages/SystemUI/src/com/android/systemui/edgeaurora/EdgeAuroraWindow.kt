@@ -290,7 +290,6 @@ internal class EdgeAuroraWindow(
         if (root !== surface) return
         mainHandler.removeCallbacks(finishHide)
         surface.clearGlows()
-        surface.removeCallbacks(surface.frame)
         runCatching { wm.removeViewImmediate(surface) }
         root = null
         params = null
@@ -1155,16 +1154,42 @@ internal class EdgeAuroraWindow(
                     performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 }
         }
-        val frame =
-            object : Runnable {
-                override fun run() {
-                    if (isAttachedToWindow && glows.isNotEmpty()) {
-                        val enabled = ValueAnimator.areAnimatorsEnabled()
-                        if (enabled && glows.values.any { it.opacity > 0f }) invalidate()
-                        postDelayed(this, if (enabled) 33 else 250)
-                    }
+        private var surfaceVisible = false
+        private var framePending = false
+        private val frame = object : Runnable {
+            override fun run() {
+                framePending = false
+                if (needsMotionFrame()) {
+                    invalidate()
+                    scheduleMotion()
                 }
             }
+        }
+        private val scaleListener = ValueAnimator.DurationScaleChangeListener {
+            // Repaint the static pose or resume motion without polling duration scale.
+            postInvalidateOnAnimation()
+        }
+
+        private fun needsMotionFrame(): Boolean =
+            surfaceVisible && isAttachedToWindow && ValueAnimator.areAnimatorsEnabled() &&
+                glows.values.any { it.opacity > 0f } &&
+                glows.values.none { it.animator?.isRunning == true }
+
+        private fun scheduleMotion() {
+            // Fade animators already invalidate this entire surface at display cadence.
+            if (!framePending && needsMotionFrame()) framePending = postDelayed(frame, 33L)
+        }
+
+        private fun stopMotion() {
+            if (framePending) removeCallbacks(frame)
+            framePending = false
+        }
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            surfaceVisible = isVisible
+            if (isVisible) invalidate() else stopMotion()
+        }
 
         init {
             setWillNotDraw(false)
@@ -1196,13 +1221,14 @@ internal class EdgeAuroraWindow(
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             viewTreeObserver.addOnComputeInternalInsetsListener(this)
-            if (glows.isNotEmpty()) post(frame)
+            ValueAnimator.registerDurationScaleChangeListener(scaleListener)
             requestApplyInsets()
         }
 
         override fun onDetachedFromWindow() {
             updateBackHandler(false)
-            removeCallbacks(frame)
+            ValueAnimator.unregisterDurationScaleChangeListener(scaleListener)
+            surfaceVisible = false
             clearGlows()
             cancelGestures()
             viewTreeObserver.removeOnComputeInternalInsetsListener(this)
@@ -1210,7 +1236,6 @@ internal class EdgeAuroraWindow(
         }
 
         fun updateGlows(items: List<AuroraPayload>, deferEntrance: Boolean = false) {
-            val wasEmpty = glows.isEmpty()
             val ids = items.mapTo(mutableSetOf()) { it.id }
             glows.toMap().forEach { (id, glow) ->
                 if (id !in ids) setGlowVisible(id, glow, false)
@@ -1220,12 +1245,9 @@ internal class EdgeAuroraWindow(
                 glow.profile = payload.profile
                 setGlowVisible(payload.id, glow, true, deferEntrance)
             }
-            if (glows.isEmpty()) {
-                removeCallbacks(frame)
-            } else if (wasEmpty && isAttachedToWindow) {
-                removeCallbacks(frame)
-                post(frame)
-            }
+            if (glows.isEmpty()) stopMotion()
+            // A profile can change while its opacity stays at 1 or animations are disabled.
+            invalidate()
             removeIfHidden()
         }
 
@@ -1295,6 +1317,7 @@ internal class EdgeAuroraWindow(
         }
 
         fun clearGlows() {
+            stopMotion()
             glows.values.forEach { glow ->
                 val animator = glow.animator
                 glow.animator = null
@@ -1345,6 +1368,7 @@ internal class EdgeAuroraWindow(
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            scheduleMotion()
             val time =
                 if (ValueAnimator.areAnimatorsEnabled())
                     (SystemClock.uptimeMillis() % 3600000) / 1000f
