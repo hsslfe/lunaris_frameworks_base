@@ -10,11 +10,26 @@ import android.graphics.Color
 
 object BackArrowSettings {
     const val KEY = "lunaris_back_arrow"
+    const val BACKGROUND_OPACITY = "lunaris_back_arrow_background_opacity"
+    const val ORIGINAL_OPACITY = 80
     const val DEFAULT_SIZE = 100
     const val MIN_SIZE = 80
     const val MAX_SIZE = 130
 
     fun size(size: Int): Int = size.coerceIn(MIN_SIZE, MAX_SIZE)
+
+    // Midpoint of the glass gradient, including its optional accent wash.
+    fun glassOpacity(tinted: Boolean): Int = if (tinted) 47 else 20
+
+    fun defaultOpacity(options: ArrowOptions): Int {
+        val mono = options.style.tint(options.tint) == BackArrowTint.MONO
+        return when {
+            options.style == BackArrowStyle.GLASS -> glassOpacity(!mono)
+            options.style == BackArrowStyle.RING -> 100
+            mono -> 94
+            else -> 100
+        }
+    }
 }
 
 enum class BackArrowTint(val id: String) {

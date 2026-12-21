@@ -44,6 +44,16 @@ class BackArrowRenderer {
     private var rimColor = 0
     private var rimEnabled = false
     private var background = true
+    private var fillOpacity: Float? = null
+
+    fun setBackgroundOpacity(percent: Int?) {
+        fillOpacity = percent?.coerceIn(0, 100)?.div(100f)
+    }
+
+    private fun fillBubble(color: Int, alpha: Float) {
+        val opacity = fillOpacity
+        if (opacity == null) fill(color, alpha) else fill(color or Color.BLACK, alpha * opacity)
+    }
 
     fun configure(options: ArrowOptions, accent: Int, showBackground: Boolean) {
         indicatorColor = options.indicatorColor
@@ -93,7 +103,7 @@ class BackArrowRenderer {
         body(c, f, f.width)
         bubble(f.width, f.height, f.edgeRadius, f.farRadius)
         if (background) {
-            fill(p.bubble, f.alpha)
+            fillBubble(p.bubble, f.alpha)
             c.drawPath(path, paint)
             outline(c, f.alpha)
         }
@@ -122,11 +132,13 @@ class BackArrowRenderer {
         val alpha = min(1f, grow * 1.5f) * f.alpha
         c.translate(f.translation + max(f.width, 40f) / 2, 0f)
         if (background) {
-            fill(if (p.dark) 0x99140E10.toInt() else 0xC7FFFFFF.toInt(), alpha * (1f - arm))
+            val opacity = fillOpacity ?: 1f
+            fill(if (p.dark) 0x99140E10.toInt() else 0xC7FFFFFF.toInt(),
+                alpha * (1f - arm) * opacity)
             c.drawCircle(0f, 0f, radius, paint)
             stroke(if (p.dark) 0x3DFFFFFF else 0x2E000000, alpha, 2.6f)
             c.drawCircle(0f, 0f, radius, paint)
-            fill(p.accent, alpha * arm)
+            fill(p.accent, alpha * arm * opacity)
             c.drawCircle(0f, 0f, radius, paint)
             stroke(p.accent, alpha, 2.6f)
             rect.set(-radius, -radius, radius, radius)
@@ -156,7 +168,7 @@ class BackArrowRenderer {
         path.cubicTo(depth, half * .42f, 0f, half * .45f, 0f, half)
         // Fill closes implicitly. Keep the rim open along the display edge.
         if (background) {
-            fill(p.bubble, alpha)
+            fillBubble(p.bubble, alpha)
             c.drawPath(path, paint)
             outline(c, alpha)
         }
@@ -172,19 +184,29 @@ class BackArrowRenderer {
         body(c, f, w)
         bubble(w, h, f.edgeRadius, f.farRadius)
         if (background) {
-            fill(Color.BLACK, f.alpha)
+            // Keep the original glass at its native opacity. Fade its layers together
+            // below that point and add a solid backing above it, leaving the rim alone.
+            val native = BackArrowSettings.glassOpacity(p.tinted) / 100f
+            val opacity = fillOpacity ?: native
+            if (opacity > native) {
+                val backing = (opacity - native) / (1f - native)
+                fill(if (p.dark) BackArrowPalette.INK else Color.WHITE, f.alpha * backing)
+                c.drawPath(path, paint)
+            }
+            val glassAlpha = f.alpha * min(1f, opacity / native)
+            fill(Color.BLACK, glassAlpha)
             paint.shader = if (p.dark) glassOnDark else glassOnLight
-            shadow(8f, Color.BLACK, .4f * f.alpha, 3f)
+            shadow(8f, Color.BLACK, .4f * glassAlpha, 3f)
             c.drawPath(path, paint)
             paint.clearShadowLayer()
             if (p.tinted) {
-                fill(p.accent, .34f * f.alpha)
+                fill(p.accent, .34f * glassAlpha)
                 c.drawPath(path, paint)
             }
             c.save()
             c.clipPath(path)
             c.rotate(-17f, w * .4f, -h * .36f)
-            fill(Color.WHITE, .2f * f.alpha)
+            fill(Color.WHITE, .2f * glassAlpha)
             rect.set(w * .04f, -h * .51f, w * .76f, -h * .21f)
             c.drawOval(rect, paint)
             c.restore()
@@ -235,7 +257,7 @@ class BackArrowRenderer {
         body(c, f, w)
         bubble(w, h, min(f.edgeRadius, h / 2), h / 2)
         if (background) {
-            fill(p.bubble, f.alpha)
+            fillBubble(p.bubble, f.alpha)
             c.drawPath(path, paint)
             outline(c, f.alpha)
         }

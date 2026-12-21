@@ -21,6 +21,7 @@ import com.android.settingslib.backarrow.ArrowOptions
 import com.android.settingslib.backarrow.BackArrowFrame
 import com.android.settingslib.backarrow.BackArrowPalette
 import com.android.settingslib.backarrow.BackArrowRenderer
+import com.android.settingslib.backarrow.BackArrowSettings
 import com.android.systemui.res.R
 
 private const val TAG = "BackPanel"
@@ -68,6 +69,7 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     private val arm = AnimatedFloat("arm", .001f)
     private var darkBackdrop = true
     private var options: ArrowOptions? = null
+    private var fillOpacityPercent: Int? = null
     var pullDistance = 0f
     var committing = false
 
@@ -79,6 +81,12 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     fun setArrowOptions(value: String?) {
         options = value?.takeIf { it.isNotBlank() }?.let { ArrowOptions.parse(it) }
         refreshPalette()
+    }
+
+    fun setBackgroundOpacity(percent: Int?) {
+        fillOpacityPercent = percent?.coerceIn(0, 100)
+        renderer.setBackgroundOpacity(fillOpacityPercent)
+        invalidate()
     }
 
     fun refreshPalette() {
@@ -606,7 +614,8 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
                 )
 
         val finalBackgroundAlpha = if (showBackgroundEnabled) {
-            (255 * 0.8f * backgroundAlpha.pos).toInt()
+            val opacity = (fillOpacityPercent ?: BackArrowSettings.ORIGINAL_OPACITY) / 100f
+            (255 * opacity * backgroundAlpha.pos).toInt()
         } else {
             0
         }
