@@ -32,6 +32,9 @@ public final class ChargingSketchView extends View {
     private long mStart = SystemClock.uptimeMillis();
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF mOval = new RectF();
+    private final RectF mDestination = new RectF();
+    private final Runnable mNextFrame = this::invalidate;
+    private boolean mFramePending;
     private final List<Bitmap> mFrames = new ArrayList<>();
     private Bitmap mGlare;
     private SweepGradient mSweep;
@@ -100,7 +103,23 @@ public final class ChargingSketchView extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        cancelPendingFrame();
+        super.onDetachedFromWindow();
+    }
+
+    private void cancelPendingFrame() {
+        if (mFramePending) removeCallbacks(mNextFrame);
+        mFramePending = false;
+    }
+
+    private void scheduleFrame(long delayMs) {
+        mFramePending = postDelayed(mNextFrame, delayMs);
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
+        cancelPendingFrame();
         long t = SystemClock.uptimeMillis() - mStart;
         float w = getWidth();
         float h = getHeight();
@@ -115,8 +134,23 @@ public final class ChargingSketchView extends View {
         canvas.drawColor(0x8C000000);
         if (mKind == NOTHING) {
             drawNothing(canvas, t, w, h);
-        } else {
-            drawRing(canvas, t, w, h);
+            // The asynchronous loader invalidates the view when the frames are ready.
+            if (mFrames.size() > 1) scheduleFrame(FRAME_MS - t % FRAME_MS);
+            return;
+        }
+        drawRing(canvas, t, w, h);
+        if (mKind == MOTO && t >= 1200L) {
+            // Once the arc and number settle, only the bitmap and loop boundary change.
+            long end = mFrames.size() * FRAME_MS;
+            if (t < end) {
+                scheduleFrame(FRAME_MS - t % FRAME_MS);
+                return;
+            }
+            if (t <= end + 2400L) {
+                scheduleFrame(end + 2401L - t);
+                return;
+            }
+            mStart = SystemClock.uptimeMillis();
         }
         postInvalidateOnAnimation();
     }
@@ -125,12 +159,14 @@ public final class ChargingSketchView extends View {
         if (!mFrames.isEmpty()) {
             Bitmap b = mFrames.get((int) (t / FRAME_MS % mFrames.size()));
             float dh = b.getHeight() * w / b.getWidth();
-            canvas.drawBitmap(b, null, new RectF(0, (h - dh) / 2, w, (h + dh) / 2), null);
+            mDestination.set(0, (h - dh) / 2, w, (h + dh) / 2);
+            canvas.drawBitmap(b, null, mDestination, null);
         }
         if (mGlare != null) {
             float gw = mGlare.getWidth() * 2f;
             float gh = mGlare.getHeight() * 2f;
-            canvas.drawBitmap(mGlare, null, new RectF((w - gw) / 2, h - gh / 2, (w + gw) / 2, h + gh / 2), null);
+            mDestination.set((w - gw) / 2, h - gh / 2, (w + gw) / 2, h + gh / 2);
+            canvas.drawBitmap(mGlare, null, mDestination, null);
         }
     }
 
@@ -156,7 +192,8 @@ public final class ChargingSketchView extends View {
                 Bitmap b = mFrames.get((int) (t / FRAME_MS));
                 float dh = (h - cy - r);
                 float dw = b.getWidth() * dh / b.getHeight();
-                canvas.drawBitmap(b, null, new RectF(cx - dw / 2, cy + r, cx + dw / 2, h), null);
+                mDestination.set(cx - dw / 2, cy + r, cx + dw / 2, h);
+                canvas.drawBitmap(b, null, mDestination, null);
             }
         } else {
             if (mSweep == null) {
@@ -176,8 +213,5 @@ public final class ChargingSketchView extends View {
         mPaint.setTextSize(r * 0.5f);
         int shown = Math.round(mLevel * Math.min(1f, t / 1200f));
         canvas.drawText(shown + "%", cx, cy + r * 0.18f, mPaint);
-        if (moto && t > mFrames.size() * FRAME_MS + 2400) {
-            mStart = SystemClock.uptimeMillis();
-        }
     }
 }
