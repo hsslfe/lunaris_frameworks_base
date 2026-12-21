@@ -25,6 +25,7 @@ internal class NeonStyleRenderer(
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
+        maskFilter = BlurMaskFilter(12f, BlurMaskFilter.Blur.NORMAL)
     }
 
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -80,7 +81,6 @@ internal class NeonStyleRenderer(
             corePaint.color = Color.argb(255, 255, 255, 255)
 
             glowPaint.color = Color.argb(180, r, g, b)
-            glowPaint.maskFilter = BlurMaskFilter(12f, BlurMaskFilter.Blur.NORMAL)
         }
     }
 
