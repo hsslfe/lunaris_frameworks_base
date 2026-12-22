@@ -123,6 +123,8 @@ constructor(
     private val samplingExecutor = Executors.newSingleThreadExecutor()
 
     // Screen attributes
+    private var basePanelWidth = 0
+    private var basePanelHeight = 0
     private lateinit var layoutParams: WindowManager.LayoutParams
     private val displaySize = Point()
 
@@ -621,7 +623,7 @@ constructor(
 
     private fun setVerticalTranslation(yOffset: Float) {
         val yTranslation = abs(yOffset)
-        val maxYOffset = (mView.height - params.entryIndicator.backgroundDimens.height) / 2f
+        val maxYOffset = (basePanelHeight - params.entryIndicator.backgroundDimens.height) / 2f
         val rubberbandAmount = 15f
         val yProgress = MathUtils.saturate(yTranslation / (maxYOffset * rubberbandAmount))
         val yPosition =
@@ -745,13 +747,15 @@ constructor(
     }
 
     override fun setLayoutParams(layoutParams: WindowManager.LayoutParams) {
+        basePanelWidth = layoutParams.width
+        basePanelHeight = layoutParams.height
         this.layoutParams = layoutParams
         windowManager.addView(mView, layoutParams)
     }
 
     override fun setLongSwipeEnabled(enabled: Boolean) {
         longSwipeThreshold = if (enabled) MathUtils.min(
-            displaySize.x * 0.5f, layoutParams.width * 2.5f) else 0.0f
+            displaySize.x * 0.5f, basePanelWidth * 2.5f) else 0.0f
         isLongSwipeEnabled = longSwipeThreshold > 0
         setTriggerLongSwipe(isLongSwipeEnabled && triggerLongSwipe)
     }
@@ -843,6 +847,14 @@ constructor(
     }
 
     private fun updateYStartPosition(touchY: Float) {
+        // Reserve drawing room before the normal drag-slop layout update. Keep gesture
+        // thresholds and vertical travel based on the original panel dimensions.
+        val wave = mView.waveOptions
+        layoutParams.width = basePanelWidth * max(100, wave?.waveWidth ?: 100) / 100
+        val extraHeight = max(0, (wave?.waveHeight ?: 100) - 100)
+        // At full pull the unscaled wave extends 82 dp in each direction.
+        layoutParams.height = basePanelHeight +
+            (164f * resources.displayMetrics.density * extraHeight / 100f).toInt()
         var yPosition = touchY - params.fingerOffset
         yPosition = max(yPosition, params.minArrowYPosition.toFloat())
         yPosition -= layoutParams.height / 2.0f

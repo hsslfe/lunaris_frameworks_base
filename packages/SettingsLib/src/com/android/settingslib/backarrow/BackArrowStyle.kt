@@ -12,6 +12,8 @@ object BackArrowSettings {
     const val KEY = "lunaris_back_arrow"
     const val BACKGROUND_OPACITY = "lunaris_back_arrow_background_opacity"
     const val ORIGINAL_OPACITY = 80
+    const val MIN_WAVE = 50
+    const val MAX_WAVE = 180
     const val DEFAULT_SIZE = 100
     const val MIN_SIZE = 80
     const val MAX_SIZE = 130
@@ -178,18 +180,25 @@ data class ArrowOptions(
     val speed: Int = 100,
     val width: Int = 2, // half-dp units
     val indicatorColor: Int? = null,
+    val waveHeight: Int = 100,
+    val waveWidth: Int = 100,
 ) {
     fun encode(): String {
         // Preserve the original seven fields byte-for-byte for Automatic.
         val base = listOf(style.id, tint.id, size, rim.name, color ?: "accent", width, speed)
             .joinToString(":")
+        if (waveHeight != 100 || waveWidth != 100) {
+            return "$base:${indicatorColor ?: "auto"}:$waveHeight:$waveWidth"
+        }
         return if (indicatorColor == null) base else "$base:$indicatorColor"
     }
 
     companion object {
         fun parse(raw: String?): ArrowOptions {
-            val fields = raw?.split(':', limit = 9) ?: return ArrowOptions()
-            if (fields.size !in 7..8) return ArrowOptions()
+            val fields = raw?.split(':', limit = 11) ?: return ArrowOptions()
+            if (fields.size !in 7..8 && fields.size != 10) return ArrowOptions()
+            fun wavePercent(index: Int) = fields.getOrNull(index)?.toIntOrNull()
+                ?.coerceIn(BackArrowSettings.MIN_WAVE, BackArrowSettings.MAX_WAVE) ?: 100
             return ArrowOptions(
                 BackArrowStyle.of(fields[0]),
                 BackArrowTint.of(fields[1]),
@@ -199,6 +208,8 @@ data class ArrowOptions(
                 fields[6].toIntOrNull()?.takeIf { it == 80 || it == 120 } ?: 100,
                 (fields[5].toIntOrNull() ?: 2).coerceIn(1, 8),
                 indicatorColor = fields.getOrNull(7)?.toIntOrNull()?.or(Color.BLACK),
+                waveHeight = wavePercent(8),
+                waveWidth = wavePercent(9),
             )
         }
     }

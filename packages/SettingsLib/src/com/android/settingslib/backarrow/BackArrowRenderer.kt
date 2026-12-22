@@ -55,7 +55,23 @@ class BackArrowRenderer {
         if (opacity == null) fill(color, alpha) else fill(color or Color.BLACK, alpha * opacity)
     }
 
+    private var arrowScale = 1f
+    private var waveHeight = 1f
+    private var waveWidth = 1f
+
+    fun setGeometry(options: ArrowOptions) {
+        arrowScale = options.size / 100f
+        waveHeight = options.waveHeight / 100f
+        waveWidth = options.waveWidth / 100f
+    }
+
+    // Each style draws its indicator last. The caller restores the canvas after draw().
+    private fun scaleIndicator(c: Canvas, center: Float) {
+        if (arrowScale != 1f) c.scale(arrowScale, arrowScale, center, 0f)
+    }
+
     fun configure(options: ArrowOptions, accent: Int, showBackground: Boolean) {
+        setGeometry(options)
         indicatorColor = options.indicatorColor
         background = showBackground
         rimEnabled = showBackground && options.rim != Rim.OFF
@@ -108,6 +124,7 @@ class BackArrowRenderer {
             outline(c, f.alpha)
         }
         stroke(indicatorColor ?: (if (background) p.on else p.line), min(f.arrowAlpha, f.alpha), 4f, false)
+        scaleIndicator(c, f.width / 2)
         chevron(f.width / 2, f.arrowLength, f.arrowHeight, tip, if (f.twin) 8f else 0f)
         c.drawPath(path, paint)
     }
@@ -121,6 +138,7 @@ class BackArrowRenderer {
         c.scale(f.scale, f.scale)
         stroke(ink, alpha, 2.6f)
         if (ink == Color.WHITE) shadow(2.4f, Color.BLACK, .5f * alpha)
+        scaleIndicator(c, 0f)
         chevron(0f, .6f + 8.4f * bend, 10f + 1.5f * f.arm, tip, if (f.twin) 6f else 0f)
         c.drawPath(path, paint)
     }
@@ -150,6 +168,7 @@ class BackArrowRenderer {
             }
         }
         stroke(indicatorColor ?: p.mono, alpha * (1f - arm), 2.6f)
+        scaleIndicator(c, 0f)
         chevron(0f, 6.4f, 7f, tip, if (f.twin) 5f else 0f)
         c.drawPath(path, paint)
         stroke(indicatorColor ?: (if (background) p.onAccent else p.line), alpha * arm, 2.6f)
@@ -159,8 +178,9 @@ class BackArrowRenderer {
     private fun wave(c: Canvas, f: BackArrowFrame, p: BackArrowPalette, tip: Boolean) {
         val keep = 1f - f.out * f.out
         val swell = 10f * (1f - exp(-f.pull / 90f))
-        val depth = ((f.translation + f.width) * .74f + swell) * keep * f.scale
-        val half = 64f + 18f * sat(f.pull / 200f)
+        val reach = ((f.translation + f.width) * .74f + swell) * keep * f.scale
+        val depth = reach * waveWidth
+        val half = (64f + 18f * sat(f.pull / 200f)) * waveHeight
         val alpha = if (f.out > 0f) keep else f.alpha
         path.rewind()
         path.moveTo(0f, -half)
@@ -172,8 +192,10 @@ class BackArrowRenderer {
             c.drawPath(path, paint)
             outline(c, alpha)
         }
-        stroke(indicatorColor ?: (if (background) p.on else p.line), alpha * min(f.arrowAlpha, sat((depth - 18f) / 14f)), 2.4f)
-        chevron(depth * .48f, 5.2f, 6.2f, tip, if (f.twin) 5f else 0f)
+        stroke(indicatorColor ?: (if (background) p.on else p.line), alpha * min(f.arrowAlpha, sat((reach - 18f) / 14f)), 2.4f)
+        val center = depth * .48f
+        scaleIndicator(c, center)
+        chevron(center, 5.2f, 6.2f, tip, if (f.twin) 5f else 0f)
         c.drawPath(path, paint)
     }
 
@@ -218,6 +240,7 @@ class BackArrowRenderer {
             outline(c, f.alpha)
         }
         stroke(indicatorColor ?: (if (p.dark) Color.WHITE else BackArrowPalette.INK), min(f.arrowAlpha, f.alpha), 2.6f)
+        scaleIndicator(c, w / 2)
         chevron(w / 2, f.arrowLength, f.arrowHeight, tip, if (f.twin) 6f else 0f)
         c.drawPath(path, paint)
     }
@@ -230,6 +253,7 @@ class BackArrowRenderer {
         val halo = alpha * (.35f + .25f * arm)
         c.translate(f.translation + f.width / 2 + 1f, 0f)
         c.scale(f.scale, f.scale)
+        scaleIndicator(c, 0f)
         chevron(0f, 1.5f + 7.5f * sat(max(arm, grow * .5f)), 10f, tip, if (f.twin) 7f else 0f)
         stroke(ink, halo, 5f)
         shadow(6f + 11f * arm, ink, halo)
@@ -262,6 +286,7 @@ class BackArrowRenderer {
             outline(c, f.alpha)
         }
         if (w < 34f) return
+        scaleIndicator(c, w / 2)
         val head = if (tip) 15f else w - 15f
         val wing = if (tip) 6f else -6f
         path.rewind()
@@ -289,6 +314,7 @@ class BackArrowRenderer {
         c.translate(f.translation + f.width / 2, 0f)
         c.scale(f.scale, f.scale)
         path.rewind()
+        scaleIndicator(c, 0f)
         path.moveTo(front, 0f)
         path.lineTo(-front, -half)
         path.lineTo(-front, half)
@@ -316,6 +342,7 @@ class BackArrowRenderer {
         val step = if (tip) length / 3 else -length / 3
         val alpha = min(f.arrowAlpha, f.alpha)
         path.rewind()
+        scaleIndicator(c, centre)
         trail(front, step, half)
         if (f.twin) trail(front + if (tip) -6f else 6f, step, half)
         fill(ink, alpha)
