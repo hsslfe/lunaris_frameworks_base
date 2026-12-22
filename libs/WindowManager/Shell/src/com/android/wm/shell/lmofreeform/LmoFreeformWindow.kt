@@ -46,6 +46,7 @@ import android.window.WindowContainerTransaction
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.common.DisplayLayout
 import com.android.wm.shell.lmofreeform.LmoFreeformController.Action
+import com.android.wm.shell.lmofreeform.LmoFreeformController.Companion.NO_KEYBOARD
 import com.android.wm.shell.shared.TransitionUtil
 import com.android.wm.shell.transition.Transitions
 import kotlin.math.abs
@@ -88,7 +89,10 @@ class LmoFreeformWindow(
     private var pivotY = 0.5f
     private var moveStartLeft = 0f
     private var moveStartTop = 0f
+    private var keyboardTop = NO_KEYBOARD
+    private var moving = false
     private var resizing = false
+    private var resizeLift = 0
     private var resizeAnchorRight = false
     private var resizeKeepsContent = true
     private var arcsHighlighted = false
@@ -109,6 +113,9 @@ class LmoFreeformWindow(
 
     val topLeafTaskId: Int
         get() = leaves.lastOrNull()?.taskId ?: INVALID_TASK_ID
+
+    val isFocused: Boolean
+        get() = leaves.any { it.isFocused }
 
     val canInteract: Boolean
         get() = state == State.OPEN
@@ -159,23 +166,79 @@ class LmoFreeformWindow(
         densityDpi = (baseDensity / scale).roundToInt().coerceAtLeast(MIN_DENSITY_DPI)
 
         referenceSize = min(size.x, size.y).coerceAtLeast(1)
-        contentWidth = size.x
-        contentHeight = size.y
 
-        val stable = windowArea(layout)
-        val left: Int
-        val top: Int
-        if (displayWidth > displayHeight) {
-            left = stable.left + SIDE_MARGIN_PX
-            top = stable.centerY() - size.y / 2
-        } else {
-            left = (displayWidth - size.x) / 2
-            top = displayHeight / 2 - displayHeight / 8 - size.y / 2
+        if (!restorePlacement(layout)) {
+            val stable = windowArea(layout)
+            val left: Int
+            val top: Int
+            if (displayWidth > displayHeight) {
+                left = stable.left + SIDE_MARGIN_PX
+                top = stable.centerY() - size.y / 2
+            } else {
+                left = (displayWidth - size.x) / 2
+                top = displayHeight / 2 - displayHeight / 8 - size.y / 2
+            }
+            placement.set(left, top, left + size.x, top + size.y)
+            clampInto(placement, stable)
         }
-        placement.set(left, top, left + size.x, top + size.y)
-        clampInto(placement, stable)
         normalPlacement.set(placement)
-        bounds.set(placement)
+        applyContentBounds(contentBounds(normalizedContent(), layout))
+    }
+
+    private fun restorePlacement(layout: DisplayLayout): Boolean {
+        if (request.isSidebarAllApps) return false
+        val area = windowArea(layout)
+        if (area.isEmpty) return false
+        val saved = controller.placements.load(request, layout) ?: return false
+        val ratio = (saved.width() / saved.height()).coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+        val wanted = max(
+            sqrt(saved.width() * saved.height()), displaySize(layout) * NORMAL_MIN_SIZE
+        )
+        val size = fitSize(wanted, ratio, area)
+        val left = (saved.centerX() - size.x / 2f).roundToInt()
+        val top = saved.top.roundToInt()
+        placement.set(left, top, left + size.x, top + size.y)
+        clampInto(placement, area)
+        return true
+    }
+
+    private fun rememberPlacement() {
+        if (request.isSidebarAllApps || isMini) return
+        val layout = controller.displayLayout() ?: return
+        controller.placements.save(request, layout, normalPlacement)
+    }
+
+    private fun normalizedContent(): Rect {
+        val scale = min(placement.width(), placement.height()).toFloat() / referenceSize
+        return Rect(
+            0, 0,
+            (placement.width() / scale).roundToInt().coerceAtLeast(1),
+            (placement.height() / scale).roundToInt().coerceAtLeast(1)
+        )
+    }
+
+    private fun contentBounds(
+        content: Rect,
+        layout: DisplayLayout? = controller.displayLayout(),
+    ): Rect {
+        val next = Rect(0, 0, content.width(), content.height())
+        next.offsetTo(placement.left, placement.top)
+        if (next.width() != placement.width() || next.height() != placement.height()) {
+            val area = controller.stableBounds(layout)
+            if (keyboardTop != NO_KEYBOARD && !isMini) {
+                val covered = placement.bottom - keyboardTop
+                if (covered > 0) {
+                    val coveredContent = covered * next.height() / placement.height().toFloat()
+                    next.offsetTo(
+                        next.left, keyboardTop + coveredContent.roundToInt() - next.height()
+                    )
+                } else {
+                    area.bottom = min(area.bottom, keyboardTop)
+                }
+            }
+            clampInto(next, area)
+        }
+        return next
     }
 
     private fun defaultSize(displayWidth: Int, displayHeight: Int): Point {
@@ -224,6 +287,7 @@ class LmoFreeformWindow(
         val index = leaves.indexOfFirst { it.taskId == taskInfo.taskId }
         if (index >= 0) leaves[index] = taskInfo
         updateAppearance()
+        controller.onWindowFocusChanged(this)
     }
 
     override fun onBackPressedOnTaskRoot(taskInfo: RunningTaskInfo) {
@@ -357,6 +421,7 @@ class LmoFreeformWindow(
             WindowContainerTransaction().setTaskForceExcludedFromRecents(taskInfo.token, true)
         )
         updateAppearance()
+        controller.onWindowFocusChanged(this)
         if (state == State.OPEN) motion.wake()
     }
 
@@ -387,7 +452,10 @@ class LmoFreeformWindow(
         when (action) {
             Action.OPEN -> if (state == State.OPENING) {
                 state = if (leaves.isEmpty()) State.CLOSING else State.OPEN
-                if (state == State.OPEN) updateArcs()
+                if (state == State.OPEN) {
+                    updateArcs()
+                    avoidKeyboard()
+                }
                 deleteRootIfIdle()
             }
             Action.BOUNDS -> {
@@ -519,6 +587,7 @@ class LmoFreeformWindow(
         motion.scale.target = 1f
         motion.alpha.target = 1f
         updateArcs()
+        avoidKeyboard()
         playOpening(leash, info, startT, finishT, finishCallback)
     }
 
@@ -937,6 +1006,7 @@ class LmoFreeformWindow(
         if (!canInteract) return
         cancelAnimation()
         settleScale()
+        moving = true
         moveStartLeft = motion.left.value
         moveStartTop = motion.top.value
     }
@@ -949,6 +1019,7 @@ class LmoFreeformWindow(
     }
 
     fun endMove(velocityX: Float, velocityY: Float) {
+        moving = false
         if (!canInteract) return
         val left = motion.left.value + velocityX * FLING_SECONDS
         val top = motion.top.value + velocityY * FLING_SECONDS
@@ -958,6 +1029,8 @@ class LmoFreeformWindow(
         } else {
             clampInto(placement, windowArea())
             normalPlacement.set(placement)
+            rememberPlacement()
+            liftAboveKeyboard()
         }
         motion.left.velocity = velocityX
         motion.top.velocity = velocityY
@@ -970,6 +1043,11 @@ class LmoFreeformWindow(
         settleScale()
         decor?.dismissMenu()
         resizing = true
+        resizeLift = if (isMini || placement.top == normalPlacement.top) {
+            0
+        } else {
+            normalPlacement.top - motion.top.value.roundToInt()
+        }
         resizeAnchorRight = anchorRight
         resizeKeepsContent = true
         val left = motion.left.value.roundToInt()
@@ -1029,8 +1107,11 @@ class LmoFreeformWindow(
         if (isMini) {
             snapMiniToEdge()
         } else {
-            clampInto(placement, area)
             normalPlacement.set(placement)
+            normalPlacement.offset(0, resizeLift)
+            clampInto(normalPlacement, area)
+            rememberPlacement()
+            liftAboveKeyboard()
         }
         highlightArcs()
         settle(keepContent = resizeKeepsContent)
@@ -1054,10 +1135,55 @@ class LmoFreeformWindow(
         placement.set(left, top, left + size.x, top + size.y)
         clampInto(placement, area)
         normalPlacement.set(placement)
+        liftAboveKeyboard()
         updateMiniChrome()
         highlightArcs()
         settle()
         controller.focusTask(topLeafTaskId)
+    }
+
+    fun onKeyboardChanged(top: Int) {
+        if (keyboardTop == top) return
+        keyboardTop = top
+        avoidKeyboard()
+    }
+
+    private fun avoidKeyboard() {
+        if (!canInteract || isMini || moving || resizing) return
+        val previousTop = placement.top
+        liftAboveKeyboard()
+        if (placement.top != previousTop) {
+            decor?.dismissMenu()
+            if (placement.top < previousTop) {
+                motion.top.configure(KEYBOARD_SHOW_RESPONSE, KEYBOARD_SHOW_DAMPING)
+            } else {
+                motion.top.configure(KEYBOARD_HIDE_RESPONSE, 1f)
+            }
+            motion.top.target = placement.top.toFloat()
+            motion.wake()
+        }
+        commitBounds(keepContent = true)
+    }
+
+    private fun liftAboveKeyboard() {
+        if (isMini) return
+        placement.set(normalPlacement)
+        if (keyboardTop == NO_KEYBOARD) return
+        val area = areaAboveKeyboard()
+        if (placement.bottom <= area.bottom) return
+        placement.offsetTo(
+            placement.left,
+            max(area.top, area.bottom - placement.height()).coerceAtMost(placement.top)
+        )
+    }
+
+    private fun areaAboveKeyboard(): Rect {
+        val area = windowArea()
+        if (keyboardTop != NO_KEYBOARD) {
+            val margin = dp(WINDOW_MARGIN_DP).roundToInt()
+            area.bottom = min(area.bottom, keyboardTop - margin).coerceAtLeast(area.top)
+        }
+        return area
     }
 
     private fun settleScale() {
@@ -1088,19 +1214,7 @@ class LmoFreeformWindow(
         if (state != State.OPEN) return
         val root = rootInfo ?: return
         val current = pendingBounds ?: bounds
-        val next = Rect(0, 0, current.width(), current.height())
-        if (!keepContent) {
-            val scale = min(placement.width(), placement.height()).toFloat() / referenceSize
-            next.set(
-                0, 0,
-                (placement.width() / scale).roundToInt().coerceAtLeast(1),
-                (placement.height() / scale).roundToInt().coerceAtLeast(1)
-            )
-        }
-        next.offsetTo(placement.left, placement.top)
-        if (next.width() != placement.width() || next.height() != placement.height()) {
-            clampInto(next, controller.stableBounds())
-        }
+        val next = contentBounds(if (keepContent) current else normalizedContent())
         if (next == current) {
             if (pendingBounds == null) hideVeil()
             return
@@ -1131,8 +1245,8 @@ class LmoFreeformWindow(
         )
     }
 
-    private fun displaySize(): Float {
-        val display = controller.displayLayout() ?: return referenceSize.toFloat()
+    private fun displaySize(layout: DisplayLayout? = controller.displayLayout()): Float {
+        val display = layout ?: return referenceSize.toFloat()
         return sqrt(display.width().toFloat() * display.height())
     }
 
@@ -1144,7 +1258,7 @@ class LmoFreeformWindow(
     }
 
     private fun snapMiniToEdge() {
-        val area = windowArea()
+        val area = areaAboveKeyboard()
         val ring = dp(LmoFreeformDecor.MINI_RING_DP).roundToInt()
         area.inset(ring, ring)
         val left = if (placement.centerX() < area.centerX()) {
@@ -1275,6 +1389,8 @@ class LmoFreeformWindow(
         if (!canInteract || !canMinimize) return
         val root = rootInfo ?: return
         state = State.MINIMIZED
+        keyboardTop = NO_KEYBOARD
+        liftAboveKeyboard()
         decor?.dismissMenu()
         controller.startTransition(
             TRANSIT_TO_BACK,
@@ -1289,6 +1405,7 @@ class LmoFreeformWindow(
         cancelAnimation()
         minimizedIcon?.remove()
         minimizedIcon = null
+        moving = false
         state = State.OPEN
         controller.startTransition(
             TRANSIT_TO_FRONT,
@@ -1297,6 +1414,7 @@ class LmoFreeformWindow(
                 .reorder(root.token, true),
             this, Action.RESTORE
         )
+        commitBounds(keepContent = true)
         controller.focusTask(topLeafTaskId)
     }
 
@@ -1393,7 +1511,9 @@ class LmoFreeformWindow(
         val root = rootInfo ?: return
         if (state != State.OPEN && state != State.MINIMIZED) return
         cancelAnimation()
+        moving = false
         resizing = false
+        keyboardTop = NO_KEYBOARD
         val size = defaultSize(layout.width(), layout.height())
         val oldLayout = controller.displayLayout()
         val oldWidth = oldLayout?.width()?.coerceAtLeast(1) ?: layout.width()
@@ -1403,12 +1523,14 @@ class LmoFreeformWindow(
         val left = (centerX - size.x / 2f).roundToInt()
         val top = (centerY - size.y / 2f).roundToInt()
         referenceSize = min(size.x, size.y).coerceAtLeast(1)
-        placement.set(left, top, left + size.x, top + size.y)
-        clampInto(placement, windowArea(layout))
+        if (!restorePlacement(layout)) {
+            placement.set(left, top, left + size.x, top + size.y)
+            clampInto(placement, windowArea(layout))
+        }
         normalPlacement.set(placement)
         pendingBounds = null
-        applyContentBounds(placement)
         isMini = false
+        applyContentBounds(contentBounds(normalizedContent(), layout))
         updateMiniChrome()
         motion.veil.snapTo(0f)
         resetToPlacement()
@@ -1427,6 +1549,7 @@ class LmoFreeformWindow(
         decor = next
         old?.release()
         updateAppearance()
+        moving = false
         if (state == State.OPEN) {
             if (resizing) endResize() else settle()
         } else {
@@ -1530,6 +1653,9 @@ class LmoFreeformWindow(
         const val MINIMIZE_RESPONSE = 0.32f
         const val SETTLE_RESPONSE = 0.36f
         const val SETTLE_DAMPING = 0.8f
+        const val KEYBOARD_SHOW_RESPONSE = 0.34f
+        const val KEYBOARD_SHOW_DAMPING = 0.86f
+        const val KEYBOARD_HIDE_RESPONSE = 0.46f
         const val FOLLOW_RESPONSE = 0.16f
         const val PRESS_RESPONSE = 0.22f
         const val ARC_HIGHLIGHT_MS = 1200L
