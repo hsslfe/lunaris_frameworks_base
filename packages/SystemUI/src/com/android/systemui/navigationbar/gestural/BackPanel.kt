@@ -21,6 +21,7 @@ import com.android.settingslib.backarrow.BackArrowFrame
 import com.android.settingslib.backarrow.BackArrowPalette
 import com.android.settingslib.backarrow.BackArrowRenderer
 import com.android.settingslib.backarrow.BackArrowSettings
+import com.android.settingslib.backarrow.BackArrowStyle
 import com.android.systemui.res.R
 
 private const val TAG = "BackPanel"
@@ -62,6 +63,9 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     private val arm = AnimatedFloat("arm", .001f)
     private var darkBackdrop = true
     private var options: ArrowOptions? = null
+    val waveOptions: ArrowOptions?
+        get() = options?.takeIf { it.style == BackArrowStyle.WAVE }
+
     private var fillOpacityPercent: Int? = null
     var pullDistance = 0f
     var committing = false
@@ -551,7 +555,6 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
 
     private fun drawStyled(canvas: Canvas, selected: ArrowOptions) {
         val dp = resources.displayMetrics.density
-        val unit = dp * selected.size / 100f
         frame.translation = horizontalTranslation.pos / dp
         frame.scale = scale.pos
         frame.arrowLength = arrowLength.pos / dp
@@ -565,12 +568,12 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
         frame.arm = arm.pos.coerceIn(0f, 1f)
         frame.pull = pullDistance / dp
         frame.out = if (committing) 1f - frame.alpha else 0f
-        frame.room = width / unit
+        frame.room = width / dp
         frame.twin = triggerLongSwipe
         canvas.save()
         if (!isLeftPanel) canvas.scale(-1f, 1f, width / 2f, 0f)
         canvas.translate(0f, height * .5f + verticalTranslation.pos)
-        canvas.scale(unit, unit)
+        canvas.scale(dp, dp)
         renderer.draw(canvas, selected.style, frame, palette, arrowsPointLeft.xor(isLeftPanel))
         canvas.restore()
     }
