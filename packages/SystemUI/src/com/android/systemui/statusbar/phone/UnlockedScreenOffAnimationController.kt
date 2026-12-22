@@ -3,10 +3,8 @@ package com.android.systemui.statusbar.phone
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.app.ActivityManager
 import android.content.Context
 import android.database.ContentObserver
-import android.hardware.display.AmbientDisplayConfiguration
 import android.os.Handler
 import android.os.PowerManager
 import android.provider.Settings
@@ -52,6 +50,7 @@ import javax.inject.Inject
  * visible, because the transition to KEYGUARD causes brief jank.
  */
 private const val ANIMATE_IN_KEYGUARD_DELAY = 600L
+private const val PENDING_LOCK_FALLBACK_DELAY = 900L
 
 /** Duration for the light reveal portion of the animation. */
 private const val LIGHT_REVEAL_ANIMATION_DURATION = 500L
@@ -171,6 +170,12 @@ constructor(
             lightRevealAnimator.start()
         }
 
+    private val pendingLockFallback = Runnable {
+        if (!powerManager.isInteractive(Display.DEFAULT_DISPLAY)) {
+            keyguardViewMediatorLazy.get().maybeHandlePendingLock()
+        }
+    }
+
     private val animatorDurationScaleObserver =
         object : ContentObserver(null) {
             override fun onChange(selfChange: Boolean) {
@@ -203,10 +208,7 @@ constructor(
             fixScale(globalSettings.getFloat(Settings.Global.ANIMATOR_DURATION_SCALE, 1f))
     }
 
-    // Screen-off peek can finish without running the keyguard animation's pending-lock callback.
-    override fun shouldDelayKeyguardShow(): Boolean =
-        shouldPlayAnimation() &&
-            AmbientDisplayConfiguration(context).alwaysOnEnabled(ActivityManager.getCurrentUser())
+    override fun shouldDelayKeyguardShow(): Boolean = shouldPlayAnimation()
 
     override fun isKeyguardShowDelayed(): Boolean = isAnimationPlaying()
 
@@ -361,6 +363,10 @@ constructor(
                         // Show AOD. That'll cause the KeyguardVisibilityHelper to call
                         // #animateInKeyguard.
                         shadeLockscreenInteractorLazy.get().showAodUi()
+                        handler.postDelayed(
+                            pendingLockFallback,
+                            (PENDING_LOCK_FALLBACK_DELAY * animatorDurationScale).toLong(),
+                        )
                     }
                 },
                 (ANIMATE_IN_KEYGUARD_DELAY * animatorDurationScale).toLong(),
