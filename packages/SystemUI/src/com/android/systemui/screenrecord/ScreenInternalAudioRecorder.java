@@ -39,6 +39,8 @@ public class ScreenInternalAudioRecorder {
     private static String TAG = "ScreenAudioRecorder";
     private static final int TIMEOUT = 500;
     private static final float MIC_VOLUME_SCALE = 1.4f;
+    private static final int RESUME_GAP_MS = 30;
+    private static final int BYTES_PER_FRAME = 2;
     private AudioRecord mAudioRecord;
     private AudioRecord mAudioRecordMic;
     private Config mConfig = new Config();
@@ -50,6 +52,11 @@ public class ScreenInternalAudioRecorder {
     private MediaMuxer mMuxer;
     private boolean mMic;
     private boolean mStarted;
+
+    private final Object mPauseLock = new Object();
+    private boolean mPauseRequested;
+    private long mPauseChangedNs;
+    private boolean mEncodingPaused;
 
     private int mTrackId = -1;
 
@@ -198,7 +205,7 @@ public class ScreenInternalAudioRecorder {
                             ", shorts mic: " + readShortsMic);
                     break;
                 }
-                encode(buffer, readBytes);
+                encodeUnlessPaused(buffer, readBytes);
             }
             endStream();
         });
@@ -231,8 +238,32 @@ public class ScreenInternalAudioRecorder {
         }
     }
 
-    private void encode(byte[] buffer, int readBytes) {
-        int offset = 0;
+    private void encodeUnlessPaused(byte[] buffer, int readBytes) {
+        final boolean paused;
+        final long changedNs;
+        synchronized (mPauseLock) {
+            paused = mPauseRequested;
+            changedNs = mPauseChangedNs;
+        }
+        if (paused == mEncodingPaused) {
+            if (!paused) encode(buffer, 0, readBytes);
+            return;
+        }
+        mEncodingPaused = paused;
+        long framesSinceChange = (System.nanoTime() - changedNs) * mConfig.sampleRate
+                / 1_000_000_000L;
+        int bytesSinceChange = (int) Math.min(framesSinceChange * BYTES_PER_FRAME, readBytes);
+        int bytesBeforeChange = readBytes - bytesSinceChange;
+        if (paused) {
+            encode(buffer, 0, bytesBeforeChange);
+        } else {
+            byte[] gap = new byte[mConfig.sampleRate * RESUME_GAP_MS / 1000 * BYTES_PER_FRAME];
+            encode(gap, 0, gap.length);
+            encode(buffer, bytesBeforeChange, bytesSinceChange);
+        }
+    }
+
+    private void encode(byte[] buffer, int offset, int readBytes) {
         while (readBytes > 0) {
             int totalBytesRead = 0;
             int bufferIndex = mCodec.dequeueInputBuffer(TIMEOUT);
@@ -306,6 +337,21 @@ public class ScreenInternalAudioRecorder {
             throw new IllegalStateException("Audio recording failed to start");
         }
         mThread.start();
+    }
+
+    public void pause() {
+        setPaused(true);
+    }
+
+    public void resume() {
+        setPaused(false);
+    }
+
+    private void setPaused(boolean paused) {
+        synchronized (mPauseLock) {
+            mPauseRequested = paused;
+            mPauseChangedNs = System.nanoTime();
+        }
     }
 
     /**

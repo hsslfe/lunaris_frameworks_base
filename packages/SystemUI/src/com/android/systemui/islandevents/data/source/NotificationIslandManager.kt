@@ -308,6 +308,7 @@ constructor(
                     sbn.isOngoing &&
                         !isMedia &&
                         liveType == null &&
+                        pkg != context.packageName &&
                         "audio_recording" !in disabledTypes
                 ) {
                     val customView = if (isKnownRecorder) inflateCustomView(sbn) else null

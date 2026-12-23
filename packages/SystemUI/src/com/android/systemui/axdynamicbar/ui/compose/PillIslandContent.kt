@@ -291,7 +291,9 @@ private fun AospChipPillIcon(
         }
     }
 
-    val isScreenRec = event.active.key == "ScreenRecord"
+    val isScreenRec =
+        event.active.key == "ScreenRecord" &&
+            event.active.content !is OngoingActivityChipModel.Content.Text
     when {
         !animated -> iconContent()
         isCall -> {
@@ -1244,7 +1246,12 @@ internal fun PillEventText(
 private fun AospChipText(event: IslandEvent.AospChip, modifier: Modifier, overrideColor: Color? = null) {
     val color = overrideColor ?: aospChipAccent(event.active)
     when (val c = event.active.content) {
-        is OngoingActivityChipModel.Content.Text -> MarqueeLabel(c.text, color, modifier)
+        is OngoingActivityChipModel.Content.Text ->
+            if (event.active.key == "ScreenRecord") {
+                Text(c.text, color = color, style = PillMono, modifier = modifier)
+            } else {
+                MarqueeLabel(c.text, color, modifier)
+            }
         is OngoingActivityChipModel.Content.Timer -> AospChipTimerText(c, color, modifier)
         is OngoingActivityChipModel.Content.ShortTimeDelta -> AospChipDeltaText(c, color, modifier)
         is OngoingActivityChipModel.Content.Countdown ->

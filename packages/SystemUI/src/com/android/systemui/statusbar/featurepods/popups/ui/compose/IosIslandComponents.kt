@@ -94,6 +94,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import com.android.systemui.statusbar.featurepods.screenrecord.shared.model.ScreenRecordPopupModel
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -776,7 +777,13 @@ internal fun IosMinimalChipGlyph(
     when (val content = viewModel.popupContent) {
         is PopupContentModel.ScreenRecord -> {
             Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-                IosPulsingDot(color = IosColors.Red, size = size * 0.60f, animated = animated)
+                val isPaused =
+                    (content.model as? ScreenRecordPopupModel.Recording)?.isPaused == true
+                IosPulsingDot(
+                    color = IosColors.Red,
+                    size = size * 0.60f,
+                    animated = animated && !isPaused,
+                )
             }
             return true
         }

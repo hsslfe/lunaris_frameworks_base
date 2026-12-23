@@ -22,6 +22,11 @@ sealed interface ScreenRecordPopupModel {
 
     data class Recording(
         val startElapsedRealtimeMs: Long,
+        val pausedDurationMs: Long?,
+        val togglePaused: (() -> Unit)?,
         val stopRecording: () -> Unit,
-    ) : ScreenRecordPopupModel
+    ) : ScreenRecordPopupModel {
+        val isPaused: Boolean
+            get() = pausedDurationMs != null
+    }
 }

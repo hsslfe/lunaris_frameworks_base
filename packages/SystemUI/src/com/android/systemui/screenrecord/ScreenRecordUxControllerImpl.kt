@@ -17,7 +17,9 @@
 package com.android.systemui.screenrecord
 
 import android.app.Dialog
+import com.android.systemui.screenrecord.data.model.ScreenRecordPauseState
 import com.android.systemui.statusbar.policy.CallbackController
+import java.util.function.Consumer
 
 /** [ScreenRecordUxController] implementation of the new screen reactions UX. */
 class ScreenRecordUxControllerImpl :
@@ -29,6 +31,9 @@ class ScreenRecordUxControllerImpl :
         get() = TODO("Not yet implemented")
 
     override val isRecording: Boolean
+        get() = TODO("Not yet implemented")
+
+    override val pauseState: ScreenRecordPauseState
         get() = TODO("Not yet implemented")
 
     override val stopReason: Int
@@ -48,7 +53,13 @@ class ScreenRecordUxControllerImpl :
         TODO("Not yet implemented")
     }
 
-    override fun startCountdown(ms: Long, interval: Long, start: Runnable, stop: Runnable) {
+    override fun startCountdown(
+        ms: Long,
+        interval: Long,
+        start: Runnable,
+        stop: Runnable,
+        setPaused: Consumer<Boolean>?,
+    ) {
         TODO("Not yet implemented")
     }
 
@@ -57,6 +68,14 @@ class ScreenRecordUxControllerImpl :
     }
 
     override fun stopRecording(stopReason: Int) {
+        TODO("Not yet implemented")
+    }
+
+    override fun setPaused(paused: Boolean) {
+        TODO("Not yet implemented")
+    }
+
+    override fun updatePaused(paused: Boolean) {
         TODO("Not yet implemented")
     }
 

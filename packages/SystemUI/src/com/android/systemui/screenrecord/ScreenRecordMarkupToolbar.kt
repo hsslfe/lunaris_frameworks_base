@@ -93,6 +93,7 @@ class ScreenRecordMarkupState {
     var tool by mutableStateOf(MarkupTool.NONE)
     var color by mutableIntStateOf(Swatches.first().color)
     var hasMarks by mutableStateOf(false)
+    var paused by mutableStateOf(false)
     var expanded by mutableStateOf(true)
     var showColors by mutableStateOf(false)
 }
@@ -103,6 +104,8 @@ interface ScreenRecordMarkupActions {
     fun undo()
 
     fun clear()
+
+    fun togglePaused()
 }
 
 private class Swatch(val color: Int, @param:StringRes val label: Int)
@@ -181,6 +184,19 @@ private fun ExpandedToolbar(state: ScreenRecordMarkupState, actions: ScreenRecor
     val view = LocalView.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         ToolbarSurface(Modifier.padding(OuterPadding)) {
+            ActionItem(
+                icon =
+                    if (state.paused) R.drawable.ic_screenrecord_resume
+                    else R.drawable.ic_screenrecord_pause,
+                label =
+                    if (state.paused) R.string.screenrecord_resume_label
+                    else R.string.screenrecord_pause_label,
+                onClick = {
+                    view.tick()
+                    actions.togglePaused()
+                },
+                modifier = Modifier.weight(1f),
+            )
             ToggleItem(
                 icon = R.drawable.ic_screenrecord_markup_pen,
                 label = R.string.screenrecord_markup_pen,

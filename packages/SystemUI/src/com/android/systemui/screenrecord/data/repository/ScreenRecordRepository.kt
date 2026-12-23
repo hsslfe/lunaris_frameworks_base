@@ -21,6 +21,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.screenrecord.ScreenRecordUxController
 import com.android.systemui.screenrecord.data.model.ScreenRecordModel
+import com.android.systemui.screenrecord.data.model.ScreenRecordPauseState
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
@@ -41,8 +42,12 @@ interface ScreenRecordRepository {
     /** The current screen recording state. Note that this is a cold flow. */
     val screenRecordState: Flow<ScreenRecordModel>
 
+    val pauseState: Flow<ScreenRecordPauseState>
+
     /** Stops the recording. */
     suspend fun stopRecording(@StopReason stopReason: Int)
+
+    suspend fun setPaused(paused: Boolean)
 }
 
 @SysUISingleton
@@ -87,6 +92,25 @@ constructor(
             .distinctUntilChanged()
             .flowOn(bgCoroutineContext)
 
+    override val pauseState: Flow<ScreenRecordPauseState> =
+        conflatedCallbackFlow {
+                val callback =
+                    object : ScreenRecordUxController.StateChangeCallback {
+                        override fun onRecordingStart() = sendState()
+
+                        override fun onPauseStateChanged() = sendState()
+
+                        private fun sendState() {
+                            trySend(screenRecordUxController.pauseState)
+                        }
+                    }
+                screenRecordUxController.addCallback(callback)
+                awaitClose { screenRecordUxController.removeCallback(callback) }
+            }
+            .onStart { emit(screenRecordUxController.pauseState) }
+            .distinctUntilChanged()
+            .flowOn(bgCoroutineContext)
+
     private fun generateModel(): ScreenRecordModel {
         return if (screenRecordUxController.isRecording) {
             ScreenRecordModel.Recording
@@ -99,5 +123,9 @@ constructor(
 
     override suspend fun stopRecording(@StopReason stopReason: Int) {
         withContext(bgCoroutineContext) { screenRecordUxController.stopRecording(stopReason) }
+    }
+
+    override suspend fun setPaused(paused: Boolean) {
+        withContext(bgCoroutineContext) { screenRecordUxController.setPaused(paused) }
     }
 }

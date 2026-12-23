@@ -1487,7 +1487,11 @@ private fun AospKeyguardChipText(
 ) {
     when (val content = event.active.content) {
         is OngoingActivityChipModel.Content.Text -> {
-            if (content.text.isNotBlank()) MarqueeText(content.text, color, modifier)
+            if (event.active.key == "ScreenRecord") {
+                Text(content.text, color = color, style = PillMono, modifier = modifier)
+            } else if (content.text.isNotBlank()) {
+                MarqueeText(content.text, color, modifier)
+            }
         }
         is OngoingActivityChipModel.Content.Timer -> AospKeyguardTimerText(content, color, modifier)
         is OngoingActivityChipModel.Content.ShortTimeDelta -> AospKeyguardDeltaText(content, color, modifier)

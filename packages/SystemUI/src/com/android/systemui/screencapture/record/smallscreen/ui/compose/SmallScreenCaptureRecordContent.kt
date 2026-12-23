@@ -203,6 +203,21 @@ constructor(
                                 modifier = Modifier.padding(start = 12.dp),
                             )
                         }
+                        AnimatedVisibility(visible = viewModel.canPause) {
+                            PlatformIconButton(
+                                onClick = { viewModel.togglePaused() },
+                                contentDescription =
+                                    stringResource(
+                                        if (viewModel.isPaused) R.string.screenrecord_resume_label
+                                        else R.string.screenrecord_pause_label
+                                    ),
+                                colors = IconButtonDefaults.iconButtonColors(),
+                                iconResource =
+                                    if (viewModel.isPaused) R.drawable.ic_screenrecord_resume
+                                    else R.drawable.ic_screenrecord_pause,
+                                modifier = Modifier.size(48.dp),
+                            )
+                        }
                         Spacer(Modifier.width(12.dp))
                         ToolbarPrimaryButton(
                             recording = viewModel.isRecording,

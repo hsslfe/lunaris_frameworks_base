@@ -86,6 +86,17 @@ constructor(
     val isStarting: Boolean
         get() = recordingState is ScreenRecordModel.Starting
 
+    private val pauseState by
+        recordingInteractor.pauseState.hydratedStateOf(
+            "SmallScreenCaptureRecordViewModel#pauseState"
+        )
+
+    val canPause: Boolean
+        get() = isRecording && pauseState.canPause
+
+    val isPaused: Boolean
+        get() = pauseState.isPaused
+
     var isProcessing by mutableStateOf(false)
         private set
 
@@ -145,6 +156,10 @@ constructor(
     fun shouldShowSettings(visible: Boolean) {
         shouldShowDetails = visible
         if (visible) showSettings()
+    }
+
+    fun togglePaused() {
+        recordingInteractor.setPaused(!isPaused)
     }
 
     fun dismiss() {

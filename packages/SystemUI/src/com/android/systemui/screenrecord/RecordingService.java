@@ -16,6 +16,7 @@
 
 package com.android.systemui.screenrecord;
 
+import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_PAUSED;
 import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_STATE;
 import static com.android.systemui.screenrecord.ScreenRecordUxController.INTENT_UPDATE_STATE;
 
@@ -42,6 +43,7 @@ import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
+import android.text.format.DateUtils;
 import android.util.Log;
 import android.view.Display;
 import android.widget.Toast;
@@ -109,6 +111,10 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     protected static final String ACTION_STOP = "com.android.systemui.screenrecord.STOP";
     protected static final String ACTION_STOP_NOTIF =
             "com.android.systemui.screenrecord.STOP_FROM_NOTIF";
+    @VisibleForTesting
+    static final String ACTION_PAUSE = "com.android.systemui.screenrecord.PAUSE";
+    @VisibleForTesting
+    static final String ACTION_RESUME = "com.android.systemui.screenrecord.RESUME";
     private static final String ACTION_SHOW_DIALOG = "com.android.systemui.screenrecord.SHOW_DIALOG";
     protected static final String ACTION_SHARE = "com.android.systemui.screenrecord.SHARE";
     protected static final String ACTION_DELETE = "com.android.systemui.screenrecord.DELETE";
@@ -132,6 +138,11 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     protected final UserContextProvider mUserContextTracker;
     protected int mNotificationId = NOTIF_BASE_ID;
     private RecordingServiceStrings mStrings;
+    private final Runnable mPauseTimeout = () -> {
+        Log.d(getTag(), "Stopping recording because it was paused for too long");
+        onStartCommand(getStopIntent(this)
+                .putExtra(EXTRA_STOP_REASON, StopReason.STOP_HOST_APP), 0, 0);
+    };
 
     private final ScreenRecordingPreferenceUtil mPreferenceUtil =
             new ScreenRecordingPreferenceUtil(this);
@@ -339,7 +350,8 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
                                 displayId,
                                 captureTarget == null
                                         ? ActivityTaskManager.INVALID_TASK_ID
-                                        : captureTarget.getTaskId());
+                                        : captureTarget.getTaskId(),
+                                () -> setPaused(!getRecorder().isPaused()));
                         mMarkupOverlay.show();
                     }
                     mUiEventLogger.log(Events.ScreenRecordEvent.SCREEN_RECORD_START);
@@ -354,6 +366,10 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
             case ACTION_SHOW_START_NOTIF:
                 createRecordingNotification();
                 mUiEventLogger.log(Events.ScreenRecordEvent.SCREEN_RECORD_START);
+                break;
+            case ACTION_PAUSE:
+            case ACTION_RESUME:
+                setPaused(ACTION_PAUSE.equals(action));
                 break;
             case ACTION_STOP_NOTIF:
             case ACTION_STOP:
@@ -428,6 +444,7 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
 
     @Override
     public void onDestroy() {
+        mMainHandler.removeCallbacks(mPauseTimeout);
         stopCameraOverlay();
         stopMarkupOverlay();
         mController.removeCallback((ScreenRecordUxController.StateChangeCallback) mBinder);
@@ -448,6 +465,50 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
         } else {
             Intent intent = new Intent(INTENT_UPDATE_STATE);
             intent.putExtra(EXTRA_STATE, state);
+            intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
+            sendBroadcast(intent, PERMISSION_SELF);
+        }
+    }
+
+    protected boolean supportsPause() {
+        return true;
+    }
+
+    private void setPaused(boolean paused) {
+        ScreenMediaRecorder recorder = getRecorder();
+        if (recorder == null) {
+            stopSelf();
+            return;
+        }
+        if (!supportsPause()) {
+            return;
+        }
+        try {
+            if (!(paused ? recorder.pause() : recorder.resume())) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            Log.e(getTag(), "Error changing paused state to " + paused, e);
+            return;
+        }
+        mMainHandler.removeCallbacks(mPauseTimeout);
+        if (paused) {
+            mMainHandler.postDelayed(mPauseTimeout, ScreenMediaRecorder.MAX_PAUSE_DURATION_MS);
+        }
+        if (mMarkupOverlay != null) {
+            mMarkupOverlay.setPaused(paused);
+        }
+        createRecordingNotification();
+        updatePaused(paused);
+    }
+
+    private void updatePaused(boolean paused) {
+        int userId = mUserContextTracker.getUserContext().getUserId();
+        if (userId == UserHandle.USER_SYSTEM) {
+            mController.updatePaused(paused);
+        } else {
+            Intent intent = new Intent(INTENT_UPDATE_STATE);
+            intent.putExtra(EXTRA_PAUSED, paused);
             intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
             sendBroadcast(intent, PERMISSION_SELF);
         }
@@ -524,9 +585,18 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
         Bundle extras = new Bundle();
         extras.putString(Notification.EXTRA_SUBSTITUTE_APP_NAME, strings().getTitle());
 
-        String notificationTitle = mAudioSource == ScreenRecordingAudioSource.NONE
-                ? strings().getOngoingRecording()
-                : strings().getOngoingRecordingWithAudio();
+        ScreenMediaRecorder recorder = getRecorder();
+        boolean paused = recorder != null && recorder.isPaused();
+        long durationMs = recorder != null ? recorder.getRecordedDurationMs() : 0;
+
+        String notificationTitle;
+        if (paused) {
+            notificationTitle = strings().getPausedRecording();
+        } else if (mAudioSource == ScreenRecordingAudioSource.NONE) {
+            notificationTitle = strings().getOngoingRecording();
+        } else {
+            notificationTitle = strings().getOngoingRecordingWithAudio();
+        }
 
         PendingIntent pendingIntent = PendingIntent.getService(
                 this,
@@ -540,13 +610,32 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
         Notification.Builder builder = new Notification.Builder(this, getChannelId())
                 .setSmallIcon(R.drawable.ic_screenrecord)
                 .setContentTitle(notificationTitle)
-                .setUsesChronometer(true)
+                .setWhen(System.currentTimeMillis() - durationMs)
+                .setShowWhen(!paused)
+                .setUsesChronometer(!paused)
+                .setOnlyAlertOnce(true)
                 .setColorized(true)
                 .setColor(getResources().getColor(R.color.GM2_red_700))
                 .setOngoing(true)
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                .addAction(stopAction)
                 .addExtras(extras);
+        if (paused) {
+            builder.setContentText(DateUtils.formatElapsedTime(durationMs / 1000));
+        }
+        if (recorder != null && supportsPause()) {
+            builder.addAction(new Notification.Action.Builder(
+                    Icon.createWithResource(this, paused
+                            ? R.drawable.ic_screenrecord_resume
+                            : R.drawable.ic_screenrecord_pause),
+                    paused ? strings().getResumeLabel() : strings().getPauseLabel(),
+                    PendingIntent.getService(
+                            this,
+                            REQUEST_CODE,
+                            getSetPausedIntent(this, !paused),
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                    .build());
+        }
+        builder.addAction(stopAction);
         startForeground(PROGRESS_NOTIF_ID, builder.build());
     }
 
@@ -701,6 +790,7 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     }
 
     private void stopService(int userId, @StopReason int stopReason) {
+        mMainHandler.removeCallbacks(mPauseTimeout);
         stopCameraOverlay();
         stopMarkupOverlay();
         if (userId == USER_ID_NOT_SPECIFIED) {
@@ -861,6 +951,11 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
         return new Intent(context, RecordingService.class)
                 .setAction(ACTION_STOP)
                 .putExtra(Intent.EXTRA_USER_HANDLE, context.getUserId());
+    }
+
+    public static Intent getSetPausedIntent(Context context, boolean paused) {
+        return new Intent(context, RecordingService.class)
+                .setAction(paused ? ACTION_PAUSE : ACTION_RESUME);
     }
 
     /**

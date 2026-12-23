@@ -457,7 +457,7 @@ private fun LunarisBarChipContent(
             !isShadeCollapsed &&
             !viewModel.isPopupShown &&
             !popupAttached &&
-            (recording is ScreenRecordPopupModel.Recording ||
+            ((recording is ScreenRecordPopupModel.Recording && !recording.isPaused) ||
                 (event?.kind == SystemEventKind.Charging && event.pulse))
     val styledFeature = viewModel.popupContent.lunarisBarFeature(viewModel.chipId) != null
     val ownLeft = ownMedia || (styledFeature && settings.integer("left_palette", -1, -1, 20) >= 0)

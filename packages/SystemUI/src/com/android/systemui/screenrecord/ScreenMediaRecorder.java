@@ -48,6 +48,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.ServiceManager;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -57,6 +58,7 @@ import android.view.Surface;
 
 import com.android.internal.R;
 import com.android.systemui.mediaprojection.MediaProjectionCaptureTarget;
+import com.android.systemui.screenrecord.data.model.ScreenRecordPauseState;
 
 import java.io.Closeable;
 import java.io.File;
@@ -84,6 +86,8 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
     private static final long MAX_FILESIZE_BYTES_LONGER = 16106100000L; // 15 GiB
     private static final String TAG = "ScreenMediaRecorder";
 
+    public static final long MAX_PAUSE_DURATION_MS = 10 * 60 * 1000;
+
     private File mTempVideoFile;
     private File mTempAudioFile;
     private MediaProjection mMediaProjection;
@@ -94,6 +98,8 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
     private ScreenInternalAudioRecorder mAudio;
     private ScreenRecordingAudioSource mAudioSource;
     private Long mStartTimeMillis = 0L;
+    private long mStartElapsedMs;
+    private ScreenRecordPauseState mPauseState = new ScreenRecordPauseState();
     private final MediaProjectionCaptureTarget mCaptureRegion;
     private final Handler mHandler;
     private final int mDisplayId;
@@ -450,14 +456,51 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
         prepare();
         mMediaRecorder.start();
         mStartTimeMillis = System.currentTimeMillis();
+        mStartElapsedMs = SystemClock.elapsedRealtime();
         mListener.onStarted();
         recordInternalAudio();
+    }
+
+    public synchronized boolean pause() {
+        if (mMediaRecorder == null || mPauseState.isPaused()) {
+            return false;
+        }
+        mMediaRecorder.pause();
+        if (mAudio != null) {
+            mAudio.pause();
+        }
+        mVirtualDisplay.setSurface(null);
+        mPauseState = mPauseState.pausedAt(SystemClock.elapsedRealtime());
+        Log.d(TAG, "pause recording");
+        return true;
+    }
+
+    public synchronized boolean resume() {
+        if (mMediaRecorder == null || !mPauseState.isPaused()) {
+            return false;
+        }
+        mMediaRecorder.resume();
+        if (mAudio != null) {
+            mAudio.resume();
+        }
+        mVirtualDisplay.setSurface(mInputSurface);
+        mPauseState = mPauseState.resumedAt(SystemClock.elapsedRealtime());
+        Log.d(TAG, "resume recording");
+        return true;
+    }
+
+    public synchronized boolean isPaused() {
+        return mPauseState.isPaused();
+    }
+
+    public synchronized long getRecordedDurationMs() {
+        return mPauseState.activeTimeAt(SystemClock.elapsedRealtime()) - mStartElapsedMs;
     }
 
     /**
      * End screen recording, throws an exception if stopping recording failed
      */
-    public void end(@StopReason int stopReason) throws IOException {
+    public synchronized void end(@StopReason int stopReason) throws IOException {
         Closer closer = new Closer();
 
         // MediaRecorder might throw RuntimeException if stopped immediately after starting

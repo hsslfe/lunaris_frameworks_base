@@ -57,6 +57,7 @@ class ScreenRecordMarkupOverlay(
     private val appContext: Context,
     private val displayId: Int,
     private val taskId: Int,
+    private val onTogglePaused: Runnable,
 ) : ScreenRecordMarkupActions {
     private val handler = Handler(Looper.getMainLooper())
     private val displayManager = context.getSystemService(DisplayManager::class.java)
@@ -155,6 +156,12 @@ class ScreenRecordMarkupOverlay(
         updateCanvasVisibility()
         view.updateGestureExclusion()
         canvasHost?.setTouchable(tool != MarkupTool.NONE)
+    }
+
+    override fun togglePaused() = onTogglePaused.run()
+
+    fun setPaused(paused: Boolean) {
+        state.paused = paused
     }
 
     override fun undo() {

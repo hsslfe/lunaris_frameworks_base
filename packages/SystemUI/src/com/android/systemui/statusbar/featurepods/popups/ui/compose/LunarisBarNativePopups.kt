@@ -286,6 +286,7 @@ internal fun LunarisBarScreenRecordPopup(
     compact: Boolean = false,
 ) {
     val primary = iosPrimaryText()
+    val isPaused = model is ScreenRecordPopupModel.Recording && model.isPaused
     Row(
         modifier =
             Modifier.widthIn(max = 420.dp)
@@ -295,7 +296,7 @@ internal fun LunarisBarScreenRecordPopup(
                     vertical = if (compact) 12.dp else 14.dp,
                 ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(
             modifier = Modifier.weight(1f),
@@ -308,7 +309,7 @@ internal fun LunarisBarScreenRecordPopup(
                 IosPulsingDot(
                     color = IosColors.Red,
                     size = 9.dp,
-                    animated = model is ScreenRecordPopupModel.Recording,
+                    animated = model is ScreenRecordPopupModel.Recording && !isPaused,
                     modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
                 )
                 val statusText =
@@ -319,7 +320,11 @@ internal fun LunarisBarScreenRecordPopup(
                                 model.secondsUntilStarted,
                             )
                         is ScreenRecordPopupModel.Recording ->
-                            rememberElapsedDurationText(model.startElapsedRealtimeMs)
+                            if (model.pausedDurationMs != null) {
+                                formatElapsedDuration(model.pausedDurationMs / 1000L)
+                            } else {
+                                rememberElapsedDurationText(model.startElapsedRealtimeMs)
+                            }
                     }
                 Text(
                     text = statusText,
@@ -332,7 +337,11 @@ internal fun LunarisBarScreenRecordPopup(
                 )
             }
             Text(
-                text = stringResource(R.string.screenrecord_ongoing_screen_only),
+                text =
+                    stringResource(
+                        if (isPaused) R.string.screenrecord_paused
+                        else R.string.screenrecord_ongoing_screen_only
+                    ),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
                 color = primary,
@@ -341,6 +350,20 @@ internal fun LunarisBarScreenRecordPopup(
             )
         }
         if (model is ScreenRecordPopupModel.Recording) {
+            model.togglePaused?.let { togglePaused ->
+                IosCircleButton(
+                    icon = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                    contentDescription =
+                        stringResource(
+                            if (isPaused) R.string.screenrecord_resume_label
+                            else R.string.screenrecord_pause_label
+                        ),
+                    containerColor = iosNeutralContainer(),
+                    contentColor = primary,
+                    size = if (compact) 42.dp else 46.dp,
+                    onClick = togglePaused,
+                )
+            }
             IosStopRecordButton(
                 contentDescription = stringResource(R.string.screenrecord_stop_label),
                 onClick = model.stopRecording,
