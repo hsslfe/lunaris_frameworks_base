@@ -18,6 +18,9 @@ package com.android.systemui.statusbar.policy.networkspeed
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ScaleXSpan
 import android.util.AttributeSet
 import android.util.Log
 import android.util.TypedValue
@@ -40,6 +43,7 @@ class NetworkSpeedView @JvmOverloads constructor(
     companion object {
         private const val TAG = "NetworkSpeedView"
 
+        private const val ZERO_WIDTH_SCALE = 0.9f
         private const val KB = 1024L
         private const val MB = KB * 1024
         private const val GB = MB * 1024
@@ -149,9 +153,23 @@ class NetworkSpeedView @JvmOverloads constructor(
         // Different byte counts often truncate to the same visible reading.
         val numberChanged = speedNumber?.text?.toString() != value
         val unitChanged = speedUnit?.text?.toString() != suffix
-        if (numberChanged) speedNumber?.text = value
+        if (numberChanged) speedNumber?.text = formatDigits(value)
         if (unitChanged) speedUnit?.text = suffix
         if (numberChanged || unitChanged) contentDescription = "$value $suffix"
+    }
+
+    // Scale the glyph and its advance together, keeping the original digits for accessibility.
+    private fun formatDigits(value: String): CharSequence {
+        if ('0' !in value) return value
+        val text = SpannableString(value)
+        var start = value.indexOf('0')
+        while (start >= 0) {
+            var end = start + 1
+            while (end < value.length && value[end] == '0') end++
+            text.setSpan(ScaleXSpan(ZERO_WIDTH_SCALE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            start = value.indexOf('0', end)
+        }
+        return text
     }
 
     private fun divToFractionDigits(number: Long, divisor: Long, maxNum: Int): String {
