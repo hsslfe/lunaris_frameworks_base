@@ -306,6 +306,13 @@ public class SystemSettingsValidators {
         VALIDATORS.put(System.DIALOG_BOUNCE_ANIMATION, BOOLEAN_VALIDATOR);
         VALIDATORS.put(System.TOAST_BLUR_ENABLED, BOOLEAN_VALIDATOR);
         VALIDATORS.put(System.POWER_MENU_BLUR_ENABLED, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(System.MOTION_CUES_ENABLED, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(System.MOTION_CUES_COLOR, ANY_INTEGER_VALIDATOR);
+        VALIDATORS.put(System.MOTION_CUES_OPACITY, new InclusiveIntegerRangeValidator(10, 100));
+        VALIDATORS.put(System.MOTION_CUES_SIZE, new InclusiveIntegerRangeValidator(4, 24));
+        VALIDATORS.put(System.MOTION_CUES_DENSITY, new InclusiveIntegerRangeValidator(0, 2));
+        VALIDATORS.put(System.MOTION_CUES_SENSITIVITY, new InclusiveIntegerRangeValidator(1, 10));
+        VALIDATORS.put(System.MOTION_CUES_STRENGTH, new InclusiveIntegerRangeValidator(25, 300));
         VALIDATORS.put(System.NOTIFICATION_SCRIM_ALPHA, new InclusiveIntegerRangeValidator(0, 100));
         VALIDATORS.put(System.CV_DYNAMIC_ENABLED, new InclusiveIntegerRangeValidator(0, 1));
         VALIDATORS.put(System.FLING_VELOCITY_MIN, new InclusiveIntegerRangeValidator(10, 600));

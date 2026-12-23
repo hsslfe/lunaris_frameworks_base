@@ -8371,6 +8371,53 @@ public final class Settings {
         public static final String POWER_MENU_BLUR_ENABLED = "power_menu_blur_enabled";
 
         /**
+         * Whether to show motion cues, dots on the screen edges that follow vehicle movement.
+         *   0 = disabled (default)
+         *   1 = enabled
+         * @hide
+         */
+        public static final String MOTION_CUES_ENABLED = "motion_cues_enabled";
+
+        /**
+         * Color of the motion cues dots.
+         * @hide
+         */
+        public static final String MOTION_CUES_COLOR = "motion_cues_color";
+
+        /**
+         * Opacity of the motion cues dots in percent, 10 to 100. Default is 80.
+         * @hide
+         */
+        public static final String MOTION_CUES_OPACITY = "motion_cues_opacity";
+
+        /**
+         * Diameter of the motion cues dots in dp, 4 to 24. Default is 10.
+         * @hide
+         */
+        public static final String MOTION_CUES_SIZE = "motion_cues_size";
+
+        /**
+         * Amount of motion cues dots.
+         *   0 = fewer
+         *   1 = normal (default)
+         *   2 = more
+         * @hide
+         */
+        public static final String MOTION_CUES_DENSITY = "motion_cues_density";
+
+        /**
+         * How easily small movements move the motion cues dots, 1 to 10. Default is 5.
+         * @hide
+         */
+        public static final String MOTION_CUES_SENSITIVITY = "motion_cues_sensitivity";
+
+        /**
+         * How far the motion cues dots move in percent, 25 to 300. Default is 100.
+         * @hide
+         */
+        public static final String MOTION_CUES_STRENGTH = "motion_cues_strength";
+
+        /**
          * Whether to enable smart 5G mode
          * @hide
          */
@@ -8572,6 +8619,13 @@ public final class Settings {
             PRIVATE_SETTINGS.add(DIALOG_BOUNCE_ANIMATION);
             PRIVATE_SETTINGS.add(TOAST_BLUR_ENABLED);
             PRIVATE_SETTINGS.add(POWER_MENU_BLUR_ENABLED);
+            PRIVATE_SETTINGS.add(MOTION_CUES_ENABLED);
+            PRIVATE_SETTINGS.add(MOTION_CUES_COLOR);
+            PRIVATE_SETTINGS.add(MOTION_CUES_OPACITY);
+            PRIVATE_SETTINGS.add(MOTION_CUES_SIZE);
+            PRIVATE_SETTINGS.add(MOTION_CUES_DENSITY);
+            PRIVATE_SETTINGS.add(MOTION_CUES_SENSITIVITY);
+            PRIVATE_SETTINGS.add(MOTION_CUES_STRENGTH);
             PRIVATE_SETTINGS.add(DISPLAY_COLOR_MODE);
             PRIVATE_SETTINGS.add(DISPLAY_COLOR_MODE_VENDOR_HINT);
             PRIVATE_SETTINGS.add(LOCALE_PREFERENCES);
