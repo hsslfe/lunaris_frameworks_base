@@ -20,7 +20,6 @@ import static android.app.ActivityManager.LOCK_TASK_MODE_PINNED;
 import static android.app.KeyguardManager.LOCK_ON_USER_SWITCH_CALLBACK;
 import static android.app.StatusBarManager.SESSION_KEYGUARD;
 import static android.provider.Settings.Secure.LOCK_SCREEN_LOCK_AFTER_TIMEOUT;
-import static android.provider.Settings.System.LOCKSCREEN_SOUNDS_ENABLED;
 import static android.provider.Settings.System.SCREEN_OFF_TIMEOUT;
 import static android.service.dreams.Flags.dismissDreamOnKeyguardDismiss;
 import static android.view.RemoteAnimationTarget.MODE_OPENING;
@@ -60,7 +59,6 @@ import android.app.WindowConfiguration;
 import android.app.trust.TrustManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
-import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -68,9 +66,6 @@ import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.pm.UserInfo;
 import android.graphics.Matrix;
 import android.hardware.biometrics.BiometricSourceType;
-import android.media.AudioAttributes;
-import android.media.AudioManager;
-import android.media.SoundPool;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.DeadObjectException;
@@ -357,11 +352,7 @@ public class KeyguardViewMediator implements CoreStartable,
     private final JavaAdapter mJavaAdapter;
     private final WallpaperRepository mWallpaperRepository;
 
-    /** The stream type that the lock sounds are tied to. */
-    private int mUiSoundsStreamType;
-
     private AlarmManager mAlarmManager;
-    private AudioManager mAudioManager;
     private StatusBarManager mStatusBarManager;
     private final IStatusBarService mStatusBarService;
     private final IBinder mStatusBarDisableToken = new Binder();
@@ -530,16 +521,9 @@ public class KeyguardViewMediator implements CoreStartable,
     private boolean mIsKeyguardExitAnimationCanceled = false;
 
     private final KeyguardSoundState mSoundState = new KeyguardSoundState();
-    private SoundPool mLockSounds;
-    private SoundPool mSystemSounds;
-    private int mSystemLockId;
-    private int mSystemUnlockId;
-    private int mLockSoundId;
-    private int mUnlockSoundId;
-    private int mTrustedSoundId;
-    // Accessed only on the serial UI background executor.
-    private SoundPool mPlayingSoundPool;
-    private int mPlayingSoundStreamId;
+    private KeyguardSoundPlayer mSoundPlayer;
+    private long mSurfaceBehindSoundGeneration;
+
     private final float mPowerButtonY;
     private final float mWindowCornerRadius;
 
@@ -558,11 +542,6 @@ public class KeyguardViewMediator implements CoreStartable,
      * WindowManager is not providing us with them.
      */
     private Animation mHideAnimation;
-
-    /**
-     * The volume applied to the trusted sound. Lock/unlock sounds use media volume directly.
-     */
-    private float mTrustedSoundVolume;
 
     /**
      * For managing external displays
@@ -941,7 +920,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 return;
             }
             Log.d(TAG, "keyguardDone: " + targetUserId);
-            tryKeyguardDone(targetUserId);
+            tryKeyguardDone(targetUserId, mSoundState.generation());
         }
 
         @Override
@@ -1008,7 +987,7 @@ public class KeyguardViewMediator implements CoreStartable,
             if (mKeyguardDonePendingForUser != NO_KEYGUARD_DONE_PENDING) {
                 int user = mKeyguardDonePendingForUser;
                 mKeyguardDonePendingForUser = NO_KEYGUARD_DONE_PENDING;
-                tryKeyguardDone(user);
+                tryKeyguardDone(user, mSoundState.generation());
             }
             Trace.endSection();
         }
@@ -1762,6 +1741,8 @@ public class KeyguardViewMediator implements CoreStartable,
                     "setupLocked - keyguard service disabled");
         }
 
+        if (mShowing) mSoundState.onKeyguardShown();
+
         mKeyguardTransitions.register(
                 KeyguardService.wrap(this, getExitAnimationRunner()),
                 KeyguardService.wrap(this, getAppearAnimationRunner()),
@@ -1771,54 +1752,9 @@ public class KeyguardViewMediator implements CoreStartable,
                 KeyguardService.wrap(this, getOccludeByDreamAnimationRunner()),
                 KeyguardService.wrap(this, getUnoccludeAnimationRunner()));
 
-        final ContentResolver cr = mContext.getContentResolver();
-
         mDeviceInteractive = mPM.isInteractive();
-
-        mLockSounds = new SoundPool.Builder()
-                .setMaxStreams(1)
-                .setAudioAttributes(
-                        new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build())
-                .build();
-        // Preload both routes so volume changes take effect without reloading on a keyguard event.
-        mSystemSounds = new SoundPool.Builder()
-                .setMaxStreams(1)
-                .setAudioAttributes(
-                        new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build())
-                .build();
-        String soundPath = Settings.Global.getString(cr, Settings.Global.LOCK_SOUND);
-        if (soundPath != null) {
-            mLockSoundId = mLockSounds.load(soundPath, 1);
-            mSystemLockId = mSystemSounds.load(soundPath, 1);
-        }
-        if (soundPath == null || mLockSoundId == 0) {
-            Log.w(TAG, "failed to load lock sound from " + soundPath);
-        }
-        soundPath = Settings.Global.getString(cr, Settings.Global.UNLOCK_SOUND);
-        if (soundPath != null) {
-            mUnlockSoundId = mLockSounds.load(soundPath, 1);
-            mSystemUnlockId = mSystemSounds.load(soundPath, 1);
-        }
-        if (soundPath == null || mUnlockSoundId == 0) {
-            Log.w(TAG, "failed to load unlock sound from " + soundPath);
-        }
-        soundPath = Settings.Global.getString(cr, Settings.Global.TRUSTED_SOUND);
-        if (soundPath != null) {
-            mTrustedSoundId = mSystemSounds.load(soundPath, 1);
-        }
-        if (soundPath == null || mTrustedSoundId == 0) {
-            Log.w(TAG, "failed to load trusted sound from " + soundPath);
-        }
-
-        int trustedSoundDefaultAttenuation = mContext.getResources().getInteger(
-                com.android.internal.R.integer.config_lockSoundVolumeDb);
-        mTrustedSoundVolume = (float) Math.pow(10, trustedSoundDefaultAttenuation / 20.0f);
+        mSoundPlayer = new KeyguardSoundPlayer(
+                mContext, mSystemSettings, mSelectedUserInteractor, mUiBgExecutor);
 
         mHideAnimation = AnimationUtils.loadAnimation(mContext,
                 com.android.internal.R.anim.lock_screen_behind_enter);
@@ -1913,6 +1849,7 @@ public class KeyguardViewMediator implements CoreStartable,
                             || !mLockPatternUtils.isSecure(currentUser);
             long timeout = getLockTimeout(mSelectedUserInteractor.getSelectedUserId());
             mLockLater = false;
+            boolean requestLock = false;
             if (mShowing && !mKeyguardStateController.isKeyguardGoingAway()) {
                 // If we are going to sleep but the keyguard is showing (and will continue to be
                 // showing, not in the process of going away) then reset its state. Otherwise, let
@@ -1926,11 +1863,14 @@ public class KeyguardViewMediator implements CoreStartable,
                 doKeyguardLaterLocked(timeout);
                 mLockLater = true;
             } else if (!mLockPatternUtils.isLockScreenDisabled(currentUser)) {
+                // Only this branch requests an immediate lock. mPendingLock can also
+                // be set by Shell when merging a cancelled keyguard transition.
+                requestLock = true;
                 setPendingLock(true);
             }
 
-            if (mSoundState.onStartedGoingToSleep(mPendingLock)) {
-                playSound(true /* locked */, false /* trusted */);
+            if (mSoundState.onStartedGoingToSleep(requestLock)) {
+                mSoundPlayer.play(KeyguardSoundPlayer.Sound.LOCK);
             }
         }
 
@@ -1971,6 +1911,7 @@ public class KeyguardViewMediator implements CoreStartable,
                         PowerManager.WAKE_REASON_CAMERA_LAUNCH,
                         "com.android.systemui:CAMERA_GESTURE_PREVENT_LOCK");
                 setPendingLock(false);
+                mSoundState.cancelLockRequest();
                 mPendingReset = false;
                 mPowerGestureIntercepted = true;
                 if (DEBUG) {
@@ -2165,7 +2106,7 @@ public class KeyguardViewMediator implements CoreStartable,
         // TODO: Rename all screen off/on references to interactive/sleeping
         synchronized (this) {
             mDeviceInteractive = true;
-            mSoundState.onStartedWakingUp();
+            mSoundState.onStartedWakingUp(cameraGestureTriggered);
             if (mPendingLock && !cameraGestureTriggered && !mWakeAndUnlocking) {
                 doKeyguardLocked(null);
             }
@@ -2736,7 +2677,7 @@ public class KeyguardViewMediator implements CoreStartable,
 
     /**
      * Send message to keyguard telling it to hide itself
-     * @see #handleHide()
+     * @see #handleHide(long)
      */
     @VisibleForTesting
     void hideLocked() {
@@ -2864,7 +2805,7 @@ public class KeyguardViewMediator implements CoreStartable,
                     break;
                 case HIDE:
                     message = "HIDE";
-                    handleHide();
+                    handleHide(mSoundState.generation());
                     break;
                 case RESET:
                     message = "RESET";
@@ -2888,7 +2829,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 case KEYGUARD_DONE:
                     message = "KEYGUARD_DONE";
                     Trace.beginSection("KeyguardViewMediator#handleMessage KEYGUARD_DONE");
-                    handleKeyguardDone();
+                    handleKeyguardDone(mSoundState.generation());
                     Trace.endSection();
                     break;
                 case KEYGUARD_DONE_DRAWING:
@@ -2975,7 +2916,7 @@ public class KeyguardViewMediator implements CoreStartable,
         mTransitionBootInteractor.start();
     }
 
-    private void tryKeyguardDone(int userId) {
+    private void tryKeyguardDone(int userId, long soundGeneration) {
         String logUserId;
         if (mKeyguardDonePendingForUser == NO_KEYGUARD_DONE_PENDING) {
             logUserId = "NO_KEYGUARD_DONE_PENDING";
@@ -2986,7 +2927,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 + ", animRan - " + mHideAnimationRun + " animRunning - " + mHideAnimationRunning);
         if (mKeyguardDonePendingForUser == NO_KEYGUARD_DONE_PENDING && mHideAnimationRun
                 && !mHideAnimationRunning) {
-            handleKeyguardDone();
+            handleKeyguardDone(soundGeneration);
         } else if (mSurfaceBehindRemoteAnimationRunning) {
             // We're already running the keyguard exit animation, likely due to an in-progress swipe
             // to unlock.
@@ -3004,7 +2945,7 @@ public class KeyguardViewMediator implements CoreStartable,
      * @see #keyguardDone
      * @see #KEYGUARD_DONE
      */
-    private void handleKeyguardDone() {
+    private void handleKeyguardDone(long soundGeneration) {
         Trace.beginSection("KeyguardViewMediator#handleKeyguardDone");
         final int currentUser = mSelectedUserInteractor.getSelectedUserId();
         mUiBgExecutor.execute(() -> {
@@ -3022,8 +2963,11 @@ public class KeyguardViewMediator implements CoreStartable,
             Log.i(TAG, "Device is going to sleep, aborting keyguardDone");
         } else {
             setPendingLock(false); // user may have authenticated during the screen off animation
-
-            handleHide();
+            // Dismissal was accepted. A rapid re-lock can cancel the exit animation entirely.
+            if (mDeviceInteractive || mWakeAndUnlocking) {
+                playUnlockSoundIfPending(soundGeneration);
+            }
+            handleHide(soundGeneration);
             mKeyguardInteractor.keyguardDoneAnimationsFinished();
             mUpdateMonitor.clearFingerprintRecognizedWhenKeyguardDone(currentUser);
         }
@@ -3074,56 +3018,9 @@ public class KeyguardViewMediator implements CoreStartable,
         Trace.endSection();
     }
 
-    private void playSound(boolean locked, boolean trusted) {
-        final int userId = mSelectedUserInteractor.getSelectedUserId();
-        mUiBgExecutor.execute(() -> {
-            if (userId != mSelectedUserInteractor.getSelectedUserId()
-                    || mSystemSettings.getIntForUser(LOCKSCREEN_SOUNDS_ENABLED, 1, userId) != 1) {
-                return;
-            }
-            if (mAudioManager == null) {
-                mAudioManager = mContext.getSystemService(AudioManager.class);
-                if (mAudioManager == null) return;
-                mUiSoundsStreamType = mAudioManager.getUiSoundsStreamType();
-            }
-
-            // Only stop our own previous stream, even when the volume route changed.
-            if (mPlayingSoundStreamId != 0) {
-                mPlayingSoundPool.stop(mPlayingSoundStreamId);
-                mPlayingSoundStreamId = 0;
-            }
-            if (mAudioManager.isStreamMute(mUiSoundsStreamType)
-                    || (!trusted && mAudioManager.isStreamMute(AudioManager.STREAM_SYSTEM))) {
-                return;
-            }
-
-            final boolean followMedia = !trusted && mSystemSettings.getIntForUser(
-                    "lock_sound_follow_media", 1, userId) != 0;
-            final SoundPool pool = followMedia ? mLockSounds : mSystemSounds;
-            final int soundId;
-            final float gain;
-            if (trusted) {
-                soundId = mTrustedSoundId;
-                gain = mTrustedSoundVolume;
-            } else if (followMedia) {
-                if (mAudioManager.isStreamMute(AudioManager.STREAM_MUSIC)) return;
-                soundId = locked ? mLockSoundId : mUnlockSoundId;
-                gain = 1f;
-            } else {
-                soundId = locked ? mSystemLockId : mSystemUnlockId;
-                int percent = mSystemSettings.getIntForUser(
-                        locked ? "lock_sound_volume" : "unlock_sound_volume", 50, userId);
-                gain = Math.max(0, Math.min(100, percent)) / 100f;
-            }
-            if (soundId == 0 || gain == 0f) return;
-            mPlayingSoundPool = pool;
-            mPlayingSoundStreamId = pool.play(soundId, gain, gain, 1, 0 /* loop */, 1f);
-        });
-    }
-
     private void playTrustedSound() {
         if (mSoundState.onTrustGranted()) {
-            playSound(false /* locked */, true /* trusted */);
+            mSoundPlayer.play(KeyguardSoundPlayer.Sound.TRUSTED);
         }
     }
 
@@ -3196,6 +3093,13 @@ public class KeyguardViewMediator implements CoreStartable,
                         + ", which means we're showing in the middle of hiding.");
             }
 
+            // Visibility alone can be restored during a cancelled swipe or a shell transition.
+            // Only an accepted lock arms the next dismissal.
+            if (showUnlocked) {
+                mSoundState.cancelLockRequest();
+            } else {
+                mSoundState.onKeyguardShown();
+            }
             // Force if we're showing in the middle of unlocking, to ensure we end up in the
             // correct state.
             setShowingLocked(true, hidingOrGoingAway /* force */, "handleShowInner");
@@ -3370,7 +3274,7 @@ public class KeyguardViewMediator implements CoreStartable,
      * Handle message sent by {@link #hideLocked()}
      * @see #HIDE
      */
-    private void handleHide() {
+    private void handleHide(long soundGeneration) {
         Trace.beginSection("KeyguardViewMediator#handleHide");
 
         // It's possible that the device was unlocked (via BOUNCER) while dozing. It's time to
@@ -3404,7 +3308,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 }
 
                 onKeyguardExitFinished("Hiding keyguard while occluded. Just hide the keyguard "
-                        + "view and exit.");
+                        + "view and exit.", soundGeneration);
             }
 
             // It's possible that the device was unlocked (via BOUNCER or Fingerprint) while
@@ -3500,6 +3404,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 return;
             }
             mHiding = false;
+            final long soundGeneration = mSoundState.generation();
             IRemoteAnimationRunner runner = mKeyguardExitAnimationRunner;
             mKeyguardExitAnimationRunner = null;
 
@@ -3521,7 +3426,8 @@ public class KeyguardViewMediator implements CoreStartable,
                                     }
                                 }
                                 if (!mIsKeyguardExitAnimationCanceled) {
-                                    onKeyguardExitFinished("onRemoteAnimationFinished");
+                                    onKeyguardExitFinished("onRemoteAnimationFinished",
+                                            soundGeneration);
                                     mKeyguardViewControllerLazy.get().hide(0 /* startTime */,
                                             0 /* fadeoutDuration */);
                                 }
@@ -3552,6 +3458,7 @@ public class KeyguardViewMediator implements CoreStartable,
                     // short circuit when this is null.
                     mSurfaceBehindRemoteAnimationFinishedCallback = finishedCallback;
                 }
+                mSurfaceBehindSoundGeneration = soundGeneration;
                 mSurfaceBehindRemoteAnimationRunning = true;
 
                 mInteractionJankMonitor.begin(
@@ -3662,19 +3569,22 @@ public class KeyguardViewMediator implements CoreStartable,
                     anim.start();
                 });
 
-                onKeyguardExitFinished("remote animation disabled");
+                onKeyguardExitFinished("remote animation disabled", soundGeneration);
             }
         }
     }
 
-    private void onKeyguardExitFinished(String reason) {
-        if (DEBUG) Log.d(TAG, "onKeyguardExitFinished()");
-        // Shell may clear mShowing before the exit animation finishes. Consume this
-        // showing even for a silent exit so a late callback cannot replay it.
-        if (mSoundState.onExitFinished(mDeviceInteractive,
+    private void playUnlockSoundIfPending(long generation) {
+        if (mSoundState.onUnlock(generation, mDeviceInteractive || mWakeAndUnlocking,
                 mPhoneState == TelephonyManager.CALL_STATE_IDLE)) {
-            playSound(false /* locked */, false /* trusted */);
+            mSoundPlayer.play(KeyguardSoundPlayer.Sound.UNLOCK);
         }
+    }
+
+    private void onKeyguardExitFinished(String reason, long soundGeneration) {
+        if (DEBUG) Log.d(TAG, "onKeyguardExitFinished()");
+        // Swipes and direct WM dismissals can finish without handleKeyguardDone().
+        playUnlockSoundIfPending(soundGeneration);
 
         setShowingLocked(false, "onKeyguardExitFinished: " + reason);
         mWakeAndUnlocking = false;
@@ -3791,6 +3701,7 @@ public class KeyguardViewMediator implements CoreStartable,
         InteractionJankMonitor.getInstance().end(CUJ_LOCKSCREEN_UNLOCK_ANIMATION);
 
         final long exitGeneration = mSurfaceBehindExitGeneration;
+        final long soundGeneration = mSurfaceBehindSoundGeneration;
         // Multiple animators can finish in the same frame. A traversal only owns the exit
         // that queued it, even if another exit has already started by the time it runs.
         postAfterTraversal(() -> {
@@ -3818,7 +3729,8 @@ public class KeyguardViewMediator implements CoreStartable,
                 return;
             }
 
-            onKeyguardExitFinished("exitKeyguardAndFinishSurfaceBehindRemoteAnimation");
+            onKeyguardExitFinished("exitKeyguardAndFinishSurfaceBehindRemoteAnimation",
+                    showKeyguard ? KeyguardSoundState.CANCELLED : soundGeneration);
 
             if (mKeyguardStateController.isDismissingFromSwipe() || wasShowing) {
                 Log.d(TAG, "onKeyguardExitRemoteAnimationFinished"
@@ -3844,6 +3756,7 @@ public class KeyguardViewMediator implements CoreStartable,
      * the parameters needed to animate the surface.
      */
     public void showSurfaceBehindKeyguard() {
+        mSurfaceBehindSoundGeneration = mSoundState.generation();
         mSurfaceBehindRemoteAnimationRequested = true;
 
         if (ENABLE_NEW_KEYGUARD_SHELL_TRANSITIONS && !KeyguardWmStateRefactor.isEnabled()) {
@@ -4112,6 +4025,7 @@ public class KeyguardViewMediator implements CoreStartable,
      */
     public void onWakeAndUnlocking(boolean fromDream) {
         Trace.beginSection("KeyguardViewMediator#onWakeAndUnlocking");
+        mSoundState.onWakeAndUnlocking();
         mWakeAndUnlocking = true;
         setUnlockAndWakeFromDream(fromDream, WakeAndUnlockUpdateReason.WAKE_AND_UNLOCK);
 
@@ -4323,9 +4237,6 @@ public class KeyguardViewMediator implements CoreStartable,
         final boolean notifyDefaultDisplayCallbacks = showing != mShowing || forceCallbacks;
         final boolean updateActivityLockScreenState = showing != mShowing
                 || aodShowing != mAodShowing || forceCallbacks;
-        if (showing && !mShowing) {
-            mSoundState.onKeyguardShown();
-        }
         mShowing = showing;
         mAodShowing = aodShowing;
 
@@ -4763,6 +4674,8 @@ public class KeyguardViewMediator implements CoreStartable,
 
     private class OnHideAnimationFinished implements Runnable {
         private final int mUserId;
+        private final long mSoundGeneration = mSoundState.generation();
+
         public OnHideAnimationFinished(int userId) {
             mUserId = userId;
         }
@@ -4779,7 +4692,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 return;
             }
 
-            tryKeyguardDone(mUserId);
+            tryKeyguardDone(mUserId, mSoundGeneration);
         }
     }
 }

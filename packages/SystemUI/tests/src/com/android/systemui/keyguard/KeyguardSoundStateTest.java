@@ -18,18 +18,20 @@ public class KeyguardSoundStateTest {
         assertTrue(mSounds.onStartedGoingToSleep(true));
         assertFalse(mSounds.onStartedGoingToSleep(true));
         mSounds.onKeyguardShown();
-        mSounds.onStartedWakingUp();
-        assertTrue(mSounds.onExitFinished(true, true));
-        assertFalse(mSounds.onExitFinished(true, true));
+        mSounds.onStartedWakingUp(false);
+        assertTrue(mSounds.onUnlock(mSounds.generation(), true, true));
+        assertFalse(mSounds.onUnlock(mSounds.generation(), true, true));
     }
 
     @Test
     public void rapidSuccessiveCycles_doNotSuppressRealTransitions() {
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 1000; i++) {
             assertTrue(mSounds.onStartedGoingToSleep(true));
             mSounds.onKeyguardShown();
-            mSounds.onStartedWakingUp();
-            assertTrue(mSounds.onExitFinished(true, true));
+            mSounds.onStartedWakingUp(false);
+            long exit = mSounds.generation();
+            assertTrue(mSounds.onUnlock(exit, true, true));
+            assertFalse(mSounds.onUnlock(exit, true, true));
         }
     }
 
@@ -37,26 +39,26 @@ public class KeyguardSoundStateTest {
     public void delayedLock_allowsUnlockWithoutLockChime() {
         assertFalse(mSounds.onStartedGoingToSleep(false));
         mSounds.onKeyguardShown();
-        mSounds.onStartedWakingUp();
-        assertTrue(mSounds.onExitFinished(true, true));
+        mSounds.onStartedWakingUp(false);
+        assertTrue(mSounds.onUnlock(mSounds.generation(), true, true));
     }
 
     @Test
     public void cameraWakeWithoutShowing_doesNotProduceUnlock() {
         assertTrue(mSounds.onStartedGoingToSleep(true));
-        mSounds.onStartedWakingUp();
-        assertFalse(mSounds.onExitFinished(true, true));
+        mSounds.onStartedWakingUp(true);
+        assertFalse(mSounds.onUnlock(mSounds.generation(), true, true));
         assertTrue(mSounds.onStartedGoingToSleep(true));
     }
 
     @Test
     public void silentExit_cannotReplayOnLateCallback() {
         mSounds.onKeyguardShown();
-        assertFalse(mSounds.onExitFinished(false, true));
-        assertFalse(mSounds.onExitFinished(true, true));
+        assertFalse(mSounds.onUnlock(mSounds.generation(), false, true));
+        assertFalse(mSounds.onUnlock(mSounds.generation(), true, true));
         mSounds.onKeyguardShown();
-        assertFalse(mSounds.onExitFinished(true, false));
-        assertFalse(mSounds.onExitFinished(true, true));
+        assertFalse(mSounds.onUnlock(mSounds.generation(), true, false));
+        assertFalse(mSounds.onUnlock(mSounds.generation(), true, true));
     }
 
     @Test
@@ -64,9 +66,78 @@ public class KeyguardSoundStateTest {
         mSounds.onKeyguardShown();
         assertTrue(mSounds.onTrustGranted());
         assertFalse(mSounds.onTrustGranted());
-        assertTrue(mSounds.onExitFinished(true, true));
+        assertTrue(mSounds.onUnlock(mSounds.generation(), true, true));
         assertFalse(mSounds.onTrustGranted());
         mSounds.onKeyguardShown();
         assertTrue(mSounds.onTrustGranted());
+    }
+
+    @Test
+    public void wakeWithoutDismissal_doesNotReplayPendingOrShownLock() {
+        assertTrue(mSounds.onStartedGoingToSleep(true));
+        mSounds.onStartedWakingUp(false);
+        assertFalse(mSounds.onStartedGoingToSleep(true));
+        mSounds.onKeyguardShown();
+        mSounds.onStartedWakingUp(false);
+        assertFalse(mSounds.onStartedGoingToSleep(true));
+        mSounds.onStartedWakingUp(false);
+        assertTrue(mSounds.onUnlock(mSounds.generation(), true, true));
+        assertTrue(mSounds.onStartedGoingToSleep(true));
+    }
+
+    @Test
+    public void wakeAndUnlockBeforeShow_playsOnceEvenBeforeInteractiveCallback() {
+        assertTrue(mSounds.onStartedGoingToSleep(true));
+        mSounds.onWakeAndUnlocking();
+        long exit = mSounds.generation();
+        assertTrue(mSounds.onUnlock(exit, true, true));
+        mSounds.onStartedWakingUp(false);
+        mSounds.onWakeAndUnlocking();
+        assertFalse(mSounds.onUnlock(mSounds.generation(), true, true));
+        assertTrue(mSounds.onStartedGoingToSleep(true));
+    }
+
+    @Test
+    public void rapidRelock_oldRemoteExitCannotConsumeNextUnlock() {
+        mSounds.onKeyguardShown();
+        long oldExit = mSounds.generation();
+        assertTrue(mSounds.onUnlock(oldExit, true, true));
+        assertTrue(mSounds.onStartedGoingToSleep(true));
+        mSounds.onKeyguardShown();
+        mSounds.onStartedWakingUp(false);
+        assertFalse(mSounds.onUnlock(oldExit, true, true));
+        assertTrue(mSounds.onUnlock(mSounds.generation(), true, true));
+    }
+
+    @Test
+    public void canceledSwipeAndScreenOff_keepNextRealExitArmed() {
+        mSounds.onKeyguardShown();
+        long swipe = mSounds.generation();
+        assertFalse(mSounds.onUnlock(KeyguardSoundState.CANCELLED, true, true));
+        assertFalse(mSounds.onStartedGoingToSleep(false));
+        mSounds.onStartedWakingUp(false);
+        assertFalse(mSounds.onUnlock(swipe, true, true));
+        assertTrue(mSounds.onUnlock(mSounds.generation(), true, true));
+    }
+
+    @Test
+    public void dismissibleShow_doesNotArmUnlockOrTrust() {
+        assertTrue(mSounds.onStartedGoingToSleep(true));
+        mSounds.cancelLockRequest();
+        mSounds.onStartedWakingUp(false);
+        mSounds.onWakeAndUnlocking();
+        assertFalse(mSounds.onTrustGranted());
+        assertFalse(mSounds.onUnlock(mSounds.generation(), true, true));
+    }
+
+    @Test
+    public void lockReshown_ignoresOldExitAndRepeatedTrust() {
+        mSounds.onKeyguardShown();
+        long first = mSounds.generation();
+        assertTrue(mSounds.onTrustGranted());
+        mSounds.onKeyguardShown();
+        assertFalse(mSounds.onTrustGranted());
+        assertFalse(mSounds.onUnlock(first, true, true));
+        assertTrue(mSounds.onUnlock(mSounds.generation(), true, true));
     }
 }
