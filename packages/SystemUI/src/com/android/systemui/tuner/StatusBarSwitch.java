@@ -38,6 +38,7 @@ import java.util.Set;
 public class StatusBarSwitch extends SwitchPreferenceCompat implements Tunable {
 
     private Set<String> mHideList;
+    private boolean mUseResourceTint;
 
     public StatusBarSwitch(Context context, AttributeSet attrs) {
         super(context, attrs, androidx.preference.R.attr.switchPreferenceCompatStyle);
@@ -87,7 +88,13 @@ public class StatusBarSwitch extends SwitchPreferenceCompat implements Tunable {
         return true;
     }
 
+    void setPreviewIcon(int resId, boolean useResourceTint) {
+        mUseResourceTint = useResourceTint;
+        setIcon(resId);
+    }
+
     private void setupTheme() {
+        if (mUseResourceTint) return;
         Drawable icon = getIcon();
         if (icon != null) {
             TypedArray a = getContext().obtainStyledAttributes(new int[]{android.R.attr.textColorPrimary});
