@@ -48,8 +48,10 @@ filegroup {
         "src/com/android/systemui/media/controls/ui/view/ArtworkStyleSeekBar.kt",
         "src/com/android/systemui/media/controls/ui/view/CometTrailSeekBar.kt",
         "src/com/android/systemui/media/controls/ui/view/CosSeekBar.kt",
+        "src/com/android/systemui/media/controls/ui/view/CosSeekLight.kt",
         "src/com/android/systemui/media/controls/ui/view/GlowingSeekBar.kt",
         "src/com/android/systemui/media/controls/ui/view/GradientWaveSeekBar.kt",
+        "src/com/android/systemui/media/controls/ui/view/GradientWaveGeometry.kt",
         "src/com/android/systemui/media/controls/ui/view/WaveformTrack.kt",
     ],
 }
