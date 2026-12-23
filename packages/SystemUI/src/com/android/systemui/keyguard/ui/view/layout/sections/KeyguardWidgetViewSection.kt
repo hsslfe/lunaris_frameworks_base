@@ -28,11 +28,13 @@ import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.policy.KeyguardStateController
+import com.android.systemui.tuner.TunerService
 import javax.inject.Inject
 import com.android.systemui.shared.R as SharedR
 
 @SysUISingleton
 class KeyguardWidgetViewSection @Inject constructor(
+    tunerService: TunerService,
     private val context: Context,
     private val activityStarter: ActivityStarter,
     private val falsingManager: FalsingManager,
@@ -41,6 +43,13 @@ class KeyguardWidgetViewSection @Inject constructor(
     private val trampolineInteractor: WidgetTrampolineInteractor,
     private val dialogFactory: SystemUIDialogFactory,
 ) : KeyguardSection() {
+    private val regularDepth = WidgetDepth(
+        tunerService, "system:lockscreen_regular_widgets_behind_depth", 0f
+    )
+    private val appDepth = WidgetDepth(
+        tunerService, "system:lockscreen_app_widgets_behind_depth", 0f
+    )
+
     private var widgetView: LockScreenWidgets? = null
     private var appWidgets: WidgetViewport? = null
     private var controller: KeyguardWidgetHostController? = null
@@ -51,6 +60,7 @@ class KeyguardWidgetViewSection @Inject constructor(
     override fun addViews(constraintLayout: ConstraintLayout) {
         widgetView = (LayoutInflater.from(context).inflate(R.layout.keyguard_clock_widgets,
             constraintLayout, false) as LockScreenWidgets).apply { id = R.id.keyguard_widgets }
+        regularDepth.bind(requireNotNull(widgetView))
         constraintLayout.addView(widgetView)
         appWidgets = WidgetViewport(context).apply {
             id = R.id.keyguard_app_widgets
@@ -59,6 +69,7 @@ class KeyguardWidgetViewSection @Inject constructor(
             setPadding(padding, 0, padding, 0)
             clipToPadding = true
         }
+        appDepth.bind(requireNotNull(appWidgets))
         constraintLayout.addView(appWidgets)
         contentIds = intArrayOf(
             R.id.clock_ls,
@@ -146,6 +157,8 @@ class KeyguardWidgetViewSection @Inject constructor(
                 constrainHeight(id, ConstraintSet.WRAP_CONTENT)
                 setVisibilityMode(id, ConstraintSet.VISIBILITY_MODE_IGNORE)
             }
+            setElevation(R.id.keyguard_widgets, regularDepth.elevation)
+            setElevation(R.id.keyguard_app_widgets, appDepth.elevation)
             constrainMaxWidth(R.id.keyguard_app_widgets,
                 context.resources.getDimensionPixelSize(R.dimen.shade_panel_width))
             createBarrier(R.id.smart_space_barrier_bottom, Barrier.BOTTOM, 0,

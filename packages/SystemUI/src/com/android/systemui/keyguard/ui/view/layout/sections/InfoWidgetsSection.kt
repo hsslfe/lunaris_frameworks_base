@@ -31,6 +31,7 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.res.R
 import com.android.systemui.lockscreen.ExtraInfoWidgetsController
 import com.android.systemui.lockscreen.LockscreenClockSizeTracker
+import com.android.systemui.tuner.TunerService
 import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
 import org.lunaris.extrainfowidgets.ExtraInfoFreeformView
@@ -39,11 +40,20 @@ import org.lunaris.extrainfowidgets.ExtraInfoFreeformView
 class InfoWidgetsSection
 @Inject
 constructor(
+    tunerService: TunerService,
     private val context: Context,
     private val infoWidgetsController: ExtraInfoWidgetsController,
     private val clockInteractor: KeyguardClockInteractor,
     private val clockSizeTracker: LockscreenClockSizeTracker,
 ) : KeyguardSection() {
+    private val infoDepth = WidgetDepth(
+        tunerService, "system:lockscreen_info_widgets_behind_depth", 1f,
+        twoRowKey = "system:lockscreen_two_row_widgets_behind_depth",
+    )
+    private val independentDepth = WidgetDepth(
+        tunerService, "system:lockscreen_independent_widgets_behind_depth", 2f
+    )
+
     
     private var infoWidgetsView: View? = null
     private var freeformView: ExtraInfoFreeformView? = null
@@ -62,9 +72,11 @@ constructor(
             id = R.id.keyguard_independent_info_widgets
             contentVisible = false
         }
+        independentDepth.bind(overlay)
         freeformView = overlay
         constraintLayout.addView(overlay)
         infoWidgetsView = infoWidgetsController.createView(context, overlay).apply {
+            infoDepth.bind(this)
             id = R.id.keyguard_info_widgets
             layoutParams = ConstraintLayout.LayoutParams(
                 ConstraintLayout.LayoutParams.MATCH_PARENT,
@@ -118,7 +130,7 @@ constructor(
             constrainWidth(overlayId, ConstraintSet.MATCH_CONSTRAINT)
             constrainHeight(overlayId, ConstraintSet.MATCH_CONSTRAINT)
             setVisibilityMode(overlayId, ConstraintSet.VISIBILITY_MODE_IGNORE)
-            setElevation(overlayId, 2f)
+            setElevation(overlayId, independentDepth.elevation)
             // Info widgets positioning - below WEATHER (3rd in hierarchy)
             connect(R.id.keyguard_info_widgets, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
             connect(R.id.keyguard_info_widgets, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
@@ -149,7 +161,7 @@ constructor(
             setMargin(R.id.keyguard_info_widgets, ConstraintSet.END, 0)
             // Add small bottom margin for AOD to prevent notification overlap
             setMargin(R.id.keyguard_info_widgets, ConstraintSet.BOTTOM, 6) // 6dp bottom margin for AOD
-            setElevation(R.id.keyguard_info_widgets, 1f)
+            setElevation(R.id.keyguard_info_widgets, infoDepth.elevation)
             
             // UNIFIED BARRIER - Create barrier in every section that could be last
             createUnifiedBarrierAndNotificationConstraints(constraintSet)
