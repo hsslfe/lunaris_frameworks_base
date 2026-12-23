@@ -14599,6 +14599,13 @@ public final class Settings {
          */
         public static final String POWER_BEZEL_VERTICAL_POSITION = "power_bezel_vertical_position";
 
+        /** @hide */
+        public static final String VOLUME_BEZEL_VERTICAL_POSITION =
+                "volume_bezel_vertical_position";
+
+        /** @hide */
+        public static final String VOLUME_BEZEL_GAP = "volume_bezel_gap";
+
         /**
          * Volume dialog haptic feedback
          * @hide
