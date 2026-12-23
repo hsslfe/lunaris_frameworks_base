@@ -202,12 +202,9 @@ object KeyguardRootViewBinder {
 
                     launch("$TAG#alpha") {
                         viewModel.alpha(viewState).collect { alpha ->
+                            // The root already multiplies the alpha of every child. Writing
+                            // it again would square the fade and race the non-auth collector.
                             view.alpha = alpha
-                            childViews[burnInLayerId]?.alpha = alpha
-                            childViews[sliceViewId]?.alpha = alpha
-                            childViews[weatherAreaId]?.alpha = alpha
-                            childViews[R.id.keyguard_app_widgets]?.alpha = alpha
-                            childViews[R.id.keyguard_independent_info_widgets]?.alpha = alpha
                         }
                     }
 

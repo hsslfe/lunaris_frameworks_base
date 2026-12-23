@@ -30,6 +30,7 @@ import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.keyguard.shared.model.BiometricUnlockMode
 import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
 import com.android.systemui.power.data.repository.PowerRepository
+import com.android.systemui.power.shared.model.ScreenPowerState
 import com.android.systemui.power.shared.model.WakeSleepReason
 import com.android.systemui.power.shared.model.WakeSleepReason.TAP
 import com.android.systemui.power.shared.model.WakeSleepReason.TOUCH_TO_SLEEP
@@ -92,7 +93,7 @@ class LightRevealScrimRepositoryImpl
 constructor(
     keyguardRepository: KeyguardRepository,
     @ShadeDisplayAware val context: Context,
-    powerRepository: PowerRepository,
+    private val powerRepository: PowerRepository,
     private val scrimLogger: ScrimLogger,
     private val colorExtractor: SysuiColorExtractor,
     @Background backgroundScope: CoroutineScope,
@@ -206,6 +207,18 @@ constructor(
     override fun startRevealAmountAnimator(reveal: Boolean, duration: Long) {
         if (reveal == willBeOrIsRevealed) return
         willBeOrIsRevealed = reveal
+        if (reveal && revealAmountAnimator.isStarted) {
+            val power = powerRepository.wakefulness.value
+            val screen = powerRepository.screenPowerState.value
+            // A partial reverse makes sense on a visible AOD. After the panel went dark
+            // it would expose the middle of the previous transition on the first frame.
+            if (power.lastSleepReason == WakeSleepReason.POWER_BUTTON && power.isAwake() &&
+                (screen == ScreenPowerState.SCREEN_OFF ||
+                    screen == ScreenPowerState.SCREEN_TURNING_ON)
+            ) {
+                revealAmountAnimator.cancel()
+            }
+        }
         revealAmountAnimator.duration = duration
         if (reveal && !revealAmountAnimator.isRunning) {
             revealAmountAnimator.start()

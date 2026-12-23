@@ -3713,6 +3713,16 @@ public class KeyguardViewMediator implements CoreStartable,
                 || mKeyguardStateController.isFlingingToDismissKeyguard();
     }
 
+    // Run on the main lifecycle queue. Only retire an old remote exit if policy
+    // already requested a lock. Delayed locking and new biometric exits remain independent.
+    void cancelSurfaceExitForPendingLock() {
+        if (mPendingLock && (mSurfaceBehindRemoteAnimationRunning
+                || mSurfaceBehindRemoteAnimationRequested)) {
+            mIsKeyguardExitAnimationCanceled = true;
+            finishSurfaceBehindRemoteAnimation(true /* showKeyguard */);
+        }
+    }
+
     /**
      * Called if the keyguard exit animation has been cancelled.
      *

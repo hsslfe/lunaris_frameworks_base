@@ -128,6 +128,9 @@ class KeyguardWidgetHostController(
     private val scrimListener = object : ScrimUtils.ScrimEventListener {
         override fun onKeyguardShowingChanged(showing: Boolean) { updateVisibility() }
         override fun onDozingChanged(dozing: Boolean) { updateVisibility() }
+        override fun onDozePulseChanged(pulsing: Boolean, notificationPulse: Boolean) {
+            if (pulsing) updateVisibility()
+        }
         override fun onStartedWakingUp() { awake = true; updateVisibility() }
         override fun onScreenTurnedOff() { awake = false; updateVisibility() }
         override fun onKeyguardGoingAwayChanged(goingAway: Boolean) { updateVisibility() }
@@ -154,14 +157,16 @@ class KeyguardWidgetHostController(
         updateVisibility()
     }
 
-    private fun canShow() = attached && !switchingUser && keyguardStateController.isShowing &&
+    private fun canShow(keepVisible: Boolean = false) = attached && !switchingUser && keyguardStateController.isShowing &&
         !keyguardStateController.isOccluded && !keyguardStateController.isKeyguardGoingAway &&
-        !scrim.isDozing() && awake &&
+        (!scrim.isDozing() || (keepVisible && scrim.holdingLockscreenFrame &&
+            container.visibility == View.VISIBLE)) && awake &&
         !bouncer && !qsVisible && context.getSystemService(UserManager::class.java)
             .isUserUnlocked(UserHandle.of(userTracker.userId))
 
     private fun updateVisibility() {
-        val show = canShow() && Settings.Secure.getIntForUser(context.contentResolver,
+        // Holding a drawn widget never authorizes a tap, long press or configuration change.
+        val show = canShow(keepVisible = true) && Settings.Secure.getIntForUser(context.contentResolver,
             WidgetContract.ENABLED, 0, userTracker.userId) != 0
         container.visibility = if (show) View.VISIBLE else View.GONE
         if (show && client == null) {

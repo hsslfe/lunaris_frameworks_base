@@ -28,6 +28,7 @@ import com.android.systemui.keyguard.shared.model.BiometricUnlockMode
 import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.power.data.repository.powerRepository
+import com.android.systemui.power.shared.model.ScreenPowerState
 import com.android.systemui.power.shared.model.WakeSleepReason
 import com.android.systemui.power.shared.model.WakefulnessState
 import com.android.systemui.statusbar.CircleReveal
@@ -210,6 +211,28 @@ class LightRevealScrimRepositoryTest : SysuiTestCase() {
             animatorTestRule.advanceTimeBy(250L)
             assertEquals(1.0f, value)
         }
+
+    @Test
+    @TestableLooper.RunWithLooper(setAsMainLooper = true)
+    fun powerButtonWakeAfterOff_startsAtCoveredFrame() = testScope.runTest {
+        val value by collectLastValue(underTest.revealAmount)
+        runCurrent()
+        underTest.startRevealAmountAnimator(true, 500L)
+        animatorTestRule.advanceTimeBy(500L)
+        underTest.startRevealAmountAnimator(false, 500L)
+        animatorTestRule.advanceTimeBy(250L)
+        assertEquals(0.5f, value)
+        powerRepository.updateWakefulness(
+            rawState = WakefulnessState.STARTING_TO_WAKE,
+            lastSleepReason = WakeSleepReason.POWER_BUTTON,
+            lastWakeReason = WakeSleepReason.POWER_BUTTON,
+        )
+        powerRepository.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_ON)
+        underTest.startRevealAmountAnimator(true, 500L)
+        assertEquals(0f, value)
+        animatorTestRule.advanceTimeBy(500L)
+        assertEquals(1f, value)
+    }
 
     @Test
     @TestableLooper.RunWithLooper(setAsMainLooper = true)

@@ -319,11 +319,7 @@ constructor(
 
     private var wallpaperZoomAnimator: ValueAnimator? = null
     private var hasPendingScreenOnWallpaperZoom = false
-    private val setScreenOnWallpaperZoomRunnable = Runnable {
-        if (hasPendingScreenOnWallpaperZoom && !keyguardStateController.isKeyguardGoingAway) {
-            setKeyguardWallpaperZoom(LOCKSCREEN_WALLPAPER_ZOOM)
-        }
-    }
+    private var holdingWallpaperZoomForSleep = false
 
     /** Rounded corner radius to apply to the surface behind the keyguard. */
     private var roundedCornerRadius = 0f
@@ -356,6 +352,21 @@ constructor(
 
     private val tmpFloat = FloatArray(9)
 
+    // ValueAnimator.cancel() also invokes onAnimationEnd, including during a relock.
+    // Only a natural end may request completion of the current remote exit.
+    private open class ExitAnimationListener : AnimatorListenerAdapter() {
+        protected var cancelled = false
+            private set
+
+        override fun onAnimationStart(animation: Animator) {
+            cancelled = false
+        }
+
+        override fun onAnimationCancel(animation: Animator) {
+            cancelled = true
+        }
+    }
+
     init {
         with(surfaceBehindAlphaAnimator) {
             duration = SURFACE_BEHIND_SWIPE_FADE_DURATION_MS
@@ -365,8 +376,9 @@ constructor(
                 updateSurfaceBehindAppearAmount()
             }
             addListener(
-                object : AnimatorListenerAdapter() {
+                object : ExitAnimationListener() {
                     override fun onAnimationEnd(animation: Animator) {
+                        if (cancelled) return
                         // If we animated the surface alpha to 0f, it means we cancelled a swipe to
                         // dismiss. In this case, we should ask the KeyguardViewMediator to end the
                         // remote animation to hide the surface behind the keyguard, but should
@@ -402,20 +414,21 @@ constructor(
                 )
             }
             addListener(
-                object : AnimatorListenerAdapter() {
+                object : ExitAnimationListener() {
                     override fun onAnimationStart(animation: Animator) {
                         super.onAnimationStart(animation)
                         Trace.asyncTraceBegin(Trace.TRACE_TAG_APP, "WallpaperAlphaAnimation", 0)
                     }
 
                     override fun onAnimationEnd(animation: Animator) {
+                        Trace.asyncTraceEnd(Trace.TRACE_TAG_APP, "WallpaperAlphaAnimation", 0)
+                        if (cancelled) return
                         Log.d(TAG, "wallpaperCannedUnlockAnimator#onAnimationEnd")
                         keyguardViewMediator
                             .get()
                             .exitKeyguardAndFinishSurfaceBehindRemoteAnimation(
                                 false /* cancelled */
                             )
-                        Trace.asyncTraceEnd(Trace.TRACE_TAG_APP, "WallpaperAlphaAnimation", 0)
                     }
                 }
             )
@@ -442,10 +455,11 @@ constructor(
                 setSurfaceBehindAppearAmount(valueAnimator.animatedValue as Float)
             }
             addListener(
-                object : AnimatorListenerAdapter() {
+                object : ExitAnimationListener() {
                     override fun onAnimationEnd(animation: Animator) {
                         Log.d(TAG, "surfaceBehindEntryAnimator#onAnimationEnd")
                         playingCannedUnlockAnimation = false
+                        if (cancelled) return
                         keyguardViewMediator
                             .get()
                             .exitKeyguardAndFinishSurfaceBehindRemoteAnimation(
@@ -496,34 +510,56 @@ constructor(
         }
     }
 
-    override fun onStartedWakingUp() {
+    private fun canRevealWallpaper(): Boolean =
+        keyguardStateController.isShowing && !keyguardStateController.isOccluded &&
+            !keyguardStateController.isKeyguardGoingAway &&
+            !keyguardStateController.isKeyguardFadingAway && !playingCannedUnlockAnimation &&
+            !biometricUnlockControllerLazy.get().isWakeAndUnlock
+
+    /** Stop motion without changing the zoom of the frame being captured for screen-off. */
+    fun holdWallpaperZoomForSleep() {
+        holdingWallpaperZoomForSleep = true
+        hasPendingScreenOnWallpaperZoom = false
         cancelWallpaperZoomAnimator()
-        hasPendingScreenOnWallpaperZoom =
-            keyguardStateController.isShowing &&
-                !keyguardStateController.isKeyguardGoingAway &&
-                !playingCannedUnlockAnimation &&
-                !biometricUnlockControllerLazy.get().isWakeAndUnlock
-        if (hasPendingScreenOnWallpaperZoom) {
-            keyguardViewController.viewRootImpl.view?.postOnAnimation(
-                setScreenOnWallpaperZoomRunnable
-            ) ?: setKeyguardWallpaperZoom(LOCKSCREEN_WALLPAPER_ZOOM)
+    }
+
+    fun releaseWallpaperZoomAfterScreenOff() {
+        if (!holdingWallpaperZoomForSleep) return
+        holdingWallpaperZoomForSleep = false
+        setKeyguardWallpaperZoom(0f)
+    }
+
+    override fun onStartedWakingUp() {
+        // An interrupted sleep may have no OFF callback. The new wake owns the zoom now.
+        holdingWallpaperZoomForSleep = false
+        cancelWallpaperZoomAnimator()
+        // Prime before the first traversal. Posting this to a later frame let a neutral
+        // wallpaper become visible before jumping back to the start of the reveal.
+        hasPendingScreenOnWallpaperZoom = canRevealWallpaper() &&
+            setKeyguardWallpaperZoom(LOCKSCREEN_WALLPAPER_ZOOM)
+        if (!hasPendingScreenOnWallpaperZoom) setKeyguardWallpaperZoom(0f)
+    }
+
+    /** Called beside spatial motion once both screen and wakefulness are ready. */
+    fun onWakeDisplayReady() {
+        if (!hasPendingScreenOnWallpaperZoom) return
+        hasPendingScreenOnWallpaperZoom = false
+        if (canRevealWallpaper() && powerManager.isInteractive) {
+            animateKeyguardWallpaperZoom()
         } else {
             setKeyguardWallpaperZoom(0f)
         }
     }
 
-    override fun onFinishedWakingUp() {
-        if (!hasPendingScreenOnWallpaperZoom) {
-            return
-        }
-        hasPendingScreenOnWallpaperZoom = false
-        animateKeyguardWallpaperZoom()
-    }
-
     override fun onStartedGoingToSleep() {
         hasPendingScreenOnWallpaperZoom = false
         cancelWallpaperZoomAnimator()
-        setKeyguardWallpaperZoom(0f)
+        if (!holdingWallpaperZoomForSleep) setKeyguardWallpaperZoom(0f)
+        if (wakefulnessLifecycle.lastSleepReason == PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON) {
+            keyguardViewMediator.get().cancelSurfaceExitForPendingLock()
+            launcherPreparedForUnlock = false
+            HomeClockProvider.cancelUnlockForSleep()
+        }
     }
 
     /**
@@ -1212,13 +1248,11 @@ constructor(
         if (!showKeyguard) {
             cancelWallpaperZoomAnimator()
             setKeyguardWallpaperZoom(0f)
-        } else if (wallpaperZoomAnimator == null && hasPendingScreenOnWallpaperZoom) {
             hasPendingScreenOnWallpaperZoom = false
-            animateKeyguardWallpaperZoom()
-        } else if (wallpaperZoomAnimator == null) {
+        } else if (!holdingWallpaperZoomForSleep && wallpaperZoomAnimator == null &&
+            !hasPendingScreenOnWallpaperZoom) {
             setKeyguardWallpaperZoom(0f)
         }
-        hasPendingScreenOnWallpaperZoom = false
 
         // That target is no longer valid since the animation finished, null it out.
         surfaceBehindRemoteAnimationTargets = null
@@ -1234,46 +1268,40 @@ constructor(
 
     private fun animateKeyguardWallpaperZoom() {
         cancelWallpaperZoomAnimator()
-        wallpaperZoomAnimator =
-            ValueAnimator.ofFloat(LOCKSCREEN_WALLPAPER_ZOOM, 0f).apply {
-                duration = SCREEN_ON_WALLPAPER_ZOOM_DURATION_MS
-                startDelay = getScreenOnWallpaperZoomStartDelay()
-                interpolator = Interpolators.FAST_OUT_SLOW_IN
-                addUpdateListener { valueAnimator ->
-                    setKeyguardWallpaperZoom(valueAnimator.animatedValue as Float)
-                }
-                addListener(
-                    object : AnimatorListenerAdapter() {
-                        override fun onAnimationStart(animation: Animator) {
-                            setKeyguardWallpaperZoom(LOCKSCREEN_WALLPAPER_ZOOM)
-                        }
-
-                        override fun onAnimationEnd(animation: Animator) {
-                            setKeyguardWallpaperZoom(0f)
-                            if (wallpaperZoomAnimator === animation) {
-                                wallpaperZoomAnimator = null
-                            }
-                        }
-                    }
-                )
-                start()
+        val zoom = ValueAnimator.ofFloat(LOCKSCREEN_WALLPAPER_ZOOM, 0f)
+        wallpaperZoomAnimator = zoom
+        zoom.duration = SCREEN_ON_WALLPAPER_ZOOM_DURATION_MS
+        zoom.startDelay = getScreenOnWallpaperZoomStartDelay()
+        zoom.interpolator = Interpolators.FAST_OUT_SLOW_IN
+        zoom.addUpdateListener {
+            if (wallpaperZoomAnimator === it) setKeyguardWallpaperZoom(it.animatedValue as Float)
+        }
+        zoom.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (wallpaperZoomAnimator !== animation) return
+                wallpaperZoomAnimator = null
+                setKeyguardWallpaperZoom(0f)
             }
+        })
+        zoom.start()
     }
 
     private fun cancelWallpaperZoomAnimator() {
-        wallpaperZoomAnimator?.cancel()
+        val previous = wallpaperZoomAnimator ?: return
         wallpaperZoomAnimator = null
-        keyguardViewController.viewRootImpl.view?.removeCallbacks(setScreenOnWallpaperZoomRunnable)
+        previous.removeAllUpdateListeners()
+        previous.removeAllListeners()
+        previous.cancel()
     }
 
-    private fun setKeyguardWallpaperZoom(zoom: Float) {
-        val boundedZoom = zoom.coerceIn(0f, 1f)
-        val rootView = keyguardViewController.viewRootImpl.view ?: return
-        val windowToken = rootView.windowToken ?: return
-        try {
-            wallpaperManager.setWallpaperZoomOut(windowToken, boundedZoom)
+    private fun setKeyguardWallpaperZoom(zoom: Float): Boolean {
+        val windowToken = keyguardViewController.viewRootImpl?.view?.windowToken ?: return false
+        return try {
+            wallpaperManager.setWallpaperZoomOut(windowToken, zoom.coerceIn(0f, 1f))
+            true
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "Unable to set keyguard wallpaper zoom", e)
+            false
         }
     }
 

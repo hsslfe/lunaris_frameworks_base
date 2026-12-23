@@ -74,6 +74,7 @@ import com.android.systemui.statusbar.SysuiStatusBarStateController
 import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.tuner.TunerService
+import com.android.systemui.util.ScrimUtils
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -388,6 +389,10 @@ class ClockStyle @JvmOverloads constructor(
         }
     }
 
+    private val refreshDozeAppearance = Runnable {
+        if (isAttachedToWindow) syncClockDoze()
+    }
+
     private val statusBarStateListener = object : StatusBarStateController.StateListener {
         override fun onStateChanged(newState: Int) {
             dynamicClockController?.onHostVisibilityChanged()
@@ -397,12 +402,14 @@ class ClockStyle @JvmOverloads constructor(
 
         override fun onDozingChanged(dozing: Boolean) {
             if (isHomeScreenClock) return
+            if (dozing && ScrimUtils.get().deferDozeViewUpdate(refreshDozeAppearance)) return
             val clockDozing = dozing || keepAodClock
             if (isDozing != clockDozing) applyDozing(clockDozing)
         }
 
         override fun onDozeAmountChanged(linear: Float, eased: Float) {
             if (isHomeScreenClock || isDynamicFace) return
+            if (ScrimUtils.get().deferDozeViewUpdate(refreshDozeAppearance)) return
             val amount = if (keepAodClock) 1f else eased
             parallaxDozeAmount = maxOf(linear, amount).coerceIn(0f, 1f)
             updateClockParallax()
@@ -1126,6 +1133,7 @@ class ClockStyle @JvmOverloads constructor(
             context.contentResolver.unregisterContentObserver(layoutFontObserver)
         }
 
+        ScrimUtils.get().cancelDozeViewUpdate(refreshDozeAppearance)
         statusBarStateController.removeCallback(statusBarStateListener)
         if (!isHomeScreenClock && !isDynamicFace) {
             biometricUnlockController?.removeListener(biometricUnlockListener)

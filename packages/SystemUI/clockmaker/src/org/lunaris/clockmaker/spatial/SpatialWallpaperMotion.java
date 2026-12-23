@@ -44,7 +44,7 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
         scheduled = false;
         if (!active) return;
         if (!interactive()) {
-            setActive(false, false);
+            pause();
             return;
         }
         float seconds = lastFrame == 0 || time <= lastFrame ? 1f / 60f
@@ -95,8 +95,13 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
     }
 
     public void setActive(boolean enabled, boolean animate) {
+        if (!interactive()) {
+            // Power can become non-interactive while the last frame is still visible.
+            pause();
+            return;
+        }
         requested = enabled;
-        enabled &= sensitivity > 0f && interactive();
+        enabled &= sensitivity > 0f;
         if (active == enabled) {
             if (!enabled && !animate) reset();
             return;
@@ -106,14 +111,16 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
         velocityX = velocityY = 0f;
         active = enabled;
         if (enabled) {
-            latestX = latestY = targetX = targetY = x = y = 0f;
+            latestX = latestY = targetX = targetY = 0f;
             sensing = sensor.addListener(this);
             if (!sensing) {
                 active = false;
                 reset();
                 return;
             }
-            if (animate) animateTo(OVERSCAN, 320, false);
+            // If sleep was interrupted before OFF, ease out of the held pose.
+            if (!isSettled()) schedule();
+            if (animate && scale != OVERSCAN) animateTo(OVERSCAN, 320, false);
             else scale = OVERSCAN;
             dispatchPose();
         } else {
@@ -133,8 +140,9 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
         animator = next;
         next.setDuration(duration);
         next.addUpdateListener(value -> {
+            if (animator != value) return;
             if (!interactive()) {
-                setActive(false, false);
+                pause();
                 return;
             }
             float progress = (float) value.getAnimatedValue();
@@ -169,11 +177,23 @@ public final class SpatialWallpaperMotion implements ParallaxTiltSensor.Listener
     public boolean isActive() { return active; }
     public void onDisplayRotationChanged(int rotation) { sensor.onDisplayRotationChanged(rotation); }
 
-    public void destroy() {
+    /** Stop every motion source without moving either layer of a visible frame. */
+    public void pause() {
         requested = active = false;
+        cancelAnimation();
+        cancelFrame();
         if (sensing) sensor.removeListener(this);
         sensing = false;
+        velocityX = velocityY = 0f;
+    }
+
+    public void resetForDisplayOff() {
+        pause();
         reset();
+    }
+
+    public void destroy() {
+        resetForDisplayOff();
     }
 
     private boolean interactive() { return power == null || power.isInteractive(); }

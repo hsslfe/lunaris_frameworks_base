@@ -47,6 +47,32 @@ class DozingTransitionFlowsTest : SysuiTestCase() {
     private val underTest by lazy { kosmos.dozingTransitionFlows }
 
     @Test
+    fun wakeFromDoze_stopsBothLockscreenCollectors() = testScope.runTest {
+        val root by collectLastValue(underTest.lockscreenAlpha(KeyguardState.LOCKSCREEN))
+        val content by collectLastValue(underTest.nonAuthUIAlpha(KeyguardState.LOCKSCREEN))
+        val transitions = kosmos.fakeKeyguardTransitionRepository
+        val sleep = lockscreenToDozingStep(0f, STARTED)
+        transitions.sendTransitionStep(sleep)
+        runCurrent()
+        kosmos.fakeKeyguardRepository.setDozeTransitionModel(
+            DozeTransitionModel(to = DozeStateModel.DOZE)
+        )
+        runCurrent()
+        assertThat(root).isEqualTo(0f)
+        assertThat(content).isEqualTo(1f)
+        transitions.sendTransitionStep(
+            sleep.copy(from = KeyguardState.DOZING, to = KeyguardState.LOCKSCREEN)
+        )
+        runCurrent()
+        kosmos.fakeKeyguardRepository.setDozeTransitionModel(
+            DozeTransitionModel(to = DozeStateModel.DOZE_PULSING_AUTH_UI)
+        )
+        runCurrent()
+        assertThat(root).isEqualTo(0f)
+        assertThat(content).isEqualTo(1f)
+    }
+
+    @Test
     fun lockscreenAlpha_dozing_dozePulsing() =
         testScope.runTest {
             val lockscreenAlpha by collectLastValue(underTest.lockscreenAlpha(null))

@@ -46,6 +46,7 @@ public class KeyguardLifecyclesDispatcher {
     public static final int FINISHED_WAKING_UP = 5;
     public static final int STARTED_GOING_TO_SLEEP = 6;
     public static final int FINISHED_GOING_TO_SLEEP = 7;
+    public static final int PREPARE_POWER_BUTTON_SLEEP = 8;
 
     @IntDef({
             SCREEN_TURNING_ON,
@@ -56,6 +57,7 @@ public class KeyguardLifecyclesDispatcher {
             FINISHED_WAKING_UP,
             STARTED_GOING_TO_SLEEP,
             FINISHED_GOING_TO_SLEEP,
+            PREPARE_POWER_BUTTON_SLEEP,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface KeyguardLifecycleMessageType {
@@ -71,6 +73,7 @@ public class KeyguardLifecyclesDispatcher {
             case FINISHED_WAKING_UP -> "FINISHED_WAKING_UP";
             case STARTED_GOING_TO_SLEEP -> "STARTED_GOING_TO_SLEEP";
             case FINISHED_GOING_TO_SLEEP -> "FINISHED_GOING_TO_SLEEP";
+            case PREPARE_POWER_BUTTON_SLEEP -> "PREPARE_POWER_BUTTON_SLEEP";
             default -> "UNKNOWN";
         };
     }
@@ -86,7 +89,13 @@ public class KeyguardLifecyclesDispatcher {
     }
 
     protected void dispatch(@KeyguardLifecycleMessageType int what) {
-        mHandler.obtainMessage(what).sendToTarget();
+        final Message message = mHandler.obtainMessage(what);
+        // The mediator uses an async handler. Traverse the same frame barrier for preparation
+        // without overtaking an earlier screen-off or wake already queued on this dispatcher.
+        if (what == PREPARE_POWER_BUTTON_SLEEP && !mHandler.hasMessagesOrCallbacks()) {
+            message.setAsynchronous(true);
+        }
+        message.sendToTarget();
     }
 
     /**
@@ -140,6 +149,8 @@ public class KeyguardLifecyclesDispatcher {
                 case STARTED_WAKING_UP ->
                         mWakefulnessLifecycle.dispatchStartedWakingUp(msg.arg1 /* pmReason */);
                 case FINISHED_WAKING_UP -> mWakefulnessLifecycle.dispatchFinishedWakingUp();
+                case PREPARE_POWER_BUTTON_SLEEP ->
+                        mWakefulnessLifecycle.dispatchPreparePowerButtonSleep();
                 case STARTED_GOING_TO_SLEEP ->
                         mWakefulnessLifecycle.dispatchStartedGoingToSleep(msg.arg1 /* pmReason */);
                 case FINISHED_GOING_TO_SLEEP ->

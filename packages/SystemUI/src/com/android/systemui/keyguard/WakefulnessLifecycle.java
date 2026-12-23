@@ -162,6 +162,13 @@ public class WakefulnessLifecycle extends Lifecycle<WakefulnessLifecycle.Observe
         dispatch(Observer::onPostFinishedWakingUp);
     }
 
+    /** Prepare the visible frame without changing wakefulness or notifying WallpaperManager. */
+    void dispatchPreparePowerButtonSleep() {
+        if (mWakefulness == WAKEFULNESS_AWAKE || mWakefulness == WAKEFULNESS_WAKING) {
+            dispatch(Observer::onPreparePowerButtonSleep);
+        }
+    }
+
     public void dispatchStartedGoingToSleep(@PowerManager.GoToSleepReason int pmSleepReason) {
         if (getWakefulness() == WAKEFULNESS_GOING_TO_SLEEP) {
             return;
@@ -262,6 +269,7 @@ public class WakefulnessLifecycle extends Lifecycle<WakefulnessLifecycle.Observe
          * reacting to {@link #onFinishedWakingUp()}
          */
         default void onPostFinishedWakingUp() {}
+        default void onPreparePowerButtonSleep() {}
         default void onStartedGoingToSleep() {}
         default void onFinishedGoingToSleep() {}
     }

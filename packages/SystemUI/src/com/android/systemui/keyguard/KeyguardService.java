@@ -90,6 +90,8 @@ import com.android.systemui.keyguard.ui.viewmodel.KeyguardSurfaceBehindViewModel
 import com.android.systemui.keyguard.ui.viewmodel.WindowManagerLockscreenVisibilityViewModel;
 import com.android.systemui.power.domain.interactor.PowerInteractor;
 import com.android.systemui.power.shared.model.ScreenPowerState;
+import com.android.systemui.power.shared.model.WakeSleepReason;
+import com.android.systemui.power.shared.model.WakefulnessModel;
 import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.scene.domain.startable.KeyguardStateCallbackStartable;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -520,6 +522,12 @@ public class KeyguardService extends Service {
         public void onStartedGoingToSleep(@PowerManager.GoToSleepReason int pmSleepReason) {
             trace("onStartedGoingToSleep pmSleepReason=" + pmSleepReason);
             checkPermission();
+            if (pmSleepReason == PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON) {
+                // Queue visual preparation before the mediator and power flows can post doze
+                // updates. Keep all view access on the lifecycle thread, off the binder thread.
+                mKeyguardLifecyclesDispatcher.dispatch(
+                        KeyguardLifecyclesDispatcher.PREPARE_POWER_BUTTON_SLEEP);
+            }
             mKeyguardViewMediator.onStartedGoingToSleep(
                     WindowManagerPolicyConstants.translateSleepReasonToOffReason(pmSleepReason));
             mPowerInteractor.onStartedGoingToSleep(pmSleepReason);
@@ -583,7 +591,12 @@ public class KeyguardService extends Service {
             Trace.beginAsyncSection(onDrawWaitingTraceTag, traceCookie);
 
             // Ensure the drawn callback is only ever called once
-            mScreenOnCoordinator.onScreenTurningOn(reason, new Runnable() {
+            final WakefulnessModel wakefulness = mPowerInteractor.getDetailedWakefulness().getValue();
+            final boolean waitForPowerButtonCleanup =
+                    reason != IKeyguardService.SCREEN_TURNING_ON_REASON_DISPLAY_SWITCH
+                            && wakefulness.getLastSleepReason() == WakeSleepReason.POWER_BUTTON
+                            && !wakefulness.getPowerButtonLaunchGestureTriggered();
+            mScreenOnCoordinator.onScreenTurningOn(reason, waitForPowerButtonCleanup, new Runnable() {
                 boolean mInvoked;
                 @Override
                 public void run() {
