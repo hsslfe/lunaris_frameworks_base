@@ -183,20 +183,6 @@
         android:title="@string/status_bar_small_network_type_title"
         sysui:defValue="false" />
 
-    <androidx.preference.EditTextPreference
-        android:icon="@drawable/ic_statusbar_fourg"
-        android:key="status_bar_custom_4g_text"
-        android:title="@string/status_bar_custom_4g_text"
-        android:dialogMessage="@string/status_bar_network_label_hint"
-        android:persistent="false" />
-
-    <androidx.preference.EditTextPreference
-        android:icon="@drawable/ic_statusbar_fiveg"
-        android:key="status_bar_custom_5g_text"
-        android:title="@string/status_bar_custom_5g_text"
-        android:dialogMessage="@string/status_bar_network_label_hint"
-        android:persistent="false" />
-
     <!-- other weird signal stuff -->
 
     <com.android.systemui.tuner.StatusBarSwitch
@@ -226,5 +212,29 @@
         android:key="low_priority"
         android:title="@string/tuner_low_priority"
         sysui:defValue="false" />
+
+    <androidx.preference.EditTextPreference
+        android:icon="@drawable/ic_statusbar_fourg"
+        android:key="status_bar_custom_4g_text"
+        android:title="@string/status_bar_custom_4g_text"
+        android:dialogMessage="@string/status_bar_network_label_hint"
+        android:persistent="false" />
+
+    <androidx.preference.EditTextPreference
+        android:icon="@drawable/ic_statusbar_fiveg"
+        android:key="status_bar_custom_5g_text"
+        android:title="@string/status_bar_custom_5g_text"
+        android:dialogMessage="@string/status_bar_network_label_hint"
+        android:persistent="false" />
+
+    <androidx.preference.SeekBarPreference
+        android:key="system:status_bar_network_type_horizontal_offset"
+        android:title="@string/status_bar_network_type_horizontal_offset"
+        android:persistent="false" />
+
+    <androidx.preference.SeekBarPreference
+        android:key="system:status_bar_network_type_vertical_offset"
+        android:title="@string/status_bar_network_type_vertical_offset"
+        android:persistent="false" />
 
 </PreferenceScreen>

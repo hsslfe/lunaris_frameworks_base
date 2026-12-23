@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
@@ -59,8 +61,10 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
+import com.android.systemui.Dependency
 import com.android.systemui.Flags
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.compose.load
@@ -68,9 +72,42 @@ import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.dynamicIslandIconFade
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.NetworkTypeLabelDrawable
+import com.android.systemui.statusbar.pipeline.mobile.ui.view.MobileSignalIconLayout
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconViewModelCommon
+import com.android.systemui.tuner.TunerService
 import kotlin.math.max
 import kotlin.math.min
+
+internal data class NetworkTypeOffsets(val x: Int = 0, val y: Int = 0)
+
+@Composable
+internal fun networkTypeOffsets(visible: Boolean): NetworkTypeOffsets {
+    if (!visible) return NetworkTypeOffsets()
+    val offsets by produceState(initialValue = NetworkTypeOffsets()) {
+        val service = Dependency.get(TunerService::class.java)
+        val tunable = TunerService.Tunable { key, raw ->
+            val dp = MobileSignalIconLayout.offsetDp(raw)
+            when (key) {
+                MobileSignalIconLayout.HORIZONTAL -> value = value.copy(x = dp)
+                MobileSignalIconLayout.VERTICAL -> value = value.copy(y = dp)
+                else -> Unit
+            }
+        }
+        service.addTunable(tunable, MobileSignalIconLayout.HORIZONTAL, MobileSignalIconLayout.VERTICAL)
+        awaitDispose { service.removeTunable(tunable) }
+    }
+    return offsets
+}
+
+// Shrink or expand the space before the signal, keeping its drawing pinned to the end.
+internal fun Modifier.signalSpacing(horizontalDp: Int): Modifier {
+    if (horizontalDp == 0) return this
+    return layout { measurable, constraints ->
+        val signal = measurable.measure(constraints)
+        val width = constraints.constrainWidth(signal.width - horizontalDp.dp.roundToPx())
+        layout(width, signal.height) { signal.placeRelative(width - signal.width, 0) }
+    }
+}
 
 /** Composable for displaying a single mobile icon. */
 @Composable
@@ -90,6 +127,7 @@ fun MobileIcon(
         viewModel.contentDescription.collectAsStateWithLifecycle(initialValue = null)
     val networkTypeIcon by
         viewModel.networkTypeIcon.collectAsStateWithLifecycle(initialValue = null)
+    val offsets = networkTypeOffsets(networkTypeIcon != null)
     val networkTypeLabel by
         viewModel.networkTypeLabel.collectAsStateWithLifecycle(initialValue = null)
     val roaming by viewModel.roaming.collectAsStateWithLifecycle(initialValue = false)
@@ -126,6 +164,7 @@ fun MobileIcon(
         if (smallNetworkIcon != null) {
             SmallNetworkTypeSignalIcon(
                 networkIcon = smallNetworkIcon,
+                offsets = offsets,
                 label = networkTypeLabel,
                 signalIcon = icon as SignalIconModel.Cellular,
                 color = contentColor,
@@ -135,7 +174,8 @@ fun MobileIcon(
             networkTypeIcon?.let { networkIcon ->
                 val height = with(LocalDensity.current) { MobileIconDimensions.IconHeightSp.toDp() }
                 Box(
-                    modifier = Modifier.height(height).dynamicIslandIconFade(),
+                    modifier = Modifier.height(height).offset(y = offsets.y.dp)
+                        .zIndex(1f).dynamicIslandIconFade(),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
@@ -153,7 +193,7 @@ fun MobileIcon(
             MobileSignalIcon(
                 viewModel = icon as SignalIconModel.Cellular,
                 color = contentColor,
-                modifier = Modifier.dynamicIslandIconFade(),
+                modifier = Modifier.signalSpacing(offsets.x).dynamicIslandIconFade(),
             )
         }
 
@@ -184,6 +224,7 @@ internal fun networkTypePainter(icon: Icon.Resource, label: String?): Painter {
 @Composable
 private fun SmallNetworkTypeSignalIcon(
     networkIcon: Icon.Resource,
+    offsets: NetworkTypeOffsets,
     label: String?,
     signalIcon: SignalIconModel.Cellular,
     color: Color,
@@ -209,12 +250,14 @@ private fun SmallNetworkTypeSignalIcon(
         val networkType = measurables[1].measure(childConstraints)
         val padding = networkTypePadding.roundToPx()
         val overlap = min(networkType.width, (signal.width / 4 - padding).coerceAtLeast(0))
-        val width = constraints.constrainWidth(networkType.width + signal.width - overlap)
+        val width = constraints.constrainWidth(
+            networkType.width + signal.width - overlap - offsets.x.dp.roundToPx()
+        )
         val height =
             constraints.constrainHeight(max(networkType.height, signal.height + 2 * padding))
         layout(width, height) {
-            signal.placeRelative(networkType.width - overlap, (height - signal.height) / 2)
-            networkType.placeRelative(0, 0)
+            signal.placeRelative(width - signal.width, (height - signal.height) / 2)
+            networkType.placeRelative(0, offsets.y.dp.roundToPx())
         }
     }
 }

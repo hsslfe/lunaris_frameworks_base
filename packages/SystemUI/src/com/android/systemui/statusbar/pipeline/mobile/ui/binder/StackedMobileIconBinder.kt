@@ -48,6 +48,8 @@ object StackedMobileIconBinder {
         kairosViewModelFactory: StackedMobileIconViewModelKairos.Factory,
         kairosNetwork: KairosNetwork,
     ): ModernStatusBarViewBinding {
+        // The translated RAT label may extend above the stacked signal icon slot.
+        view.clipChildren = false
         return SingleBindableStatusBarComposeIconView.withDefaultBinding(
             view = view,
             shouldBeVisible = { mobileIconsViewModel.isStackable.value },
@@ -55,6 +57,7 @@ object StackedMobileIconBinder {
             view.repeatWhenAttached {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     view.composeView.apply {
+                        clipChildren = false
                         setViewCompositionStrategy(
                             if (SceneContainerFlag.isEnabled) {
                                 ViewCompositionStrategy.Default
