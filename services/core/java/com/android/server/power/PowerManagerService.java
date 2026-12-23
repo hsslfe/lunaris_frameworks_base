@@ -772,6 +772,14 @@ public final class PowerManagerService extends SystemService
         @Override
         public void onWakefulnessChangedLocked(int groupId, int wakefulness, long eventTime,
                 int reason, int uid, int opUid, String opPackageName, String details) {
+            // An independent wake (for example a camera shortcut) supersedes this request.
+            if (groupId == Display.DEFAULT_DISPLAY_GROUP && mPendingScreenWake != null
+                    && PowerManagerInternal.isInteractive(wakefulness)) {
+                mHandler.removeCallbacks(mPendingScreenWake.timeout);
+                mHandler.removeCallbacks(mPendingScreenWake.onReady);
+                mPendingScreenWake = null;
+                mDisplaySuspendBlocker.release(SCREEN_OFF_WAKE_BLOCKER);
+            }
             mWakefulnessChanging = true;
             mDirty |= DIRTY_WAKEFULNESS;
             mInjector.invalidateIsInteractiveCaches();
@@ -2449,6 +2457,52 @@ public final class PowerManagerService extends SystemService
         return false;
     }
 
+    // Only a watchdog. Normal delivery is driven by the display-ready callback.
+    private static final long SCREEN_OFF_WAKE_WATCHDOG_MS = 2000;
+    private static final String SCREEN_OFF_WAKE_BLOCKER = "PowerManagerService.PendingScreenWake";
+
+    @GuardedBy("mLock")
+    private PendingScreenWake mPendingScreenWake;
+
+    private final class PendingScreenWake {
+        final PowerGroup group;
+        final long sleepTime;
+        final Runnable wake;
+        final Runnable timeout = () -> deliver(true);
+        final Runnable onReady = () -> deliver(false);
+        boolean posted;
+
+        PendingScreenWake(PowerGroup group, Runnable wake) {
+            this.group = group;
+            sleepTime = group.getLastSleepTimeLocked();
+            this.wake = wake;
+        }
+
+        // Run outside the power-state update loop so wakeUpLocked can start a fresh pass.
+        void deliver(boolean timedOut) {
+            synchronized (mLock) {
+                if (mPendingScreenWake != this) return;
+                posted = false;
+                if (!timedOut && group.isPowerButtonSleepPendingLocked()) return;
+                mPendingScreenWake = null;
+                mHandler.removeCallbacks(timeout);
+                mHandler.removeCallbacks(onReady);
+                try {
+                    if (mPowerGroups.get(Display.DEFAULT_DISPLAY_GROUP) == group
+                            && group.getLastSleepTimeLocked() == sleepTime
+                            && !PowerManagerInternal.isInteractive(group.getWakefulnessLocked())
+                            && !mForceSuspendActive && mSystemReady
+                            && !hasWakeLockKeepingGroupAsleep(group.getWakeLockSummaryLocked())) {
+                        if (timedOut) Slog.w(TAG, "Display readiness timed out during wake");
+                        wake.run();
+                    }
+                } finally {
+                    mDisplaySuspendBlocker.release(SCREEN_OFF_WAKE_BLOCKER);
+                }
+            }
+        }
+    }
+
     @GuardedBy("mLock")
     private void wakePowerGroupLocked(final PowerGroup powerGroup, long eventTime,
             @WakeReason int reason, String details, int uid, String opPackageName, int opUid) {
@@ -2459,6 +2513,23 @@ public final class PowerManagerService extends SystemService
         }
         if (mForceSuspendActive || !mSystemReady || (powerGroup == null)
                 || hasWakeLockKeepingGroupAsleep(powerGroup.getWakeLockSummaryLocked())) {
+            return;
+        }
+        if ((reason == PowerManager.WAKE_REASON_POWER_BUTTON
+                || reason == PowerManager.WAKE_REASON_BIOMETRIC)
+                && powerGroup.isPowerButtonSleepPendingLocked()
+                && mClock.uptimeMillis() - powerGroup.getLastSleepTimeLocked()
+                        < SCREEN_OFF_WAKE_WATCHDOG_MS) {
+            if (eventTime < powerGroup.getLastSleepTimeLocked()) return;
+            // Coalesce repeated presses without extending the watchdog or caching credentials.
+            if (mPendingScreenWake == null) {
+                mPendingScreenWake = new PendingScreenWake(powerGroup, () ->
+                        powerGroup.wakeUpLocked(eventTime, reason, details, uid, opPackageName,
+                                opUid, LatencyTracker.getInstance(mContext)));
+                mDisplaySuspendBlocker.acquire(SCREEN_OFF_WAKE_BLOCKER);
+                mHandler.postAtTime(mPendingScreenWake.timeout,
+                        mPendingScreenWake.sleepTime + SCREEN_OFF_WAKE_WATCHDOG_MS);
+            }
             return;
         }
         powerGroup.wakeUpLocked(eventTime, reason, details, uid, opPackageName, opUid,
@@ -2871,6 +2942,12 @@ public final class PowerManagerService extends SystemService
 
             // Phase 5: Send notifications, if needed.
             finishWakefulnessChangeIfNeededLocked();
+            final PendingScreenWake pending = mPendingScreenWake;
+            if (pending != null && !pending.posted
+                    && !pending.group.isPowerButtonSleepPendingLocked()) {
+                pending.posted = true;
+                mHandler.postAtTime(pending.onReady, mClock.uptimeMillis());
+            }
 
             // Phase 6: Notify screen timeout policy changes if needed
             notifyScreenTimeoutPolicyChangesLocked();
