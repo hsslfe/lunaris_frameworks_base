@@ -59,6 +59,11 @@ enum class BiometricUnlockMode {
     /** Mode in which fingerprint wakes and unlocks the device from a dream. */
     WAKE_AND_UNLOCK_FROM_DREAM;
 
+    /** Direct exits from the lock screen, excluding dreams and bouncer dismissals. */
+    val isDirectUnlock: Boolean
+        get() = this == WAKE_AND_UNLOCK || this == WAKE_AND_UNLOCK_PULSING ||
+            this == UNLOCK_COLLAPSING
+
     companion object {
         private val wakeAndUnlockModes =
             setOf(WAKE_AND_UNLOCK, WAKE_AND_UNLOCK_FROM_DREAM, WAKE_AND_UNLOCK_PULSING)

@@ -244,6 +244,17 @@ constructor(
             notificationShadeWindowModel.isKeyguardOccluded,
             keyguardInteractor.lockStylesOccluding,
             communalInteractor.isIdleOnCommunal,
+            // A biometric exit can race the last wake or shade alpha. Suppress those writes
+            // only while exiting to GONE. A cancelled exit must reveal the lock screen again.
+            combine(
+                    keyguardTransitionInteractor.transitionState,
+                    keyguardInteractor.biometricUnlockState,
+                ) { step, biometric ->
+                    biometric.mode.isDirectUnlock && step.to == GONE &&
+                        step.transitionState != CANCELED &&
+                        (step.from == LOCKSCREEN || step.from == DOZING || step.from == AOD)
+                }
+                .distinctUntilChanged(),
             keyguardTransitionInteractor
                 .transitionValue(OFF)
                 .map { it > 1f - offToLockscreenTransitionViewModel.alphaStartAt }

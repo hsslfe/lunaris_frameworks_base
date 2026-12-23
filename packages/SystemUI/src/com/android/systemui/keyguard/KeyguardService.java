@@ -19,6 +19,7 @@ package com.android.systemui.keyguard;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.security.Flags.secureLockDevice;
 import static android.service.dreams.Flags.dismissDreamOnKeyguardDismiss;
+import static android.view.RemoteAnimationTarget.MODE_CLOSING;
 import static android.view.RemoteAnimationTarget.MODE_OPENING;
 import static android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_APPEARING;
 import static android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_GOING_AWAY;
@@ -208,6 +209,29 @@ public class KeyguardService extends Service {
         }
     }
 
+    // The opening app stays transparent until the exit runner accepts the transition.
+    // Switch only a distinct pair of wallpapers in the initial Shell transaction. Waiting
+    // for the first animator frame would put the lock wallpaper behind the home widgets.
+    static boolean switchHomeWallpaper(SurfaceControl.Transaction t, RemoteAnimationTarget[] apps,
+            RemoteAnimationTarget[] wallpapers) {
+        if (apps.length != 1 || apps[0].mode == MODE_CLOSING || apps[0].taskInfo == null
+                || apps[0].taskInfo.topActivityType != WindowConfiguration.ACTIVITY_TYPE_HOME
+                || wallpapers.length != 2) {
+            return false;
+        }
+
+        RemoteAnimationTarget home = wallpapers[0].mode == MODE_OPENING
+                ? wallpapers[0] : wallpapers[1];
+        RemoteAnimationTarget lock = home == wallpapers[0] ? wallpapers[1] : wallpapers[0];
+        if (home.mode != MODE_OPENING || lock.mode != MODE_CLOSING
+                || !home.leash.isValid() || !lock.leash.isValid()) {
+            return false;
+        }
+        t.setAlpha(home.leash, 1f);
+        t.setAlpha(lock.leash, 0f);
+        return true;
+    }
+
     // Wrap Keyguard going away animation.
     // Note: Also used for wrapping occlude by Dream animation. It works (with some redundancy).
     public static IRemoteTransition wrap(final KeyguardViewMediator keyguardViewMediator,
@@ -255,7 +279,12 @@ public class KeyguardService extends Service {
                     }
                 }
                 initAlphaForAnimationTargets(t, apps);
-                initAlphaForAnimationTargets(t, wallpapers);
+                final boolean switchedWallpaper = info.isKeyguardGoingAway()
+                        && keyguardViewMediator.shouldSwitchBiometricWallpaper()
+                        && switchHomeWallpaper(t, apps, wallpapers);
+                if (!switchedWallpaper) {
+                    initAlphaForAnimationTargets(t, wallpapers);
+                }
 
                 // If the keyguard is going away, hide the dream if one exists.
                 if (dismissDreamOnKeyguardDismiss()
@@ -275,7 +304,10 @@ public class KeyguardService extends Service {
 
                 runner.onAnimationStart(
                         getTransitionOldType(info.getType(), info.getFlags(), apps),
-                        apps, wallpapers, nonApps,
+                        apps,
+                        // A second fade would reset the home wallpaper to transparent.
+                        switchedWallpaper ? new RemoteAnimationTarget[0] : wallpapers,
+                        nonApps,
                         new IRemoteAnimationFinishedCallback.Stub() {
                             @Override
                             public void onAnimationFinished() throws RemoteException {

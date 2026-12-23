@@ -41,6 +41,7 @@ import com.android.systemui.flags.parameterizeSceneContainerFlag
 import com.android.systemui.keyguard.data.repository.fakeKeyguardRepository
 import com.android.systemui.keyguard.data.repository.fakeKeyguardTransitionRepository
 import com.android.systemui.keyguard.domain.interactor.pulseExpansionInteractor
+import com.android.systemui.keyguard.shared.model.BiometricUnlockMode
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.shared.model.DozeStateModel
 import com.android.systemui.keyguard.shared.model.DozeTransitionModel
@@ -642,6 +643,48 @@ class KeyguardRootViewModelTest(flags: FlagsParameterization) : SysuiTestCase() 
             KeyguardState.AOD, KeyguardState.LOCKSCREEN, testScope, throughValue = 0.1f,
         )
         assertThat(phase).isEqualTo(WakeRevealPhase.INACTIVE)
+    }
+
+    @Test
+    @DisableSceneContainer
+    fun alpha_wakeAndUnlockDoesNotRevealTheLockScreen() = testScope.runTest {
+        val alpha by collectLastValue(underTest.alpha(ViewStateAccessor(alpha = { 1f })))
+        keyguardRepository.setBiometricUnlockState(BiometricUnlockMode.WAKE_AND_UNLOCK)
+        keyguardTransitionRepository.sendTransitionStep(
+            from = KeyguardState.DOZING,
+            to = KeyguardState.GONE,
+            transitionState = TransitionState.STARTED,
+            validateStep = false,
+        )
+        runCurrent()
+        assertThat(alpha).isEqualTo(0f)
+    }
+
+    @Test
+    @DisableSceneContainer
+    fun alpha_biometricExitHidesClockAndCancellationRestoresIt() = testScope.runTest {
+        val alpha by collectLastValue(underTest.alpha(ViewStateAccessor(alpha = { 1f })))
+        keyguardRepository.setBiometricUnlockState(BiometricUnlockMode.UNLOCK_COLLAPSING)
+        runCurrent()
+        // Authentication alone must not blank an idle lock screen.
+        assertThat(alpha).isEqualTo(1f)
+
+        val exit = TransitionStep(
+            from = KeyguardState.LOCKSCREEN,
+            to = KeyguardState.GONE,
+            value = 0f,
+            transitionState = TransitionState.STARTED,
+        )
+        keyguardTransitionRepository.sendTransitionStep(exit, validateStep = false)
+        runCurrent()
+        assertThat(alpha).isEqualTo(0f)
+
+        keyguardTransitionRepository.sendTransitionStep(
+            exit.copy(transitionState = TransitionState.CANCELED),
+            validateStep = false,
+        )
+        runCurrent()
+        assertThat(alpha).isEqualTo(1f)
     }
 
     @Test

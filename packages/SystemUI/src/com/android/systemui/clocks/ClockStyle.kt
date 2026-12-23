@@ -2338,7 +2338,13 @@ class ClockStyle @JvmOverloads constructor(
 
         internal fun unlockClocks(): List<ClockStyle> = lockscreenClocks
             .mapNotNull { it.display?.displayId }.distinct().mapNotNull(::lockscreenClock)
-            .filterNot { it.isDozing || it.keepAodClock }
+            // The transition overlay is a separate window and ignores the keyguard root alpha.
+            // Do not copy the outgoing clock back over a biometric launcher reveal.
+            .filterNot {
+                it.isDozing || it.keepAodClock ||
+                    it.biometricUnlockController?.mode ==
+                        BiometricUnlockController.MODE_UNLOCK_COLLAPSING
+            }
 
         private val CLOCK_LAYOUTS = intArrayOf(
             0,
