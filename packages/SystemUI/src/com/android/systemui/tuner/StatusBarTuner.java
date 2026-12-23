@@ -104,17 +104,20 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
     }
 
     private void updateImsPreviews() {
-        Preference voNr = findPreference("vonr");
-        if (voNr == null) return;
+        StatusBarSwitch voNr = findPreference("vonr");
+        StatusBarSwitch voLte = findPreference("volte");
+        StatusBarSwitch voWifi = findPreference("vowifi");
+        if (voNr == null || voLte == null || voWifi == null) return;
         boolean colorOs = Settings.System.getIntForUser(requireContext().getContentResolver(),
                 BaseImsStatusBarIconViewModel.COLOROS_IMS_ICONS, 1, UserHandle.USER_CURRENT) != 0;
         boolean vo5g = colorOs && getResources().getBoolean(R.bool.config_useVo5gIcon);
-        findPreference("volte").setIcon(colorOs ? R.drawable.ic_statusbar_volte_tuner
-                : R.drawable.ic_statusbar_volte_tuner_classic);
-        findPreference("vowifi").setIcon(colorOs ? R.drawable.ic_statusbar_vowifi_tuner
-                : R.drawable.ic_statusbar_vowifi_tuner_classic);
-        voNr.setIcon(vo5g ? R.drawable.ic_statusbar_vo5g_tuner : colorOs
-                ? R.drawable.ic_statusbar_vonr_tuner : R.drawable.ic_statusbar_vonr_tuner_classic);
+        voLte.setPreviewIcon(colorOs ? R.drawable.ic_statusbar_volte_tuner
+                : R.drawable.ic_statusbar_volte_tuner_classic, !colorOs);
+        voWifi.setPreviewIcon(colorOs ? R.drawable.ic_statusbar_vowifi_tuner
+                : R.drawable.ic_statusbar_vowifi_tuner_classic, !colorOs);
+        voNr.setPreviewIcon(vo5g ? R.drawable.ic_statusbar_vo5g_tuner : colorOs
+                ? R.drawable.ic_statusbar_vonr_tuner : R.drawable.ic_statusbar_vonr_tuner_classic,
+                !colorOs);
         voNr.setTitle(vo5g ? R.string.status_bar_vo5g : R.string.status_bar_vonr_icon_title);
     }
 
