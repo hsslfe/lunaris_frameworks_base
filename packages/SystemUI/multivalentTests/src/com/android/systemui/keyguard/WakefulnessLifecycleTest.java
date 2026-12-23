@@ -90,6 +90,19 @@ public class WakefulnessLifecycleTest extends SysuiTestCase {
     }
 
     @Test
+    public void prepareSleepDoesNotAdvanceWakefulnessOrNotifyWallpaperTwice() throws Exception {
+        mWakefulness.dispatchPreparePowerButtonSleep();
+        assertEquals(WakefulnessLifecycle.WAKEFULNESS_AWAKE, mWakefulness.getWakefulness());
+        verify(mWakefulnessObserver).onPreparePowerButtonSleep();
+        verifyNoMoreInteractions(mWakefulnessObserver, mWallpaperManager);
+
+        mWakefulness.dispatchStartedGoingToSleep(PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON);
+        mWakefulness.dispatchPreparePowerButtonSleep();
+        verify(mWakefulnessObserver).onStartedGoingToSleep();
+        verifyNoMoreInteractions(mWakefulnessObserver);
+    }
+
+    @Test
     public void dispatchStartedGoingToSleep() throws Exception {
         mWakefulness.dispatchStartedWakingUp(PowerManager.WAKE_REASON_UNKNOWN);
         mWakefulness.dispatchFinishedWakingUp();

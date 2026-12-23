@@ -99,6 +99,55 @@ class ScrimUtils private constructor(context: Context?) {
     }
 
     private var mUnlockAnimationController: KeyguardUnlockAnimationController? = null
+    private val refreshDepth = Runnable { refreshLockedWallpaper() }
+
+    private fun refreshLockedWallpaper() {
+        if (mStateIsKeyguard && mKeyguardGoingAway != true && mKeyguardFadingAway != true) {
+            mWallpaperDepthUtils?.updateDepthWallpaper()
+        }
+    }
+
+    private val refreshVisibility = Runnable { updateDepthWallpaperElements() }
+
+    private fun scheduleDepthRefresh(delayMillis: Long) {
+        mainHandler.removeCallbacks(refreshDepth)
+        mainHandler.postDelayed(refreshDepth, delayMillis)
+    }
+
+    fun cancelPendingWallpaperUpdates() {
+        mainHandler.removeCallbacks(refreshDepth)
+        mainHandler.removeCallbacks(refreshVisibility)
+        mainHandler.removeCallbacks(hideDepthOnUnlock)
+        keyguardRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        keyguardRetryRunnable = null
+    }
+
+    // Doze starts before the display effect has presented its captured frame. Keep
+    // only the latest visual refresh per owner. Security and power callbacks stay live.
+    private val deferredDozeViews = mutableSetOf<Runnable>()
+    var holdingLockscreenFrame = false
+        private set
+
+    fun setSleepFrameHeld(held: Boolean) {
+        if (holdingLockscreenFrame == held) return
+        holdingLockscreenFrame = held
+        if (!held && deferredDozeViews.isNotEmpty()) {
+            val pending = deferredDozeViews.toList()
+            deferredDozeViews.clear()
+            pending.forEach { it.run() }
+        }
+    }
+
+    fun deferDozeViewUpdate(refresh: Runnable): Boolean {
+        if (!holdingLockscreenFrame) return false
+        deferredDozeViews.add(refresh)
+        return true
+    }
+
+    fun cancelDozeViewUpdate(refresh: Runnable) {
+        deferredDozeViews.remove(refresh)
+    }
+
     private val hideDepthOnUnlock = Runnable { mWallpaperDepthUtils?.onUnlockStarted() }
 
     private val mUnlockAnimationListener =
@@ -243,9 +292,7 @@ class ScrimUtils private constructor(context: Context?) {
             mWallpaperDepthUtils?.onDozingChanged(dozing)
             // Additional refresh when exiting doze to ensure depth wallpaper appears
             if (!dozing && mStateIsKeyguard) {
-                mainHandler.postDelayed({
-                    mWallpaperDepthUtils?.updateDepthWallpaper()
-                }, 200)
+                scheduleDepthRefresh(200)
             }
         }
     }
@@ -277,10 +324,7 @@ class ScrimUtils private constructor(context: Context?) {
         if (mQsVisible.getAndSet(visible) != visible) {
             listeners.notifyOnMain { it.onQsVisibilityChanged(visible) }
             if (!visible && mStateIsKeyguard) {
-                mainHandler.postDelayed({
-                    mWallpaperDepthUtils?.updateDepthWallpaper()
-                    mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
-                }, 100)
+                scheduleDepthRefresh(100)
             }
         }
     }
@@ -289,12 +333,10 @@ class ScrimUtils private constructor(context: Context?) {
 
     fun setPulsing(pulsing: Boolean, notificationPulse: Boolean) {
         if (mPulsing.getAndSet(pulsing) != pulsing) {
+            if (pulsing) setSleepFrameHeld(false)
             listeners.notify { it.onDozePulseChanged(pulsing, notificationPulse) }
             if (!pulsing && mStateIsKeyguard) {
-                mainHandler.postDelayed({
-                    mWallpaperDepthUtils?.updateDepthWallpaper()
-                    mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
-                }, 120)
+                scheduleDepthRefresh(120)
             }
         }
     }
@@ -303,10 +345,7 @@ class ScrimUtils private constructor(context: Context?) {
         mAwake = true
         listeners.notify { it.onStartedWakingUp() }
         if (mStateIsKeyguard) {
-            mainHandler.postDelayed({
-                mWallpaperDepthUtils?.updateDepthWallpaper()
-                mWallpaperDepthUtils?.updateDepthWallpaperVisibility()
-            }, 150)
+            scheduleDepthRefresh(150)
         }
     }
 
@@ -467,9 +506,8 @@ class ScrimUtils private constructor(context: Context?) {
 
     fun onScreenStateChange() {
         updateDepthWallpaperElements()
-        mainHandler.postDelayed({
-            updateDepthWallpaperElements()
-        }, 250)
+        mainHandler.removeCallbacks(refreshVisibility)
+        mainHandler.postDelayed(refreshVisibility, 250)
     }
 
     private fun updateDepthWallpaperElements() {

@@ -5,6 +5,7 @@ import android.app.WallpaperManager
 import android.app.WindowConfiguration
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.Binder
 import android.os.PowerManager
 import android.platform.test.annotations.DisableFlags
 import android.testing.TestableLooper.RunWithLooper
@@ -67,6 +68,7 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
     @Mock private lateinit var notificationShadeWindowController: NotificationShadeWindowController
     @Mock private lateinit var powerManager: PowerManager
     @Mock private lateinit var wallpaperManager: WallpaperManager
+    @Mock private lateinit var wakefulnessLifecycle: WakefulnessLifecycle
     private val kosmos = testKosmos()
 
     @Mock
@@ -177,6 +179,7 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
                     notificationShadeWindowController,
                     powerManager,
                     wallpaperManager,
+                    wakefulnessLifecycle,
                 ) {
                 override fun shouldPerformSmartspaceTransition(): Boolean =
                     shouldPerformSmartspaceTransition
@@ -199,6 +202,54 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
         // This applier does not have any side effects within the unlock animation controller, so
         // this is a reasonable way to test.
         keyguardUnlockAnimationController.surfaceTransactionApplier = surfaceTransactionApplier
+    }
+
+    @Test
+    fun cancelledEntryCannotFinishAnUnlock() {
+        val entry = keyguardUnlockAnimationController.surfaceBehindEntryAnimator
+        entry.start()
+        entry.cancel()
+        verify(keyguardViewMediator, never()).exitKeyguardAndFinishSurfaceBehindRemoteAnimation(false)
+    }
+
+    private fun attachWallpaperWindow(): Binder {
+        val token = Binder()
+        val root = mock(View::class.java)
+        whenever(root.windowToken).thenReturn(token)
+        whenever(keyguardViewController.viewRootImpl!!.view).thenReturn(root)
+        return token
+    }
+
+    @Test
+    fun interruptedSleepCannotResetTheNewWakeZoom() {
+        val token = attachWallpaperWindow()
+        whenever(keyguardStateController.isShowing).thenReturn(true)
+        keyguardUnlockAnimationController.holdWallpaperZoomForSleep()
+        keyguardUnlockAnimationController.onStartedGoingToSleep()
+        keyguardUnlockAnimationController.onStartedWakingUp()
+        keyguardUnlockAnimationController.releaseWallpaperZoomAfterScreenOff()
+        verify(wallpaperManager).setWallpaperZoomOut(token, LOCKSCREEN_WALLPAPER_ZOOM)
+        verify(wallpaperManager, never()).setWallpaperZoomOut(token, 0f)
+    }
+
+    @Test
+    fun sleepKeepsWallpaperZoomUntilDisplayOff() {
+        val token = attachWallpaperWindow()
+        keyguardUnlockAnimationController.holdWallpaperZoomForSleep()
+        keyguardUnlockAnimationController.onStartedGoingToSleep()
+        verify(wallpaperManager, never()).setWallpaperZoomOut(token, 0f)
+        keyguardUnlockAnimationController.releaseWallpaperZoomAfterScreenOff()
+        keyguardUnlockAnimationController.releaseWallpaperZoomAfterScreenOff()
+        verify(wallpaperManager, times(1)).setWallpaperZoomOut(token, 0f)
+    }
+
+    @Test
+    fun powerButtonSleepChecksPendingLockBeforeRetiringRemoteExit() {
+        whenever(wakefulnessLifecycle.lastSleepReason)
+            .thenReturn(PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON)
+        keyguardUnlockAnimationController.onStartedGoingToSleep()
+        verify(keyguardViewMediator).cancelSurfaceExitForPendingLock()
+        verify(keyguardViewMediator, never()).exitKeyguardAndFinishSurfaceBehindRemoteAnimation(false)
     }
 
     @After

@@ -531,6 +531,79 @@ class KeyguardRootViewModelTest(flags: FlagsParameterization) : SysuiTestCase() 
 
     @Test
     @DisableSceneContainer
+    fun wakeReveal_nextPowerPressPreservesContentBeforeNewDozeStep() = testScope.runTest {
+        val power = kosmos.fakePowerRepository
+        keyguardRepository.setAodAvailable(false)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+        val phase by collectLastValue(underTest.lockscreenWakeRevealPhase)
+        val alpha by collectLastValue(underTest.alpha(ViewStateAccessor(alpha = { 0.8f })))
+        runCurrent()
+
+        power.updateWakefulness(
+            WakefulnessState.ASLEEP, WakeSleepReason.POWER_BUTTON,
+            WakeSleepReason.POWER_BUTTON, false,
+        )
+        keyguardTransitionRepository.sendTransitionSteps(
+            KeyguardState.LOCKSCREEN, KeyguardState.DOZING, testScope,
+        )
+        power.setScreenPowerState(ScreenPowerState.SCREEN_OFF)
+        runCurrent()
+        power.updateWakefulness(
+            WakefulnessState.AWAKE, WakeSleepReason.POWER_BUTTON,
+            WakeSleepReason.POWER_BUTTON, false,
+        )
+        power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+        keyguardTransitionRepository.sendTransitionSteps(
+            KeyguardState.DOZING, KeyguardState.LOCKSCREEN, testScope,
+        )
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.REVEAL)
+
+        // Do not collapse the two events into one scheduler turn. The gap is a visible frame.
+        power.updateWakefulness(
+            WakefulnessState.STARTING_TO_SLEEP, WakeSleepReason.POWER_BUTTON,
+            WakeSleepReason.POWER_BUTTON, false,
+        )
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.PRESERVING)
+        assertThat(alpha).isEqualTo(0.8f)
+        keyguardTransitionRepository.sendTransitionSteps(
+            KeyguardState.LOCKSCREEN, KeyguardState.DOZING, testScope,
+        )
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.PRESERVING)
+        assertThat(alpha).isEqualTo(0.8f)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_OFF)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(alpha).isEqualTo(0f)
+    }
+
+    @Test
+    @DisableSceneContainer
+    fun wakeReveal_preservesPowerButtonSleepUntilDisplayHandoff() = testScope.runTest {
+        val power = kosmos.fakePowerRepository
+        keyguardRepository.setAodAvailable(false)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+        val phase by collectLastValue(underTest.lockscreenWakeRevealPhase)
+        runCurrent()
+        power.updateWakefulness(
+            WakefulnessState.STARTING_TO_SLEEP, WakeSleepReason.POWER_BUTTON,
+            WakeSleepReason.POWER_BUTTON, false,
+        )
+        keyguardTransitionRepository.sendTransitionSteps(
+            KeyguardState.LOCKSCREEN, KeyguardState.DOZING, testScope,
+        )
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.PRESERVING)
+        power.setScreenPowerState(ScreenPowerState.SCREEN_TURNING_OFF)
+        runCurrent()
+        assertThat(phase).isEqualTo(WakeRevealPhase.HELD)
+        assertThat(underTest.lockscreenWakeAlphaLimit.value).isEqualTo(0f)
+    }
+
+    @Test
+    @DisableSceneContainer
     fun wakeReveal_unlockedSleepDoesNotArm() = testScope.runTest {
         val power = kosmos.fakePowerRepository
         keyguardRepository.setAodAvailable(false)

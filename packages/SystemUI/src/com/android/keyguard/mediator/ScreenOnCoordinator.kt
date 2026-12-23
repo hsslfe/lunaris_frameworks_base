@@ -28,6 +28,7 @@ import com.android.systemui.unfold.SysUIUnfoldComponent
 import com.android.systemui.util.concurrency.PendingTasksContainer
 import com.android.systemui.util.kotlin.getOrNull
 import java.util.Optional
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
 /**
@@ -49,17 +50,23 @@ constructor(
         unfoldComponent.map(SysUIUnfoldComponent::getFoldAodAnimationController).getOrNull()
     private val fullScreenLightRevealAnimations =
         unfoldComponent.map(SysUIUnfoldComponent::getFullScreenLightRevealAnimations).getOrNull()
-    private val pendingTasks = PendingTasksContainer()
+    // A completion from an interrupted screen-on must never count towards the next one.
+    private val activeRequest = AtomicReference<PendingTasksContainer?>()
 
     /**
      * When turning on, registers tasks that may need to run before invoking [onDrawn]. This is
      * called on a binder thread from [com.android.systemui.keyguard.KeyguardService].
      */
     @BinderThread
-    fun onScreenTurningOn(reason: Int, onDrawn: Runnable) {
+    fun onScreenTurningOn(reason: Int, onDrawn: Runnable) =
+        onScreenTurningOn(reason, false, onDrawn)
+
+    @BinderThread
+    fun onScreenTurningOn(reason: Int, waitForPowerButtonCleanup: Boolean, onDrawn: Runnable) {
         Trace.beginSection("ScreenOnCoordinator#onScreenTurningOn")
 
-        pendingTasks.reset()
+        val pendingTasks = PendingTasksContainer()
+        activeRequest.set(pendingTasks)
 
         foldAodAnimationController?.onScreenTurningOn(pendingTasks.registerTask("fold-to-aod"))
         fullScreenLightRevealAnimations?.forEach {
@@ -72,11 +79,15 @@ constructor(
         }
 
         pendingTasks.onTasksComplete {
-            if (Flags.enableBackgroundKeyguardOndrawnCallback()) {
-                // called by whatever thread completes the last task registered.
-                onDrawn.run()
+            val deliver = Runnable {
+                if (activeRequest.compareAndSet(pendingTasks, null)) onDrawn.run()
+            }
+            if (!waitForPowerButtonCleanup && Flags.enableBackgroundKeyguardOndrawnCallback()) {
+                deliver.run()
             } else {
-                mainHandler.post { onDrawn.run() }
+                // KeyguardService already queued the lifecycle messages on the main looper.
+                // Let their observers retire the old animations before releasing the display.
+                mainHandler.post(deliver)
             }
         }
         Trace.endSection()
@@ -93,6 +104,6 @@ constructor(
 
     @BinderThread
     fun onScreenTurnedOff() {
-        pendingTasks.reset()
+        activeRequest.set(null)
     }
 }

@@ -40,6 +40,7 @@ import org.mockito.Captor
 import org.mockito.Mock
 import org.mockito.Mockito.anyInt
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.MockitoAnnotations
@@ -233,6 +234,39 @@ class ScreenOnCoordinatorTest : SysuiTestCase() {
         // waitHandlerIdle()
 
         // Should be called when only keyguard drawn
+        verify(runnable).run()
+    }
+
+    @DisableFlags(WindowFlags.FLAG_ENSURE_WALLPAPER_DRAWN_ON_DISPLAY_SWITCH)
+    @EnableFlags(Flags.FLAG_ENABLE_BACKGROUND_KEYGUARD_ONDRAWN_CALLBACK)
+    @Test
+    fun powerButtonWake_waitsForLifecycleAndDropsAnInterruptedDraw() {
+        screenOnCoordinator = createScreenOnCoordinator(unfoldComponent = Optional.empty())
+        screenOnCoordinator.onScreenTurningOn(SCREEN_TURNING_ON_REASON_UNKNOWN, true, runnable)
+        verify(runnable, never()).run()
+        screenOnCoordinator.onScreenTurnedOff()
+        screenOnCoordinator.onScreenTurningOn(SCREEN_TURNING_ON_REASON_UNKNOWN, true, runnable)
+        verify(runnable, never()).run()
+        waitHandlerIdle()
+        verify(runnable, times(1)).run()
+    }
+
+    @EnableFlags(
+        WindowFlags.FLAG_ENSURE_WALLPAPER_DRAWN_ON_DISPLAY_SWITCH,
+        Flags.FLAG_ENABLE_BACKGROUND_KEYGUARD_ONDRAWN_CALLBACK,
+    )
+    @Test
+    fun oldDisplayTaskCannotCompleteNewWake() {
+        screenOnCoordinator = createScreenOnCoordinator(unfoldComponent = Optional.empty())
+        screenOnCoordinator.onScreenTurningOn(SCREEN_TURNING_ON_REASON_UNKNOWN, runnable)
+        screenOnCoordinator.onScreenTurnedOff()
+        screenOnCoordinator.onScreenTurningOn(SCREEN_TURNING_ON_REASON_UNKNOWN, runnable)
+        verify(pendingDisplayChangeController, times(2))
+            .onScreenTurningOn(anyInt(), capture(readyCaptor))
+        val (old, current) = readyCaptor.allValues
+        old.run()
+        verify(runnable, never()).run()
+        current.run()
         verify(runnable).run()
     }
 

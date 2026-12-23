@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.phone
 
 import android.os.Handler
+import android.provider.Settings
 import android.os.PowerManager
 import android.platform.test.annotations.RequiresFlagsEnabled
 import android.testing.TestableLooper.RunWithLooper
@@ -85,6 +86,7 @@ class UnlockedScreenOffAnimationControllerTest : SysuiTestCase() {
     @Before
     fun setUp() {
         MockitoAnnotations.initMocks(this)
+        `when`(globalSettings.getFloat(Settings.Global.ANIMATOR_DURATION_SCALE, 1f)).thenReturn(1f)
         `when`(lightRevealScrim.revealEffect).thenReturn(revealEffect)
         controller =
             UnlockedScreenOffAnimationController(
@@ -134,6 +136,24 @@ class UnlockedScreenOffAnimationControllerTest : SysuiTestCase() {
         callbackCaptor.value.run()
 
         verify(shadeLockscreenInteractor, times(1)).showAodUi()
+    }
+
+    @Test
+    fun staleAodCallbackCannotShowKeyguardDuringNextSleep() {
+        `when`(dozeParameters.canControlUnlockedScreenOff()).thenReturn(true)
+        `when`(displayStateInteractor.isDefaultDisplayOff).thenReturn(MutableStateFlow(false))
+        val callbacks = ArgumentCaptor.forClass(Runnable::class.java)
+        controller.startAnimation()
+        controller.onStartedWakingUp()
+        controller.startAnimation()
+        verify(handler, times(2)).postDelayed(callbacks.capture(), anyLong())
+        val (old, current) = callbacks.allValues
+        verify(handler).removeCallbacks(old)
+        verify(handler, never()).removeCallbacksAndMessages(null)
+        old.run()
+        verify(shadeLockscreenInteractor, never()).showAodUi()
+        current.run()
+        verify(shadeLockscreenInteractor).showAodUi()
     }
 
     @Test

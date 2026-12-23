@@ -95,6 +95,10 @@ constructor(
     private var animatorDurationScale = 1f
     private var shouldAnimateInKeyguard = false
     private var lightRevealAnimationPlaying = false
+    private var pendingAod: Runnable? = null
+    private var entranceView: View? = null
+    private var entranceY: ValueAnimator? = null
+    private var entranceAlpha: ValueAnimator? = null
 
     /**
      * The result of our decision whether to play the screen off animation in
@@ -163,12 +167,25 @@ constructor(
             )
         }
 
-    // FrameCallback used to delay starting the light reveal animation until the next frame
-    private val startLightRevealCallback =
-        namedRunnable("startLightReveal") {
-            lightRevealAnimationPlaying = true
-            lightRevealAnimator.start()
+    private var pendingReveal: Runnable? = null
+
+    private fun scheduleLightReveal() {
+        pendingReveal?.let { DejankUtils.removeCallbacks(it) }
+        lateinit var callback: Runnable
+        callback = namedRunnable("startLightReveal") {
+            if (pendingReveal === callback) {
+                pendingReveal = null
+                if (decidedToAnimateGoingToSleep == true &&
+                    !powerManager.isInteractive(Display.DEFAULT_DISPLAY)
+                ) {
+                    lightRevealAnimationPlaying = true
+                    lightRevealAnimator.start()
+                }
+            }
         }
+        pendingReveal = callback
+        DejankUtils.postAfterTraversal(callback)
+    }
 
     private val pendingLockFallback = Runnable {
         if (!powerManager.isInteractive(Display.DEFAULT_DISPLAY)) {
@@ -242,6 +259,8 @@ constructor(
         // Cancel any existing CUJs before starting the animation
         interactionJankMonitor.cancel(CUJ_SCREEN_OFF_SHOW_AOD)
         PropertyAnimator.cancelAnimation(keyguardView, AnimatableProperty.ALPHA)
+        entranceView = keyguardView
+        entranceY = keyguardView.getTag(AnimatableProperty.Y.animatorTag) as? ValueAnimator
         PropertyAnimator.setProperty(
             keyguardView,
             AnimatableProperty.ALPHA,
@@ -250,6 +269,9 @@ constructor(
                 .setDelay(0)
                 .setDuration(duration.toLong())
                 .setAnimationEndAction {
+                    entranceView = null
+                    entranceY = null
+                    entranceAlpha = null
                     // Lock the keyguard if it was waiting for the screen off animation to end.
                     keyguardViewMediatorLazy.get().maybeHandlePendingLock()
 
@@ -266,6 +288,9 @@ constructor(
                     interactionJankMonitor.end(CUJ_SCREEN_OFF_SHOW_AOD)
                 }
                 .setAnimationCancelAction {
+                    entranceView = null
+                    entranceY = null
+                    entranceAlpha = null
                     // If we're cancelled, reset state flags/listeners. The end action above
                     // will not be called, which is what we want since that will finish the
                     // screen off animation and show the lockscreen, which we don't want if we
@@ -276,6 +301,7 @@ constructor(
                 .setCustomInterpolator(View.ALPHA, Interpolators.FAST_OUT_SLOW_IN),
             true, /* animate */
         )
+        entranceAlpha = keyguardView.getTag(AnimatableProperty.ALPHA.animatorTag) as? ValueAnimator
         val builder =
             InteractionJankMonitor.Configuration.Builder.withView(
                     InteractionJankMonitor.CUJ_SCREEN_OFF_SHOW_AOD,
@@ -294,9 +320,29 @@ constructor(
         }
 
         shouldAnimateInKeyguard = false
-        DejankUtils.removeCallbacks(startLightRevealCallback)
+        pendingReveal?.let { DejankUtils.removeCallbacks(it) }
+        pendingReveal = null
         lightRevealAnimator.cancel()
-        handler.removeCallbacksAndMessages(null)
+        pendingAod?.let { handler.removeCallbacks(it) }
+        pendingAod = null
+        entranceView?.let { view ->
+            // Let the wake/unlock transition own alpha from its current value.
+            // Finishing this alpha animator would run the pending-lock end action.
+            // The panel may have replaced the original position animator.
+            entranceY?.let { position ->
+                if (view.getTag(AnimatableProperty.Y.animatorTag) === position) {
+                    val target = view.getTag(AnimatableProperty.Y.animationEndTag) as? Float
+                    position.cancel()
+                    if (target != null) view.y = target
+                }
+            }
+            entranceAlpha?.let { alpha ->
+                if (view.getTag(AnimatableProperty.ALPHA.animatorTag) === alpha) alpha.cancel()
+            }
+            entranceView = null
+            entranceY = null
+            entranceAlpha = null
+        }
     }
 
     override fun onFinishedWakingUp() {
@@ -348,29 +394,27 @@ constructor(
             // already busy making changes to PowerManager and DisplayManager. This increases our
             // chance of missing the first frame, so to mitigate this we should start the animation
             // on the next frame.
-            DejankUtils.postAfterTraversal(startLightRevealCallback)
-            handler.postDelayed(
-                {
-                    // Only run this callback if the device is sleeping (not interactive). This
-                    // callback is removed in onStartedWakingUp, but since that event is
-                    // asynchronously dispatched, a race condition could make it possible for this
-                    // callback to be run as the device is waking up. That results in the AOD UI
-                    // being shown while we wake up, with unpredictable consequences.
-                    if (
-                        !powerManager.isInteractive(Display.DEFAULT_DISPLAY) &&
-                            shouldAnimateInKeyguard
+            scheduleLightReveal()
+            // A callback from the previous sleep must not act on a subsequent sleep,
+            // even when the display is already non-interactive again.
+            val showAod = object : Runnable {
+                override fun run() {
+                    if (pendingAod !== this) return
+                    pendingAod = null
+                    if (shouldAnimateInKeyguard &&
+                        !powerManager.isInteractive(Display.DEFAULT_DISPLAY)
                     ) {
-                        // Show AOD. That'll cause the KeyguardVisibilityHelper to call
-                        // #animateInKeyguard.
                         shadeLockscreenInteractorLazy.get().showAodUi()
                         handler.postDelayed(
                             pendingLockFallback,
                             (PENDING_LOCK_FALLBACK_DELAY * animatorDurationScale).toLong(),
                         )
                     }
-                },
-                (ANIMATE_IN_KEYGUARD_DELAY * animatorDurationScale).toLong(),
-            )
+                }
+            }
+            pendingAod?.let { handler.removeCallbacks(it) }
+            pendingAod = showAod
+            handler.postDelayed(showAod, (ANIMATE_IN_KEYGUARD_DELAY * animatorDurationScale).toLong())
 
             return true
         } else {

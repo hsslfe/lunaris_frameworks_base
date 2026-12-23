@@ -79,6 +79,7 @@ import com.android.systemui.statusbar.connectivity.SignalCallback;
 import com.android.systemui.statusbar.connectivity.MobileDataIndicators;
 import com.android.systemui.statusbar.connectivity.WifiIndicators;
 import com.android.systemui.util.MediaSessionManagerHelper;
+import com.android.systemui.util.ScrimUtils;
 import com.android.internal.util.lunaris.VibrationUtils;
 
 import java.util.ArrayList;
@@ -259,6 +260,12 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
         } catch (Exception e) {}
     }
 
+    private final Runnable mRefreshDozeAppearance = this::refreshDozeAppearance;
+
+    private void refreshDozeAppearance() {
+        mStatusBarStateListener.onDozingChanged(mStatusBarStateController.isDozing());
+    }
+
     private final StatusBarStateController.StateListener mStatusBarStateListener =
             new StatusBarStateController.StateListener() {
         @Override
@@ -270,6 +277,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
         @Override
         public void onDozingChanged(boolean dozing) {
             if (mDozing == dozing) return;
+            if (dozing && ScrimUtils.get().deferDozeViewUpdate(mRefreshDozeAppearance)) return;
             mDozing = dozing;
             updateWidgetViews();
             updateContainerVisibility();
@@ -423,6 +431,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
         mCallbacksRegistered = false;
         updateWidgetListeners();
         mConfigurationController.removeCallback(mConfigurationListener);
+        ScrimUtils.get().cancelDozeViewUpdate(mRefreshDozeAppearance);
         mStatusBarStateController.removeCallback(mStatusBarStateListener);
         mLockscreenWidgetsObserver.unobserve();
         mHandler.removeCallbacksAndMessages(null);

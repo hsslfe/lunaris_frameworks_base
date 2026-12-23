@@ -52,6 +52,7 @@ import com.android.systemui.keyguard.ui.StateToValue
 import com.android.systemui.minmode.MinModeManager
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.power.shared.model.ScreenPowerState
+import com.android.systemui.power.shared.model.WakeSleepReason
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
@@ -106,8 +107,8 @@ constructor(
     private val dozeParameters: DozeParameters,
     private val keyguardInteractor: KeyguardInteractor,
     communalInteractor: CommunalInteractor,
-    keyguardTransitionInteractor: KeyguardTransitionInteractor,
-    powerInteractor: PowerInteractor,
+    private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
+    private val powerInteractor: PowerInteractor,
     private val notificationsKeyguardInteractor: NotificationsKeyguardInteractor,
     private val pulseExpansionInteractor: PulseExpansionInteractor,
     notificationShadeWindowModel: NotificationShadeWindowModel,
@@ -261,7 +262,7 @@ constructor(
     )
 
     @VisibleForTesting
-    enum class WakeRevealPhase { INACTIVE, HELD, REVEAL }
+    enum class WakeRevealPhase { INACTIVE, PRESERVING, HELD, REVEAL }
 
     private data class WakeRevealGate(
         val cycle: Int = 0,
@@ -310,7 +311,10 @@ constructor(
             keyguardInteractor.dozeTransitionModel.map { it.to.isPulsing() }
                 .onStart { emit(false) }.distinctUntilChanged(),
         ) { reveal, wakefulness, screen, aod, pulsing ->
-            WakeRevealInput(reveal, wakefulness.isAwake(), screen, aod, pulsing)
+            WakeRevealInput(
+                reveal, wakefulness.isAwake(), screen, aod, pulsing,
+                powerButtonSleep = wakefulness.isAsleepFrom(WakeSleepReason.POWER_BUTTON),
+            )
         }.runningFold(WakeRevealGate()) { previous, input ->
             val (reveal, awake, screen, aod, pulsing) = input
             val step = reveal.step
@@ -336,7 +340,19 @@ constructor(
                     step.to == DOZING && step.transitionState == FINISHED &&
                     ((sameCycle && previous.pulseActive) ||
                         (sameCycle && !previous.wasPulsing))
+                // Wakefulness changes before the next LOCKSCREEN -> DOZING step arrives.
+                // The previous DOZING -> LOCKSCREEN edge can still be current. Entering HELD
+                // here would write zero to the root and then preserve that zero on the new edge.
+                val sleepingAgain = sameCycle && step.to == LOCKSCREEN &&
+                    step.transitionState != CANCELED &&
+                    (previous.phase == WakeRevealPhase.REVEAL ||
+                        previous.phase == WakeRevealPhase.PRESERVING)
                 val phase = when {
+                    // The display effect captures the current frame. A doze alpha change
+                    // before the capture is presented makes the clock disappear then flash back.
+                    ((step.to == DOZING && !sawScreenOff) || sleepingAgain) &&
+                        input.powerButtonSleep && screen == ScreenPowerState.SCREEN_ON && !pulsing &&
+                        !dozeParameters.isScreenOffPeekActive -> WakeRevealPhase.PRESERVING
                     step.to == DOZING && pulseActive && !screenOff && !screenTurningOff ->
                         WakeRevealPhase.INACTIVE
                     step.to == DOZING ->
@@ -363,6 +379,7 @@ constructor(
         val screen: ScreenPowerState,
         val aod: Boolean,
         val pulsing: Boolean,
+        val powerButtonSleep: Boolean,
     )
 
     @VisibleForTesting
@@ -380,6 +397,7 @@ constructor(
             .flatMapLatest { (_, phase) ->
                 when (phase) {
                     WakeRevealPhase.INACTIVE -> flowOf(1f)
+                    WakeRevealPhase.PRESERVING -> emptyFlow()
                     WakeRevealPhase.HELD -> flowOf(0f)
                     WakeRevealPhase.REVEAL -> lockscreenWakeFade()
                 }
@@ -493,11 +511,31 @@ constructor(
             dozingToPrimaryBouncerTransitionViewModel.nonAuthUIAlpha,
         )
 
+    // The doze and shade collectors can emit before the wake gate processes STARTED.
+    // Check the live edge before accepting that first write to the still-visible root.
+    private fun enteringPowerButtonSleep(): Boolean {
+        if (!powerInteractor.detailedWakefulness.value.isAsleepFrom(WakeSleepReason.POWER_BUTTON) ||
+            powerInteractor.screenPowerState.value != ScreenPowerState.SCREEN_ON ||
+            keyguardInteractor.isAodAvailable.value || dozeParameters.isScreenOffPeekActive ||
+            lockscreenWakeGate.value.wasPulsing
+        ) return false
+
+        val gate = lockscreenWakeGate.value
+        val step = keyguardTransitionInteractor.transitionState.value
+        // A completed wake still carries sawScreenOff from the preceding sleep cycle.
+        if (step.to == LOCKSCREEN && step.transitionState != CANCELED) {
+            return step.transitionState == FINISHED || gate.phase == WakeRevealPhase.REVEAL
+        }
+        return step.from == LOCKSCREEN && step.to == DOZING && step.transitionState != CANCELED &&
+            (!gate.sawScreenOff || gate.phase == WakeRevealPhase.REVEAL)
+    }
+
     /** An observable for the alpha level for the entire keyguard root view. */
     fun alpha(viewState: ViewStateAccessor): Flow<Float> {
         return combine(
                 hideKeyguard,
                 lockscreenWakeAlphaLimit,
+                lockscreenWakeRevealPhase,
                 // The transitions are mutually exclusive, so they are safe to merge to get the last
                 // value emitted by any of them. Do not add flows that cannot make this guarantee.
                 merge(
@@ -549,11 +587,14 @@ constructor(
                         primaryBouncerToLockscreenTransitionViewModel.lockscreenAlpha(viewState),
                     )
                     .onStart { emit(0f) },
-            ) { hideKeyguard, wakeAlphaLimit, alpha ->
-                if (hideKeyguard) {
-                    0f
-                } else {
-                    minOf(alpha, wakeAlphaLimit)
+            ) { hideKeyguard, wakeAlphaLimit, phase, alpha ->
+                when {
+                    hideKeyguard -> 0f
+                    phase == WakeRevealPhase.PRESERVING ||
+                        (phase != WakeRevealPhase.HELD && enteringPowerButtonSleep()) ->
+                        viewState.alpha()
+                    phase == WakeRevealPhase.HELD -> 0f
+                    else -> minOf(alpha, wakeAlphaLimit)
                 }
             }
             .distinctUntilChanged()

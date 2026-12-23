@@ -1493,6 +1493,10 @@ class HomeClockProvider : ContentProvider() {
             main.postDelayed(timeout, 2000)
         }
 
+        fun cancelUnlockForSleep(): Unit = onMain {
+            if (transition != null || animator != null) resetUnlock()
+        }
+
         fun finishUnlock(showKeyguard: Boolean): Unit = onMain {
             if (showKeyguard) {
                 resetUnlock()

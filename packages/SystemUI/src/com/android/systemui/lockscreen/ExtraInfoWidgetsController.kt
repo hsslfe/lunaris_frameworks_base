@@ -33,6 +33,7 @@ import com.android.systemui.statusbar.policy.FlashlightController
 import com.android.systemui.statusbar.policy.HotspotController
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.ProgressImageView
+import com.android.systemui.util.ScrimUtils
 import javax.inject.Inject
 import org.lunaris.extrainfowidgets.ExtraInfoCatalog
 import org.lunaris.extrainfowidgets.ExtraInfoFreeformLayout
@@ -134,10 +135,15 @@ constructor(
             NotificationLockscreenUserManager.NotificationStateChangedListener {
                 main.post { if (attached) render() }
             }
+        private val refreshDozeAppearance = Runnable { if (attached) updateSettings() }
         private val statusCallback =
             object : StatusBarStateController.StateListener {
                 override fun onDozingChanged(dozing: Boolean) {
                     if (dozing) resetJelly()
+                    if (dozing && ScrimUtils.get().deferDozeViewUpdate(refreshDozeAppearance)) {
+                        updateAwake()
+                        return
+                    }
                     updateSettings()
                 }
 
@@ -145,7 +151,7 @@ constructor(
                     val amount = if (eased.isFinite()) eased.coerceIn(0f, 1f) else 0f
                     val previous = lastDozeAmount
                     lastDozeAmount = amount
-                    updateGlassBlur(amount)
+                    if (!ScrimUtils.get().deferDozeViewUpdate(refreshDozeAppearance)) updateGlassBlur(amount)
                     applyDozeAmount()
                     if (status.isDozing || amount > previous) {
                         resetJelly()
@@ -326,6 +332,7 @@ constructor(
             sourceKey = null
             context.contentResolver.unregisterContentObserver(settings)
             users.removeCallback(userCallback)
+            ScrimUtils.get().cancelDozeViewUpdate(refreshDozeAppearance)
             status.removeCallback(statusCallback)
             keyguardStateController.removeCallback(keyguardCallback)
             notifications.removeCollectionListener(notificationCallback)
@@ -486,7 +493,8 @@ constructor(
                     !switchingUser &&
                     !users.isUserSwitching &&
                     freeform.hasContent &&
-                    (status.state == StatusBarState.KEYGUARD || status.isDozing)
+                    (status.state == StatusBarState.KEYGUARD || status.isDozing ||
+                        (ScrimUtils.get().holdingLockscreenFrame && freeform.contentVisible))
             if (!attached || !enabled || switchingUser || users.isUserSwitching) return
             val user = users.userId
             val userContext = users.userContext

@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -37,6 +36,8 @@ constructor(
     private val keyguardInteractor: KeyguardInteractor,
     private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
 ) {
+    // Every new edge must reach flatMapLatest, even if the origin changes. Otherwise
+    // a prior doze collector can still write alpha during the following wake.
     /**
      * lockscreenAlpha on transitions from a given KeyguardState to DOZING
      *
@@ -44,9 +45,8 @@ constructor(
      */
     fun lockscreenAlpha(from: KeyguardState?): Flow<Float> {
         return keyguardTransitionInteractor.startedKeyguardTransitionStep
-            .filter { from == null || it.from == from }
             .flatMapLatest {
-                if (it.to == KeyguardState.DOZING) {
+                if (it.to == KeyguardState.DOZING && (from == null || it.from == from)) {
                     keyguardInteractor.dozeTransitionModel
                         .map { dozeModel -> dozeModel.to.lockscreenAlpha() }
                         .filterNotNull()
@@ -65,9 +65,8 @@ constructor(
      */
     fun nonAuthUIAlpha(from: KeyguardState?): Flow<Float> {
         return keyguardTransitionInteractor.startedKeyguardTransitionStep
-            .filter { from == null || it.from == from }
             .flatMapLatest {
-                if (it.to == KeyguardState.DOZING) {
+                if (it.to == KeyguardState.DOZING && (from == null || it.from == from)) {
                     keyguardInteractor.dozeTransitionModel
                         .map { dozeModel -> dozeModel.to.nonAuthUIAlpha() }
                         .filterNotNull()

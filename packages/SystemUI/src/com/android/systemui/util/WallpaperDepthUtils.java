@@ -117,6 +117,14 @@ public class WallpaperDepthUtils {
     private int mSubjectWallpaperId;
     private int mSubjectUserId;
     private boolean mDozing;
+    private boolean mPreserveSleepFrame;
+    private boolean mScreenOff;
+    private boolean mSpatialPaused;
+    private boolean mFadingLayers;
+    private volatile int mScreenCycle;
+    private final Runnable mUpdateVisibility = this::applyDepthWallpaperVisibility;
+    private final Runnable mFadeLayers = this::fadeLayers;
+    private final Runnable mHideLayers = this::hideLayers;
     private boolean mAmbientWallpaperEnabled;
     private float mAmbientWallpaperBlurRadius;
     private float mAppliedAmbientBlurRadius;
@@ -374,7 +382,59 @@ public class WallpaperDepthUtils {
                 || state == ScrimState.BOUNCER_SCRIMMED || state == ScrimState.BRIGHTNESS_MIRROR;
     }
 
+    private boolean preservingSleepFrame() {
+        return mPreserveSleepFrame && !mUnlocking && isKeyguardWallpaperVisible()
+                && ScrimUtils.get().getHoldingLockscreenFrame();
+    }
+
+    public void onStartedGoingToSleep(boolean preserveFrame) {
+        mScreenCycle++;
+        mPreserveSleepFrame = preserveFrame && !mUnlocking && isKeyguardWallpaperVisible()
+                && !mShowingAmbientWallpaper && mLockScreenSubject.getVisibility() == View.VISIBLE
+                && mLockScreenBackground.getVisibility() == View.VISIBLE;
+        mSpatialPaused = true;
+        mSpatialEffectController.pauseForSleep();
+        if (mPreserveSleepFrame) {
+            mMainHandler.removeCallbacks(mUpdateVisibility);
+            cancelLayerFade();
+        }
+    }
+
+    public void onScreenTurnedOff() {
+        mScreenCycle++;
+        mPreserveSleepFrame = false;
+        mScreenOff = true;
+        mSpatialPaused = true;
+        cancelLayerFade();
+        mLockScreenSubject.setAlpha(1f);
+        mLockScreenBackground.setAlpha(1f);
+        mSpatialEffectController.resetForDisplayOff();
+        applyWallpaperZoom();
+        refreshLayersNow();
+    }
+
+    public void onStartedWakingUp() {
+        mScreenCycle++;
+        mPreserveSleepFrame = false;
+        mScreenOff = false;
+        if (!mUnlocking) cancelLayerFade();
+        applyWallpaperZoom();
+        refreshLayersNow();
+    }
+
+    public void onWakeDisplayReady() {
+        if (!mSpatialPaused || mScreenOff) return;
+        mSpatialPaused = false;
+        updateSpatialEffectActive();
+    }
+
+    private void refreshLayersNow() {
+        mMainHandler.removeCallbacks(mUpdateVisibility);
+        applyDepthWallpaperVisibility();
+    }
+
     public void onUnlockStarted() {
+        mPreserveSleepFrame = false;
         if (mUnlocking) {
             return;
         }
@@ -389,9 +449,8 @@ public class WallpaperDepthUtils {
             return;
         }
         mUnlocking = false;
-        mLockScreenSubject.animate().cancel();
+        cancelLayerFade();
         mLockScreenSubject.setAlpha(1f);
-        mLockScreenBackground.animate().cancel();
         mLockScreenBackground.setAlpha(1f);
         updateDepthWallpaperVisibility();
         updateSpatialEffectActive();
@@ -555,7 +614,9 @@ public class WallpaperDepthUtils {
         if (mLockScreenSubject == null) {
             return;
         }
+        int cycle = mScreenCycle;
         mLockScreenSubject.post(() -> {
+            if (cycle != mScreenCycle || preservingSleepFrame() || mScreenOff) return;
             // Panel/clock fades must not fade the wallpaper itself. During actual
             // unlock, retain the existing alpha and animation path.
             mLockScreenSubject.setAlpha(
@@ -569,7 +630,9 @@ public class WallpaperDepthUtils {
     }
 
     public void restorePanelSubjectAlpha() {
+        int cycle = mScreenCycle;
         mLockScreenSubject.post(() -> {
+            if (cycle != mScreenCycle || preservingSleepFrame()) return;
             // An overlay may close or unlock may start before this callback runs.
             if (keepSubjectForPanel()) mLockScreenSubject.setAlpha(1f);
         });
@@ -675,7 +738,7 @@ public class WallpaperDepthUtils {
     }
 
     private void applyWallpaperZoom() {
-        if (!mHasWallpaperZoom) return;
+        if (!mHasWallpaperZoom || preservingSleepFrame()) return;
         mSpatialEffectController.setWallpaperZoom(
                 mWallpaperZoomScale, mWallpaperZoomPivotX, mWallpaperZoomPivotY);
         if (canShowAmbientWallpaper()) {
@@ -713,9 +776,10 @@ public class WallpaperDepthUtils {
     }
 
     private boolean canShowDepthWallpaper() {
-        return canShowWallpaperLayers() && !mDozing
+        if (mScreenOff || !canShowWallpaperLayers()) return false;
+        return preservingSleepFrame() || (!mDozing
                 && (!mBouncerShowing || isKeyguardWallpaperVisible())
-                && isLockscreenWallpaperState();
+                && isLockscreenWallpaperState());
     }
 
     private boolean isLockscreenWallpaperState() {
@@ -744,7 +808,7 @@ public class WallpaperDepthUtils {
 
     private boolean canShowAmbientWallpaper() {
         ScrimState currentState = mScrimController.getState();
-        return canShowWallpaperLayers()
+        return canShowWallpaperLayers() && !preservingSleepFrame()
                 && !mBouncerShowing
                 && mDozing
                 && mAmbientWallpaperEnabled
@@ -756,107 +820,99 @@ public class WallpaperDepthUtils {
             return;
         }
 
-        mLockScreenSubject.post(() -> {
-            attachBackgroundView();
-            boolean showDepth = canShowDepthWallpaper();
-            boolean showAmbient = canShowAmbientWallpaper();
-            // Scrim state changes (including brightness and authentication) can
-            // occur independently of the shade's expansion callbacks.
-            ScrimUtils.get().applyDepthWallpaperLayer();
-            if (showDepth && keepSubjectForPanel()) {
+        mMainHandler.removeCallbacks(mUpdateVisibility);
+        mMainHandler.post(mUpdateVisibility);
+    }
+
+    private void applyDepthWallpaperVisibility() {
+        // Scrim and doze callbacks can post another refresh after the sleep hold starts.
+        // Keep both layers as painted. OFF and wake explicitly re-evaluate their state.
+        if (preservingSleepFrame() && canShowWallpaperLayers()) return;
+        attachBackgroundView();
+        boolean showDepth = canShowDepthWallpaper();
+        boolean showAmbient = canShowAmbientWallpaper();
+        // Scrim state changes (including brightness and authentication) can
+        // occur independently of the shade's expansion callbacks.
+        ScrimUtils.get().applyDepthWallpaperLayer();
+        if (showDepth || showAmbient) cancelLayerFade();
+        if (showDepth && !preservingSleepFrame() && keepSubjectForPanel()) {
+            mLockScreenSubject.setAlpha(1f);
+        }
+        boolean ambientChanged = mShowingAmbientWallpaper != showAmbient;
+        if (ambientChanged) {
+            if (showAmbient) {
                 mLockScreenSubject.setAlpha(1f);
             }
-            boolean ambientChanged = mShowingAmbientWallpaper != showAmbient;
-            if (ambientChanged) {
-                if (showAmbient) {
-                    mLockScreenSubject.setAlpha(1f);
-                }
-                mLockScreenSubject.invalidate();
-            }
-            mShowingAmbientWallpaper = showAmbient;
-            float blurRadius = showAmbient ? mAmbientWallpaperBlurRadius : 0f;
-            if (Float.compare(mAppliedAmbientBlurRadius, blurRadius) != 0) {
-                RenderEffect blurEffect = blurRadius > 0f
-                        ? RenderEffect.createBlurEffect(
-                                blurRadius, blurRadius, Shader.TileMode.CLAMP)
-                        : null;
-                mLockScreenBackground.setRenderEffect(blurEffect);
-                mAppliedAmbientBlurRadius = blurRadius;
-                applySubjectRenderEffect();
-            } else if (ambientChanged) {
-                applySubjectRenderEffect();
-            }
-            mLockScreenSubject.setVisibility(
-                    (showDepth || showAmbient) ? View.VISIBLE : View.GONE);
-            mLockScreenBackground.setVisibility(
-                    showDepth || showAmbient ? View.VISIBLE : View.GONE);
-        });
-
+            mLockScreenSubject.invalidate();
+        }
+        mShowingAmbientWallpaper = showAmbient;
+        float blurRadius = showAmbient ? mAmbientWallpaperBlurRadius : 0f;
+        if (Float.compare(mAppliedAmbientBlurRadius, blurRadius) != 0) {
+            RenderEffect blurEffect = blurRadius > 0f
+                    ? RenderEffect.createBlurEffect(
+                            blurRadius, blurRadius, Shader.TileMode.CLAMP)
+                    : null;
+            mLockScreenBackground.setRenderEffect(blurEffect);
+            mAppliedAmbientBlurRadius = blurRadius;
+            applySubjectRenderEffect();
+        } else if (ambientChanged) {
+            applySubjectRenderEffect();
+        }
+        mLockScreenSubject.setVisibility(
+                (showDepth || showAmbient) ? View.VISIBLE : View.GONE);
+        mLockScreenBackground.setVisibility(
+                showDepth || showAmbient ? View.VISIBLE : View.GONE);
         updateSpatialEffectActive();
     }
 
     public void hideDepthWallpaper() {
-        if (mLockScreenSubject == null
-                || (mLockScreenSubject.getVisibility() == View.GONE
-                        && mLockScreenBackground.getVisibility() == View.GONE)) {
-            return;
-        }
+        mMainHandler.removeCallbacks(mHideLayers);
+        mMainHandler.post(mHideLayers);
+    }
 
-        mLockScreenSubject.post(() -> {
-            mLockScreenSubject.setVisibility(View.GONE);
-
-            if (mLockScreenBackground != null) {
-                mLockScreenBackground.setVisibility(View.GONE);
-            }
-        });
-
+    private void hideLayers() {
+        if (preservingSleepFrame()) return;
+        cancelLayerFade();
+        mLockScreenSubject.setVisibility(View.GONE);
+        mLockScreenBackground.setVisibility(View.GONE);
         updateSpatialEffectActive();
     }
 
+    private void cancelLayerFade() {
+        mMainHandler.removeCallbacks(mFadeLayers);
+        mMainHandler.removeCallbacks(mHideLayers);
+        if (!mFadingLayers) return;
+        mFadingLayers = false;
+        mLockScreenSubject.animate().cancel();
+        mLockScreenBackground.animate().cancel();
+        mLockScreenSubject.setAlpha(1f);
+        mLockScreenBackground.setAlpha(1f);
+    }
+
     public void hideDepthWallpaperImmediate() {
-        if (mLockScreenSubject == null) {
+        mMainHandler.removeCallbacks(mFadeLayers);
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            fadeLayers();
+        } else {
+            mMainHandler.post(mFadeLayers);
+        }
+    }
+
+    private void fadeLayers() {
+        if (preservingSleepFrame() || mFadingLayers) return;
+        if (mScreenOff) {
+            hideLayers();
             return;
         }
-
-        Runnable fade = () -> {
-            mLockScreenSubject.animate().cancel();
-
-            if (mLockScreenBackground != null) {
-                mLockScreenBackground.animate().cancel();
-            }
-
-            mLockScreenSubject.animate()
-                    .alpha(0f)
-                    .setDuration(120)
-                    .withEndAction(() -> {
-                        mLockScreenSubject.setVisibility(View.GONE);
-                        mLockScreenSubject.setAlpha(1f);
-
-                        if (mLockScreenBackground != null) {
-                            mLockScreenBackground.setVisibility(View.GONE);
-                            mLockScreenBackground.setAlpha(1f);
-                        }
-                    })
-                    .start();
-
-            if (mLockScreenBackground != null) {
-                mLockScreenBackground.animate()
-                        .alpha(0f)
-                        .setDuration(120)
-                        .start();
-            }
-        };
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            fade.run();
-        } else {
-            mMainHandler.post(fade);
-        }
-
+        mFadingLayers = true;
+        mLockScreenBackground.animate().alpha(0f).setDuration(120).start();
+        mLockScreenSubject.animate().alpha(0f).setDuration(120)
+                .withEndAction(this::hideLayers).start();
         updateSpatialEffectActive();
     }
 
     private void updateSpatialEffectActive() {
-        if (mSpatialEffectController == null) {
+        if (mSpatialEffectController == null || mSpatialPaused) {
             return;
         }
 
@@ -928,6 +984,9 @@ public class WallpaperDepthUtils {
     }
 
     private void clearDepthWallpaper() {
+        mPreserveSleepFrame = false;
+        mMainHandler.removeCallbacks(mUpdateVisibility);
+        cancelLayerFade();
         if (mLoadWallpaperTask != null) {
             mLoadWallpaperTask.cancel(false);
             mLoadWallpaperTask = null;

@@ -2882,6 +2882,27 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
         }
 
         @Override
+        public void onPreparePowerButtonSleep() {
+            final ScrimUtils scrim = ScrimUtils.get(mContext);
+            if (scrim.getHoldingLockscreenFrame() || scrim.isPulsing()
+                    || mScreenLifecycle.getScreenState() != ScreenLifecycle.SCREEN_ON
+                    || !mKeyguardStateController.isShowing()
+                    || mKeyguardStateController.isOccluded()
+                    || mKeyguardStateController.isKeyguardGoingAway()
+                    || mKeyguardStateController.isKeyguardFadingAway()
+                    || mDozeParameters.shouldShowAodUi()) {
+                return;
+            }
+
+            // Freeze the live composition together, before any wakefulness observer can
+            // reset the wallpaper transform or switch the clock and widgets to doze.
+            scrim.cancelPendingWallpaperUpdates();
+            scrim.setSleepFrameHeld(true);
+            mWallpaperDepthUtils.onStartedGoingToSleep(true);
+            mKeyguardUnlockAnimationController.holdWallpaperZoomForSleep();
+        }
+
+        @Override
         public void onStartedGoingToSleep() {
             String tag = "CentralSurfaces#onStartedGoingToSleep";
             DejankUtils.startDetectingBlockingIpcs(tag);
@@ -2889,6 +2910,11 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
             //  cancel stale runnables that could put the device in the wrong state
             cancelAfterLaunchTransitionRunnables();
 
+            final ScrimUtils scrim = ScrimUtils.get(mContext);
+            if (!scrim.getHoldingLockscreenFrame()) {
+                scrim.cancelPendingWallpaperUpdates();
+                mWallpaperDepthUtils.onStartedGoingToSleep(false);
+            }
             updateRevealEffect(false /* wakingUp */);
             updateNotificationPanelTouchState();
             maybeEscalateHeadsUp();
@@ -2920,6 +2946,9 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
             // display power mode. To avoid jank, animations should NOT run during these power
             // mode transitions, which means that whenever possible, animations should
             // start running during the onFinishedWakingUp() callback instead of this callback.
+            ScrimUtils.get(mContext).cancelPendingWallpaperUpdates();
+            ScrimUtils.get(mContext).setSleepFrameHeld(false);
+            mWallpaperDepthUtils.onStartedWakingUp();
             String tag = "CentralSurfaces#onStartedWakingUp";
             DejankUtils.startDetectingBlockingIpcs(tag);
             mNotificationShadeWindowController.batchApplyWindowLayoutParams(()-> {
@@ -2964,6 +2993,11 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
 
         @Override
         public void onFinishedWakingUp() {
+            // Display and wakefulness callbacks may arrive in either order.
+            if (mScreenLifecycle.getScreenState() == ScreenLifecycle.SCREEN_ON) {
+                mKeyguardUnlockAnimationController.onWakeDisplayReady();
+                mWallpaperDepthUtils.onWakeDisplayReady();
+            }
             if (mShouldDelayLockscreenTransitionFromAod) {
                 mNotificationShadeWindowController.batchApplyWindowLayoutParams(
                         this::startLockscreenTransitionFromAod);
@@ -3033,6 +3067,10 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
 
         @Override
         public void onScreenTurnedOn() {
+            if (mWakefulnessLifecycle.getWakefulness() == WakefulnessLifecycle.WAKEFULNESS_AWAKE) {
+                mKeyguardUnlockAnimationController.onWakeDisplayReady();
+                mWallpaperDepthUtils.onWakeDisplayReady();
+            }
             if (SceneContainerFlag.isEnabled()) {
                 // Scrims handled in Compose when the scene framework is enabled.
                 return;
@@ -3046,6 +3084,12 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
         public void onScreenTurnedOff() {
             Trace.beginSection("CentralSurfaces#onScreenTurnedOff");
             mFalsingCollector.onScreenOff();
+            ScrimUtils.get(mContext).setSleepFrameHeld(false);
+            if (!isWakingOrAwake()) {
+                ScrimUtils.get(mContext).cancelPendingWallpaperUpdates();
+                mWallpaperDepthUtils.onScreenTurnedOff();
+                mKeyguardUnlockAnimationController.releaseWallpaperZoomAfterScreenOff();
+            }
             ScrimUtils.get(mContext).onScreenStateChange();
             if (!SceneContainerFlag.isEnabled()) {
                 mScrimController.onScreenTurnedOff();
