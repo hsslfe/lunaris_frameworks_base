@@ -30,11 +30,17 @@ import com.android.systemui.statusbar.core.NewStatusBarIcons
 import com.android.systemui.tuner.TunerService
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class MobileSignalIconLayout(context: Context, attrs: AttributeSet?) :
     LinearLayout(context, attrs), TunerService.Tunable {
 
     private var smallNetworkType = false
+    private var horizontalDp = 0
+    private var verticalDp = 0
+    private var widthDelta = 0
+
+    private fun px(dp: Int) = (dp * resources.displayMetrics.density).roundToInt()
     private val networkTypeContainer: View
         get() = requireViewById(R.id.mobile_type_container)
     private val signalContainer: View
@@ -45,12 +51,13 @@ class MobileSignalIconLayout(context: Context, attrs: AttributeSet?) :
         get() = resources.getDimensionPixelSize(R.dimen.status_bar_mobile_type_small_padding)
 
     init {
+        clipChildren = false
         setChildrenDrawingOrderEnabled(true)
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        Dependency.get(TunerService::class.java).addTunable(this, SETTING)
+        Dependency.get(TunerService::class.java).addTunable(this, SETTING, HORIZONTAL, VERTICAL)
     }
 
     override fun onDetachedFromWindow() {
@@ -59,7 +66,23 @@ class MobileSignalIconLayout(context: Context, attrs: AttributeSet?) :
     }
 
     override fun onTuningChanged(key: String, newValue: String?) {
-        if (key != SETTING) return
+        when (key) {
+            HORIZONTAL -> {
+                val dp = offsetDp(newValue)
+                if (horizontalDp != dp) {
+                    horizontalDp = dp
+                    requestLayout()
+                }
+                return
+            }
+            VERTICAL -> {
+                verticalDp = offsetDp(newValue)
+                networkTypeContainer.translationY = px(verticalDp).toFloat()
+                return
+            }
+            SETTING -> Unit
+            else -> return
+        }
         val enabled = TunerService.parseIntegerSwitch(newValue, false)
         if (smallNetworkType == enabled) return
         smallNetworkType = enabled
@@ -68,6 +91,8 @@ class MobileSignalIconLayout(context: Context, attrs: AttributeSet?) :
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        networkTypeContainer.translationY = px(verticalDp).toFloat()
+        if (horizontalDp != 0) requestLayout()
         if (smallNetworkType) {
             updateNetworkTypeSize()
         }
@@ -102,9 +127,24 @@ class MobileSignalIconLayout(context: Context, attrs: AttributeSet?) :
         )
     }
 
+    // The status bar anchors the group at its end. Change its footprint on the
+    // start side and compensate the signal position by the actual width change.
+    private fun adjustedWidth(original: Int, spec: Int): Int {
+        val shift = if (networkTypeContainer.visibility == VISIBLE) px(horizontalDp) else 0
+        val adjusted = resolveSize((original - shift).coerceAtLeast(0), spec)
+        widthDelta = adjusted - original
+        return adjusted
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         if (!useSmallLayout) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            val original = measuredWidth
+            val adjusted = adjustedWidth(original, widthMeasureSpec)
+            if (original != adjusted) {
+                setMeasuredDimension(adjusted or (measuredWidthAndState and MEASURED_STATE_MASK),
+                    measuredHeightAndState)
+            }
             return
         }
 
@@ -118,8 +158,10 @@ class MobileSignalIconLayout(context: Context, attrs: AttributeSet?) :
             )
         val childState =
             combineMeasuredStates(networkTypeContainer.measuredState, signalContainer.measuredState)
+        val measured = resolveSizeAndState(width + paddingLeft + paddingRight, widthMeasureSpec, childState)
+        val adjusted = adjustedWidth(measured and MEASURED_SIZE_MASK, widthMeasureSpec)
         setMeasuredDimension(
-            resolveSizeAndState(width + paddingLeft + paddingRight, widthMeasureSpec, childState),
+            adjusted or (measured and MEASURED_STATE_MASK),
             resolveSizeAndState(
                 height + paddingTop + paddingBottom,
                 heightMeasureSpec,
@@ -131,6 +173,9 @@ class MobileSignalIconLayout(context: Context, attrs: AttributeSet?) :
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         if (!useSmallLayout) {
             super.onLayout(changed, left, top, right, bottom)
+            if (widthDelta != 0) {
+                signalContainer.offsetLeftAndRight(if (isLayoutRtl) -widthDelta else widthDelta)
+            }
             return
         }
 
@@ -147,15 +192,19 @@ class MobileSignalIconLayout(context: Context, attrs: AttributeSet?) :
         place(networkTypeContainer, 0, paddingTop)
         place(
             signalContainer,
-            networkTypeContainer.measuredWidth - overlap(),
+            networkTypeContainer.measuredWidth - overlap() + widthDelta,
             paddingTop + (height - paddingTop - paddingBottom - signalContainer.measuredHeight) / 2,
         )
     }
 
     override fun getChildDrawingOrder(childCount: Int, drawingPosition: Int): Int =
-        if (useSmallLayout) childCount - drawingPosition - 1 else drawingPosition
+        if (useSmallLayout || widthDelta < 0) childCount - drawingPosition - 1 else drawingPosition
 
     companion object {
+        internal const val HORIZONTAL = "system:status_bar_network_type_horizontal_offset"
+        internal const val VERTICAL = "system:status_bar_network_type_vertical_offset"
+        internal fun offsetDp(value: String?) = value?.toIntOrNull()?.coerceIn(-10, 10) ?: 0
+
         const val SETTING = "system:" + Settings.System.STATUS_BAR_SMALL_NETWORK_TYPE
     }
 }

@@ -28,6 +28,7 @@ import androidx.annotation.Nullable;
 import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceScreen;
+import androidx.preference.SeekBarPreference;
 
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
@@ -39,6 +40,9 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.NetworkT
 
 public class StatusBarTuner extends SettingsBasePreferenceFragment {
 
+    private static final String HORIZONTAL_OFFSET = "system:status_bar_network_type_horizontal_offset";
+    private static final String VERTICAL_OFFSET = "system:status_bar_network_type_vertical_offset";
+
     private MetricsLogger mMetricsLogger;
 
     @Override
@@ -47,6 +51,8 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
         if (!isVoiceCapable(requireContext())) {
             removeMobilePreferences();
         } else {
+            setupNetworkOffset(HORIZONTAL_OFFSET);
+            setupNetworkOffset(VERTICAL_OFFSET);
             setupNetworkLabel(NetworkTypeLabels.FOUR_G);
             setupNetworkLabel(NetworkTypeLabels.FIVE_G);
         }
@@ -56,6 +62,22 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
                 getPreferenceScreen().removePreference(pref);
             }
         }
+    }
+
+    private void setupNetworkOffset(String key) {
+        SeekBarPreference pref = findPreference(key);
+        if (pref == null) return;
+        TunerService tuner = Dependency.get(TunerService.class);
+        pref.setMin(-10);
+        pref.setMax(10);
+        pref.setSeekBarIncrement(1);
+        pref.setShowSeekBarValue(true);
+        pref.setUpdatesContinuously(true);
+        pref.setValue(tuner.getValue(key, 0));
+        pref.setOnPreferenceChangeListener((preference, value) -> {
+            tuner.setValue(key, (int) value);
+            return true;
+        });
     }
 
     private void setupNetworkLabel(String key) {
@@ -119,6 +141,9 @@ public class StatusBarTuner extends SettingsBasePreferenceFragment {
                 "system:show_fourg_icon",
                 "system:show_fiveg_for_fourg_icon",
                 "system:five_g_icon_style",
+                "system:status_bar_small_network_type",
+                HORIZONTAL_OFFSET,
+                VERTICAL_OFFSET,
                 NetworkTypeLabels.FOUR_G,
                 NetworkTypeLabels.FIVE_G,
                 "volte",

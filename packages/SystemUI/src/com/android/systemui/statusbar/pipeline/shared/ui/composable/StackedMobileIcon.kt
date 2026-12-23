@@ -28,7 +28,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -50,17 +49,22 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.android.systemui.common.ui.compose.load
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
+import com.android.systemui.common.ui.compose.load
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.connectivity.ThemeIconController
 import com.android.systemui.statusbar.pipeline.mobile.ui.compose.ActivityIndicators
+import com.android.systemui.statusbar.pipeline.mobile.ui.compose.networkTypeOffsets
 import com.android.systemui.statusbar.pipeline.mobile.ui.compose.networkTypePainter
+import com.android.systemui.statusbar.pipeline.mobile.ui.compose.signalSpacing
 import com.android.systemui.statusbar.pipeline.mobile.ui.model.DualSim
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.StackedMobileIconViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.BarBaseHeightFiveBarsSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.BarBaseHeightFourBarsSp
-import com.android.systemui.statusbar.connectivity.ThemeIconController
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.BarsLevelIncrementSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.BarsVerticalPaddingSp
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.ExclamationCutoutRadiusSp
@@ -88,6 +92,7 @@ import kotlin.math.max
 @Composable
 fun StackedMobileIcon(viewModel: StackedMobileIconViewModel, modifier: Modifier = Modifier) {
     val dualSim = viewModel.dualSim ?: return
+    val offsets = networkTypeOffsets(viewModel.networkTypeIcon != null)
 
     val contentColor = LocalContentColor.current
     val padding = with(LocalDensity.current) { IconPaddingSp.toDp() }
@@ -115,7 +120,8 @@ fun StackedMobileIcon(viewModel: StackedMobileIconViewModel, modifier: Modifier 
                 Image(
                     painter = networkTypePainter(it, viewModel.networkTypeLabel),
                     contentDescription = it.contentDescription?.load(),
-                    modifier = Modifier.height(height).padding(end = paddingEnd),
+                    modifier = Modifier.height(height).padding(end = paddingEnd)
+                        .offset(y = offsets.y.dp).zIndex(1f),
                     colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
                     contentScale = ContentScale.FillHeight,
                 )
@@ -124,6 +130,7 @@ fun StackedMobileIcon(viewModel: StackedMobileIconViewModel, modifier: Modifier 
 
         StackedMobileIcon(
             viewModel = dualSim,
+            modifier = Modifier.signalSpacing(offsets.x),
             color = contentColor,
             contentDescription = viewModel.contentDescription,
         )
