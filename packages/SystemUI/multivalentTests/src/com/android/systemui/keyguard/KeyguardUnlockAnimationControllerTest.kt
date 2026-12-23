@@ -143,7 +143,7 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
     private var lockWallpaperTarget =
         RemoteAnimationTarget(
             3 /* taskId */,
-            0,
+            RemoteAnimationTarget.MODE_CLOSING,
             surfaceControlLockWp,
             false,
             Rect(),
@@ -202,6 +202,44 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
         // This applier does not have any side effects within the unlock animation controller, so
         // this is a reasonable way to test.
         keyguardUnlockAnimationController.surfaceTransactionApplier = surfaceTransactionApplier
+    }
+
+    @Test
+    fun biometricHomeWallpaper_switchesBothLayersInTheSameTransaction() {
+        remoteTarget1.taskInfo!!.topActivityType = WindowConfiguration.ACTIVITY_TYPE_HOME
+        whenever(surfaceControlWp.isValid).thenReturn(true)
+        whenever(surfaceControlLockWp.isValid).thenReturn(true)
+
+        val pairs = listOf(
+            arrayOf(wallpaperTarget, lockWallpaperTarget),
+            arrayOf(lockWallpaperTarget, wallpaperTarget),
+        )
+        for (targets in pairs) {
+            val transaction = mock(SurfaceControl.Transaction::class.java)
+            assertTrue(
+                KeyguardService.switchHomeWallpaper(transaction, remoteAnimationTargets, targets)
+            )
+            verify(transaction).setAlpha(surfaceControlWp, 1f)
+            verify(transaction).setAlpha(surfaceControlLockWp, 0f)
+            verifyNoMoreInteractions(transaction)
+        }
+    }
+
+    @Test
+    fun biometricHomeWallpaper_leavesAppsAndIncompletePairsAlone() {
+        val transaction = mock(SurfaceControl.Transaction::class.java)
+        val targets = arrayOf(wallpaperTarget, lockWallpaperTarget)
+        whenever(surfaceControlWp.isValid).thenReturn(true)
+        whenever(surfaceControlLockWp.isValid).thenReturn(true)
+        val apps = remoteAnimationTargets
+        remoteTarget1.taskInfo!!.topActivityType = WindowConfiguration.ACTIVITY_TYPE_STANDARD
+        assertFalse(KeyguardService.switchHomeWallpaper(transaction, apps, targets))
+
+        remoteTarget1.taskInfo!!.topActivityType = WindowConfiguration.ACTIVITY_TYPE_HOME
+        assertFalse(KeyguardService.switchHomeWallpaper(transaction, apps, wallpaperTargets))
+        whenever(surfaceControlWp.isValid).thenReturn(false)
+        assertFalse(KeyguardService.switchHomeWallpaper(transaction, apps, targets))
+        verifyNoMoreInteractions(transaction)
     }
 
     @Test

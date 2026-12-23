@@ -3623,6 +3623,17 @@ public class KeyguardViewMediator implements CoreStartable,
                 || mKeyguardStateController.isFlingingToDismissKeyguard();
     }
 
+    /** Only select wallpaper opacity here. The exit runner still validates and dismisses. */
+    synchronized boolean shouldSwitchBiometricWallpaper() {
+        return mHiding && !mPendingLock && !mSurfaceBehindRemoteAnimationRequested
+                && mKeyguardExitAnimationRunner == null
+                && mLastHideRequest == mLastShowRequest
+                && mGoingAwayRequestedForUserId == mSelectedUserInteractor.getSelectedUserId()
+                && !mStatusBarStateController.leaveOpenOnKeyguardHide()
+                && mKeyguardInteractor.getBiometricUnlockState().getValue().getMode()
+                        .isDirectUnlock();
+    }
+
     // Run on the main lifecycle queue. Only retire an old remote exit if policy
     // already requested a lock. Delayed locking and new biometric exits remain independent.
     void cancelSurfaceExitForPendingLock() {
