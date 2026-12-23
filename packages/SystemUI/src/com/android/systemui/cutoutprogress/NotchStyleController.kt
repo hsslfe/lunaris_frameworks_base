@@ -6,7 +6,10 @@ package com.android.systemui.cutoutprogress
 
 import android.app.ActivityTaskManager
 import android.app.WindowConfiguration
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.Color
@@ -30,6 +33,7 @@ import com.android.internal.view.AppearanceRegion
 import com.android.internal.widget.NotchStyleView
 import com.android.systemui.CoreStartable
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
+import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
@@ -115,6 +119,7 @@ class NotchStyleController @Inject constructor(
     private val status: StatusBarStateController,
     private val shadeRepository: dagger.Lazy<ShadeRepository>,
     private val commands: CommandQueue,
+    private val broadcasts: BroadcastDispatcher,
     private val configuration: ConfigurationController,
     private val biometricUnlock: dagger.Lazy<BiometricUnlockController>,
     private val islandProvider: dagger.Lazy<AxDynamicBarChipViewModel>,
@@ -134,6 +139,7 @@ class NotchStyleController @Inject constructor(
 
     private fun publishVisibility() {
         val alpha = when {
+            shuttingDown -> 0f
             !enabled || !config.optBoolean("enabled") -> null
             attached -> view.alpha
             else -> 0f
@@ -145,6 +151,28 @@ class NotchStyleController @Inject constructor(
     private val config get() = if (locked) lockProfile ?: homeProfile else homeProfile
     private var watchingUnlock = false
     private var enabled = false
+    private var shuttingDown = false
+    private val shutdownReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SHUTDOWN) hideForShutdown()
+        }
+    }
+
+    // The shutdown UI is shown before ACTION_SHUTDOWN. The broadcast covers paths
+    // that skip the SystemUI dialog, including recovery reboots.
+    override fun handleShowShutdownUi(isReboot: Boolean, reason: String?, rebootCustom: Boolean) {
+        hideForShutdown()
+    }
+
+    private fun hideForShutdown() {
+        if (shuttingDown) return
+        shuttingDown = true
+        clearUnlockHandoff()
+        handler.removeCallbacks(refreshOccupancy)
+        hide(immediate = true)
+        publishVisibility()
+    }
+
     private var attached = false
     private var renderedLockProfile = false
     private var needsRefresh = false
@@ -154,6 +182,8 @@ class NotchStyleController @Inject constructor(
     private var panelExpanded = false
     private var visibilityJob: Job? = null
     private var watchedSources = 0
+    // Compose may dispose the home island a frame after the keyguard callback.
+    private var keyguardEntryPending = false
     private var islandOccupied = false
     private var occupied = false
     private var islandInShade = false
@@ -255,6 +285,10 @@ class NotchStyleController @Inject constructor(
                     }
                 }
                 commands.addCallback(this)
+                broadcasts.registerReceiver(
+                    shutdownReceiver, IntentFilter(Intent.ACTION_SHUTDOWN),
+                    user = UserHandle.ALL, flags = Context.RECEIVER_NOT_EXPORTED,
+                )
                 status.addCallback(this)
                 configuration.addCallback(this)
             } else {
@@ -262,6 +296,7 @@ class NotchStyleController @Inject constructor(
                 panelJob = null
                 panelExpanded = false
                 commands.removeCallback(this)
+                broadcasts.unregisterReceiver(shutdownReceiver)
                 fullscreen = false
                 tint = Color.WHITE
                 status.removeCallback(this)
@@ -307,11 +342,11 @@ class NotchStyleController @Inject constructor(
 
     private fun hasArtwork() = config.optBoolean("enabled") && config.optInt("opacity", 100) > 0
 
-    private fun applyProfile() {
+    private fun applyProfile(enteringKeyguard: Boolean = false) {
         watchTasks()
         watchCamera(hasArtwork() && config.optBoolean("camera", true))
         watchOccupancy()
-        update(true)
+        update(refresh = true, enteringKeyguard = enteringKeyguard)
     }
 
     private fun watchOccupancy() {
@@ -363,7 +398,9 @@ class NotchStyleController @Inject constructor(
     private fun islandClaimed() =
         NotchIslandVisibility.claimed(watchedSources and
             (NotchIslandVisibility.ISLAND or NotchIslandVisibility.BAR)) ||
-        (watchedSources and NotchIslandVisibility.BAR != 0 && islandProvider.get().let {
+        // The model can still describe the home chip until the next collection.
+        // On keyguard only the actual Compose host can reserve the cutout.
+        (!locked && watchedSources and NotchIslandVisibility.BAR != 0 && islandProvider.get().let {
             it.isExpanded.value || (it.isEnabled.value && it.chipState.value?.keyguardContext == false)
         })
 
@@ -373,7 +410,7 @@ class NotchStyleController @Inject constructor(
         val active = islandOccupied || ringClaimed()
         if (occupied == active) return
         occupied = active
-        if (!active) deferReveal(180L)
+        if (!active && !keyguardEntryPending) deferReveal(180L)
         update()
     }
 
@@ -414,6 +451,7 @@ class NotchStyleController @Inject constructor(
     }
 
     override fun onStateChanged(newState: Int) {
+        if (newState != StatusBarState.KEYGUARD) keyguardEntryPending = false
         val wasLocked = locked
         locked = newState != StatusBarState.SHADE
         if (wasLocked == locked) {
@@ -424,7 +462,7 @@ class NotchStyleController @Inject constructor(
             if (!locked) homeStyle = shuffled(homeStyle)
             else if (lockProfile != null) lockStyle = shuffled(lockStyle)
         }
-        applyProfile()
+        applyProfile(enteringKeyguard = newState == StatusBarState.KEYGUARD)
         handlePanelExpansion(currentPanelExpanded())
     }
 
@@ -474,9 +512,12 @@ class NotchStyleController @Inject constructor(
     }
 
     override fun onDozingChanged(isDozing: Boolean) {
-        if (isDozing) clearUnlockHandoff()
+        if (isDozing) {
+            keyguardEntryPending = false
+            clearUnlockHandoff()
+        }
         watchTasks()
-        update()
+        update(enteringKeyguard = !isDozing && status.state == StatusBarState.KEYGUARD)
     }
     override fun onConfigChanged(newConfig: Configuration) = update(true)
     override fun onThemeChanged() = update(true)
@@ -506,6 +547,15 @@ class NotchStyleController @Inject constructor(
         resumeAfter = maxOf(resumeAfter, android.os.SystemClock.uptimeMillis() + delay)
     }
 
+    private fun fadeIn() {
+        val onLockscreen = locked && status.state == StatusBarState.KEYGUARD
+        view.animate().alpha(1f)
+            .setInterpolator(if (onLockscreen) android.view.animation.DecelerateInterpolator()
+                else android.view.animation.AccelerateDecelerateInterpolator())
+            .setDuration(if (onLockscreen) 200L else 160L)
+            .start()
+    }
+
     private fun hide(immediate: Boolean = false) {
         handler.removeCallbacks(reveal)
         if (!attached) return
@@ -515,7 +565,9 @@ class NotchStyleController @Inject constructor(
         } else if (!fadingOut) {
             fadingOut = true
             view.animate().cancel()
-            view.animate().alpha(0f).setDuration(100L).withEndAction {
+            view.animate().alpha(0f)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .setDuration(100L).withEndAction {
                 if (fadingOut) detach()
             }.start()
         }
@@ -532,23 +584,43 @@ class NotchStyleController @Inject constructor(
         }
     }
 
-    private fun update(refresh: Boolean = false) {
+    private fun update(refresh: Boolean = false, enteringKeyguard: Boolean = false) {
+        if (shuttingDown) return
         try {
-            updateDecoration(refresh)
+            if (enteringKeyguard) keyguardEntryPending = true
+            if (!enabled || !hasArtwork() || !locked || status.isDozing ||
+                busy.isNotEmpty() || ringClaimed() || awaitingUnlockIsland ||
+                (keyguardEntryPending && biometricUnlock.get().isWakeAndUnlock)) {
+                keyguardEntryPending = false
+            }
+            updateDecoration(refresh, keyguardEntryPending)
         } finally {
             publishVisibility()
         }
     }
 
-    private fun updateDecoration(refresh: Boolean) {
+    private fun updateDecoration(refresh: Boolean, enteringKeyguard: Boolean) {
         if (refresh) needsRefresh = true
         // Never fade over a camera, island or progress ring. Suppress short gaps
         // between host transitions and recheck every policy before revealing.
         val island = islandClaimed()
         if (panelExpanded && island) islandInShade = true
         val claimed = island || ringClaimed()
-        if (watchedSources == 0 || !panelExpanded) reservedInShade = false
-        else if (occupied || claimed) reservedInShade = true
+        // Keyguard reports an expanded panel even with the shade closed. Only the
+        // actual shade should retain a reservation after the live owner releases it.
+        if (enteringKeyguard && !claimed && busy.isEmpty() && !awaitingUnlockIsland) {
+            keyguardEntryPending = false
+            occupied = false
+            islandOccupied = false
+            islandInShade = false
+            resumeAfter = 0L
+            handler.removeCallbacks(reveal)
+        }
+        if (watchedSources == 0 || !panelExpanded || status.state == StatusBarState.KEYGUARD) {
+            reservedInShade = false
+        } else if (occupied || claimed) {
+            reservedInShade = true
+        }
         if (awaitingUnlockIsland) {
             if (!NotchIslandVisibility.claimed(NotchIslandVisibility.ISLAND)) {
                 return hide(immediate = true)
@@ -571,7 +643,7 @@ class NotchStyleController @Inject constructor(
             !homeProfile.optBoolean("keyguard", true)) return hide()
         if (!locked && !shade && (!config.optBoolean(if (home) "home" else "apps", true) ||
                 (fullscreen && !config.optBoolean("fullscreen")))) return hide()
-        if (collapsePending && !attached) return
+        if (collapsePending && !attached && !enteringKeyguard) return
         if (android.os.SystemClock.uptimeMillis() < resumeAfter) {
             handler.removeCallbacks(reveal)
             handler.postAtTime(reveal, resumeAfter)
@@ -580,7 +652,7 @@ class NotchStyleController @Inject constructor(
         if (fadingOut) {
             fadingOut = false
             view.animate().cancel()
-            view.animate().alpha(1f).setDuration(160L).start()
+            fadeIn()
         }
         if (attached && !needsRefresh) return
         val metrics = wm.maximumWindowMetrics
@@ -602,10 +674,10 @@ class NotchStyleController @Inject constructor(
         }
         needsRefresh = false
         val useLockProfile = locked && lockProfile != null
-        if (attached && renderedLockProfile != useLockProfile) {
+        if (attached && !enteringKeyguard && renderedLockProfile != useLockProfile) {
             view.animate().cancel()
             view.alpha = 0f
-            view.animate().alpha(1f).setDuration(160L).start()
+            fadeIn()
         }
         renderedLockProfile = useLockProfile
         view.setAnchor(diameter / (2f*d), rotation)
@@ -634,7 +706,7 @@ class NotchStyleController @Inject constructor(
                 wm.addView(view, lp)
                 attached = true
                 NotchIslandVisibility.setOverlayMask(watchedSources)
-                view.animate().alpha(1f).setDuration(160L).start()
+                fadeIn()
             }
             lastLayout = lp
         } catch (e: WindowManager.BadTokenException) {
