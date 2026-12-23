@@ -191,6 +191,14 @@ constructor(
         mutableStateOf(
             keyguardTransitionInteractor.currentKeyguardState.value == KeyguardState.LOCKSCREEN
         )
+    // Release the home host at transition start when there is no lockscreen host
+    // to take over. Keep the finished state for lockscreen content and popup policy.
+    private var enteringLockscreen by mutableStateOf(
+        keyguardTransitionInteractor.startedKeyguardTransitionStep.value.to == KeyguardState.LOCKSCREEN
+    )
+    private val hideHomeIsland: Boolean
+        get() = isOnLockscreen || (enteringLockscreen && !isLockscreenEnabled)
+
     var isShadeVisible by
         mutableStateOf(
             (shadeInteractor.isAnyExpanded.value && !isOnLockscreen) ||
@@ -368,10 +376,10 @@ constructor(
     }
 
     val shownPopupChips: List<PopupChipModel.Shown>
-        get() = if (isOnLockscreen) emptyList() else availablePopupChips
+        get() = if (hideHomeIsland) emptyList() else availablePopupChips
 
     val mediaTransitionChip: PopupChipModel.Shown? by derivedStateOf {
-        if (!isDynamicIslandEnabled || !isReadyForAutoPopup || isOnLockscreen || isShadeVisible) {
+        if (!isDynamicIslandEnabled || !isReadyForAutoPopup || hideHomeIsland || isShadeVisible) {
             return@derivedStateOf null
         }
         val settings = resolvedSettings
@@ -486,7 +494,7 @@ constructor(
     }
 
     val eventTransitionChip: PopupChipModel.Shown? by derivedStateOf {
-        if (!isDynamicIslandEnabled || !isReadyForAutoPopup || isOnLockscreen ||
+        if (!isDynamicIslandEnabled || !isReadyForAutoPopup || hideHomeIsland ||
             isShadeVisible || resolvedSettings.isReducedMotion
         ) return@derivedStateOf null
 
@@ -689,6 +697,12 @@ constructor(
                         isShadeVisible = visible
                         if (visible) showPopup(null)
                     }
+            }
+            launch {
+                keyguardTransitionInteractor.startedKeyguardTransitionStep
+                    .map { it.to == KeyguardState.LOCKSCREEN }
+                    .distinctUntilChanged()
+                    .collectLatest { enteringLockscreen = it }
             }
             launch {
                 keyguardTransitionInteractor.isFinishedIn(KeyguardState.LOCKSCREEN).collectLatest {
