@@ -293,7 +293,7 @@ public class AxSpoofManager implements IAxSpoofManager {
         Settings.Secure.putIntForUser(mResolver, ACTIVATED_KEY, 1, UserHandle.USER_SYSTEM);
         unregisterSettingsWatcher();
         Log.i(TAG, "Settings opened, enabling spoofing");
-        PlayIntegritySpoofService.getInstance().loadConfig();
+        PlayIntegritySpoofService.invalidate();
         TrickyStoreService.getInstance().initialize();
         seedDefaultTargetsIfUnset();
         if (mPifEnabled) {
@@ -383,7 +383,7 @@ public class AxSpoofManager implements IAxSpoofManager {
 
     private void onPifEnabledChanged() {
         if (!mActivated) return;
-        PlayIntegritySpoofService.getInstance().loadConfig();
+        PlayIntegritySpoofService.invalidate();
         if (mPifEnabled) {
             final String config = getCached(Settings.Secure.SPOOF_PIF_CONFIG);
             if (config != null && !config.trim().isEmpty()) {
@@ -419,9 +419,7 @@ public class AxSpoofManager implements IAxSpoofManager {
 
     private void onPifConfigChanged() {
         final String config = getCached(Settings.Secure.SPOOF_PIF_CONFIG);
-        if (mActivated) {
-            PlayIntegritySpoofService.getInstance().loadConfig();
-        }
+        PlayIntegritySpoofService.invalidate();
         if (!mPifEnabled) {
             clearPifPropOverrides();
             return;
