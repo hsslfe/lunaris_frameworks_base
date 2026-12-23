@@ -2025,7 +2025,10 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         // Note that we do not wait for the brightness ramp animation to complete before
         // reporting the display is ready because we only need to ensure the screen is in the
         // right power state even as it continues to converge on the desired brightness.
+        // A clean fade surface alone does not mean the panel has powered down.
+        // A pending WM snapshot can still be blocking the actual OFF request.
         final boolean ready = mPendingScreenOnUnblocker == null
+                && (displayState.state() != Display.STATE_OFF || mPendingScreenOffUnblocker == null)
                 && mPendingScreenOnUnblockerByDisplayOffload == null
                 && (!mColorFadeEnabled || !mColorFadeOffAnimator.isStarted())
                 && mPowerState.waitUntilClean(mCleanListener);
@@ -2494,8 +2497,11 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
             if (target != Display.STATE_ON) {
                 return;
             }
-            // If display state changed to on, proceed and stop the color fade and turn screen on.
+            // Power-button and biometric wakes normally wait for display readiness.
+            // A forced wake or watchdog can bypass that wait. Retire the old writer
+            // before restoring the ON level, without writing a terminal OFF value.
             mPendingScreenOff = false;
+            mColorFadeOffAnimator.cancel();
         }
 
         if (mFlags.isEnsureColorFadeWhenTurningOnEnabled()

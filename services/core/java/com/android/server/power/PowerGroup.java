@@ -183,6 +183,17 @@ public class PowerGroup {
         return mLastWakeTime;
     }
 
+    // During the doze handoff a ready display can still be showing the previous
+    // interactive frame. Wait for a settled off or ambient display request.
+    boolean isPowerButtonSleepPendingLocked() {
+        return mGroupId == Display.DEFAULT_DISPLAY_GROUP
+                && mLastSleepReason == PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON
+                && !isInteractive(mWakefulness)
+                && (!mReady || isBrightOrDimLocked()
+                        || (mDisplayPowerRequest.policy == DisplayPowerRequest.POLICY_DOZE
+                                && mDisplayPowerRequest.dozeScreenState == Display.STATE_ON));
+    }
+
     long getLastSleepTimeLocked() {
         return mLastSleepTime;
     }

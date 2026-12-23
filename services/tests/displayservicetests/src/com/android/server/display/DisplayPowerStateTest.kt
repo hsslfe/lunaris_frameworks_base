@@ -87,6 +87,27 @@ class DisplayPowerStateTest {
     }
 
     @Test
+    fun terminalFrameIsSubmittedBeforeRendererRelease() {
+        displayPowerState.prepareColorFade(mockContext, ColorFade.MODE_FADE)
+        displayPowerState.setColorFadeLevel(0f)
+        displayPowerState.dismissColorFadeResources()
+
+        val order = org.mockito.Mockito.inOrder(mockColorFade)
+        order.verify(mockColorFade).draw(0f)
+        order.verify(mockColorFade).dismissResources()
+    }
+
+    @Test
+    fun completedTerminalFrameIsNotDrawnTwice() {
+        displayPowerState.prepareColorFade(mockContext, ColorFade.MODE_FADE)
+        displayPowerState.setColorFadeLevel(0f)
+        displayPowerState.mColorFadeDrawRunnable.run()
+        displayPowerState.dismissColorFadeResources()
+
+        verify(mockColorFade).draw(0f)
+    }
+
+    @Test
     fun testColorFadeDraw_preparedAndStopped() {
         displayPowerState.prepareColorFade(mockContext, ColorFade.MODE_FADE)
         clearInvocations(mockColorFade)

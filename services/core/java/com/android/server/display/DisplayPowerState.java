@@ -303,6 +303,14 @@ final class DisplayPowerState {
      * Dismisses the color fade resources.
      */
     public void dismissColorFadeResources() {
+        // The animator's last update schedules a traversal. Its end listener can run
+        // before that traversal and release the renderer with the penultimate image
+        // still on the surface. Submit the terminal frame exactly once before teardown.
+        if (mColorFadePrepared && mColorFadeDrawPending && mColorFadeLevel == 0f) {
+            mChoreographer.removeCallbacks(Choreographer.CALLBACK_TRAVERSAL,
+                    mColorFadeDrawRunnable, null);
+            mColorFadeDrawRunnable.run();
+        }
         if (mColorFade != null) mColorFade.dismissResources();
     }
 
