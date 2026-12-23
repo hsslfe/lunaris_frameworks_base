@@ -389,7 +389,6 @@ constructor(
     // The transition can reach FINISHED before the physical display is on.
     // Start a fresh, frame-driven reveal only after both are ready, rather
     // than spending the fade's progress while the screen is still off.
-    @VisibleForTesting
     val lockscreenWakeAlphaLimit: StateFlow<Float> =
         lockscreenWakeGate
             .map { it.cycle to it.phase }
