@@ -4,6 +4,9 @@
  */
 package com.android.systemui.cutoutprogress
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.ActivityTaskManager
 import android.app.WindowConfiguration
 import android.content.BroadcastReceiver
@@ -37,7 +40,10 @@ import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.keyguard.ui.viewmodel.KeyguardRootViewModel
 import com.android.systemui.plugins.statusbar.StatusBarStateController
+import com.android.systemui.power.domain.interactor.PowerInteractor
+import com.android.systemui.power.shared.model.ScreenPowerState
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.shade.data.repository.ShadeRepository
@@ -117,6 +123,8 @@ class NotchStyleController @Inject constructor(
     private val context: Context,
     private val users: UserTracker,
     private val status: StatusBarStateController,
+    private val power: PowerInteractor,
+    private val keyguardRoot: dagger.Lazy<KeyguardRootViewModel>,
     private val shadeRepository: dagger.Lazy<ShadeRepository>,
     private val commands: CommandQueue,
     private val broadcasts: BroadcastDispatcher,
@@ -131,17 +139,13 @@ class NotchStyleController @Inject constructor(
     private val wm = context.getSystemService(WindowManager::class.java)!!
     private val cameras by lazy { context.getSystemService(CameraManager::class.java) }
     private val resolver = context.contentResolver
-    private val view by lazy {
-        NotchStyleView(context).also {
-            it.animate().setUpdateListener { publishVisibility() }
-        }
-    }
+    private val view by lazy { NotchStyleView(context) }
 
     private fun publishVisibility() {
         val alpha = when {
             shuttingDown -> 0f
-            !enabled || !config.optBoolean("enabled") -> null
             attached -> view.alpha
+            !enabled || !config.optBoolean("enabled") -> null
             else -> 0f
         }
         NotchDecorationVisibility.publish(context.displayId, alpha)
@@ -167,6 +171,8 @@ class NotchStyleController @Inject constructor(
     private fun hideForShutdown() {
         if (shuttingDown) return
         shuttingDown = true
+        displayJob?.cancel()
+        displayJob = null
         clearUnlockHandoff()
         handler.removeCallbacks(refreshOccupancy)
         hide(immediate = true)
@@ -174,7 +180,11 @@ class NotchStyleController @Inject constructor(
     }
 
     private var attached = false
+    private var renderedLocked = false
     private var renderedLockProfile = false
+    private var renderedStyle = 0
+    private var renderedTint = Color.WHITE
+    private var displayJob: Job? = null
     private var needsRefresh = false
     private var watchingCamera = false
     private var watchingTasks = false
@@ -276,6 +286,7 @@ class NotchStyleController @Inject constructor(
             if (enabled) {
                 locked = status.state != StatusBarState.SHADE
                 panelExpanded = currentPanelExpanded()
+                observeDisplay()
                 if (!SceneContainerFlag.isEnabled) {
                     panelJob = scope.launch(Dispatchers.Main.immediate) {
                         shadeRepository.get().legacyShadeExpansion
@@ -292,6 +303,8 @@ class NotchStyleController @Inject constructor(
                 status.addCallback(this)
                 configuration.addCallback(this)
             } else {
+                displayJob?.cancel()
+                displayJob = null
                 panelJob?.cancel()
                 panelJob = null
                 panelExpanded = false
@@ -316,6 +329,35 @@ class NotchStyleController @Inject constructor(
             }
         }
         applyProfile()
+    }
+
+    private val displayReady: Boolean
+        get() = power.screenPowerState.value == ScreenPowerState.SCREEN_ON &&
+            power.detailedWakefulness.value.isAwake()
+
+    private fun observeDisplay() {
+        displayJob = scope.launch(Dispatchers.Main.immediate) {
+            launch {
+                combine(power.screenPowerState, power.isAwake) { screen, awake -> screen to awake }
+                    .distinctUntilChanged()
+                    .collect { (screen, awake) ->
+                        when {
+                            // Preserve the last frame during screen-off. Retire a retained
+                            // window only once the panel is dark, including non-doze sleep.
+                            screen == ScreenPowerState.SCREEN_OFF ||
+                                screen == ScreenPowerState.SCREEN_TURNING_ON -> {
+                                hide(immediate = true)
+                                publishVisibility()
+                            }
+                            awake && screen == ScreenPowerState.SCREEN_ON ->
+                                update(enteringKeyguard = status.state == StatusBarState.KEYGUARD)
+                        }
+                    }
+            }
+            keyguardRoot.get().lockscreenWakeAlphaLimit.collect {
+                if (attached && locked && renderedLocked) applyAlpha()
+            }
+        }
     }
 
     private fun selectedStyle(next: JSONObject, previous: JSONObject?, current: Int): Int {
@@ -454,6 +496,11 @@ class NotchStyleController @Inject constructor(
         if (newState != StatusBarState.KEYGUARD) keyguardEntryPending = false
         val wasLocked = locked
         locked = newState != StatusBarState.SHADE
+        if (wasLocked != locked && attached && fade != Fade.HIDE) {
+            // Continue from the last composited frame, even halfway through a wake.
+            cancelFade()
+            localAlpha = view.alpha
+        }
         if (wasLocked == locked) {
             update(true)
             return
@@ -493,8 +540,8 @@ class NotchStyleController @Inject constructor(
             islandInShade = false
         }
         reservedInShade = isExpanded && occupied && watchedSources != 0
-        if (!isExpanded && watchedSources != 0 && (!attached || fadingOut)) {
-            if (fadingOut) hide(immediate = true)
+        if (!isExpanded && watchedSources != 0 && (!attached || fade == Fade.HIDE)) {
+            if (fade == Fade.HIDE && !renderedLocked) hide(immediate = true)
             // Let returning hosts publish their cutout claims during traversal.
             // Recheck live state after the frame, including a possible shade reversal.
             if (!collapsePending) {
@@ -539,7 +586,11 @@ class NotchStyleController @Inject constructor(
         if (enabled && (visibilityChanged || tintChanged)) update(tintChanged)
     }
 
-    private var fadingOut = false
+    private enum class Fade { IN, SWAP, HIDE }
+
+    private var fade: Fade? = null
+    private var animator: ValueAnimator? = null
+    private var localAlpha = 0f
     private var resumeAfter = 0L
     private val reveal = Runnable { update(true) }
 
@@ -547,34 +598,85 @@ class NotchStyleController @Inject constructor(
         resumeAfter = maxOf(resumeAfter, android.os.SystemClock.uptimeMillis() + delay)
     }
 
-    private fun fadeIn() {
-        val onLockscreen = locked && status.state == StatusBarState.KEYGUARD
-        view.animate().alpha(1f)
-            .setInterpolator(if (onLockscreen) android.view.animation.DecelerateInterpolator()
-                else android.view.animation.AccelerateDecelerateInterpolator())
-            .setDuration(if (onLockscreen) 200L else 160L)
-            .start()
+    // The root gates wake on the physical display. Use its alpha as a ceiling,
+    // not a multiplier: an island released late still gets its own smooth entrance.
+    private fun applyAlpha() {
+        if (!attached) return
+        val limit = if (locked && renderedLocked) {
+            keyguardRoot.get().lockscreenWakeAlphaLimit.value
+        } else 1f
+        view.alpha = minOf(localAlpha, limit)
+        publishVisibility()
+    }
+
+    private fun cancelFade() {
+        animator?.let {
+            it.removeAllListeners()
+            it.removeAllUpdateListeners()
+            it.cancel()
+        }
+        animator = null
+        fade = null
+    }
+
+    private fun animate(next: Fade) {
+        if (fade == next) return
+        cancelFade()
+        val end = if (next == Fade.IN) 1f else 0f
+        val start = view.alpha
+        localAlpha = start
+        if (start == end || !ValueAnimator.areAnimatorsEnabled()) {
+            finishFade(next, end)
+            return
+        }
+        fade = next
+        val motion = ValueAnimator.ofFloat(start, end).apply {
+            duration = when {
+                next != Fade.IN -> 100L
+                locked -> 200L
+                else -> 160L
+            }
+            if (next == Fade.IN) interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener {
+                localAlpha = it.animatedValue as Float
+                applyAlpha()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animation === animator) finishFade(next, end)
+                }
+            })
+        }
+        animator = motion
+        motion.start()
+    }
+
+    private fun resumeFadeIn() {
+        if (fade != Fade.IN && (localAlpha < 1f || fade != null)) animate(Fade.IN)
+    }
+
+    private fun finishFade(completed: Fade, end: Float) {
+        animator = null
+        fade = null
+        localAlpha = end
+        applyAlpha()
+        when (completed) {
+            Fade.HIDE -> detach()
+            // Resolve the latest profile and all cutout owners again at the midpoint.
+            Fade.SWAP -> update(refresh = true)
+            Fade.IN -> Unit
+        }
     }
 
     private fun hide(immediate: Boolean = false) {
         handler.removeCallbacks(reveal)
         if (!attached) return
-        if (immediate) {
-            view.animate().cancel()
-            detach()
-        } else if (!fadingOut) {
-            fadingOut = true
-            view.animate().cancel()
-            view.animate().alpha(0f)
-                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
-                .setDuration(100L).withEndAction {
-                if (fadingOut) detach()
-            }.start()
-        }
+        if (immediate) detach() else animate(Fade.HIDE)
     }
 
     private fun detach() {
-        fadingOut = false
+        cancelFade()
+        localAlpha = 0f
         if (attached) {
             wm.removeViewImmediate(view)
             attached = false
@@ -601,8 +703,8 @@ class NotchStyleController @Inject constructor(
 
     private fun updateDecoration(refresh: Boolean, enteringKeyguard: Boolean) {
         if (refresh) needsRefresh = true
-        // Never fade over a camera, island or progress ring. Suppress short gaps
-        // between host transitions and recheck every policy before revealing.
+        // Keep the cutout exclusive. Incoming island hosts wait for detach, while
+        // camera and progress-ring claims require immediate removal.
         val island = islandClaimed()
         if (panelExpanded && island) islandInShade = true
         val claimed = island || ringClaimed()
@@ -623,20 +725,24 @@ class NotchStyleController @Inject constructor(
         }
         if (awaitingUnlockIsland) {
             if (!NotchIslandVisibility.claimed(NotchIslandVisibility.ISLAND)) {
-                return hide(immediate = true)
+                return hide(immediate = busy.isNotEmpty() || ringClaimed() || status.isDozing)
             }
             clearUnlockHandoff()
         }
         if (busy.isNotEmpty() || occupied || claimed || reservedInShade) {
             deferReveal(180L)
-            hide(immediate = true)
+            // Island hosts wait for the overlay mask to clear. Finish the outgoing
+            // keyguard fade before handing them the cutout, except for camera or ring use.
+            val handoff = renderedLocked && (!locked || fade == Fade.HIDE) &&
+                busy.isEmpty() && !ringClaimed() && !status.isDozing
+            hide(immediate = !handoff)
             // A short claim can end before the combined flow emits either edge.
             if (claimed && !occupied && !reservedInShade) handler.postAtTime(reveal, resumeAfter)
             return
         }
-        if (!enabled || !hasArtwork() || status.isDozing) {
-            return hide(immediate = true)
-        }
+        if (!enabled || status.isDozing) return hide(immediate = true)
+        if (!hasArtwork()) return hide()
+        if (!displayReady) return
         val shade = status.state == StatusBarState.SHADE_LOCKED || (!locked && panelExpanded)
         if (shade && !config.optBoolean("shade")) return hide()
         if (locked && !homeProfile.has("followHome") &&
@@ -649,12 +755,19 @@ class NotchStyleController @Inject constructor(
             handler.postAtTime(reveal, resumeAfter)
             return
         }
-        if (fadingOut) {
-            fadingOut = false
-            view.animate().cancel()
-            fadeIn()
+        val useLockProfile = locked && lockProfile != null
+        val nextTint = if (locked) Color.WHITE else tint
+        val tintChanged = config.optInt("color") == 1 && renderedTint != nextTint
+        val profileChanged = renderedLockProfile != useLockProfile ||
+            (renderedLocked != locked && (renderedStyle != style || tintChanged))
+        if (attached && profileChanged && view.alpha > 0f) {
+            animate(Fade.SWAP)
+            return
         }
-        if (attached && !needsRefresh) return
+        if (attached && !needsRefresh) {
+            resumeFadeIn()
+            return
+        }
         val metrics = wm.maximumWindowMetrics
         val bounds = metrics.bounds
         val landscape = bounds.width() > bounds.height()
@@ -673,15 +786,13 @@ class NotchStyleController @Inject constructor(
             else -> 0f
         }
         needsRefresh = false
-        val useLockProfile = locked && lockProfile != null
-        if (attached && !enteringKeyguard && renderedLockProfile != useLockProfile) {
-            view.animate().cancel()
-            view.alpha = 0f
-            fadeIn()
-        }
+        renderedLocked = locked
         renderedLockProfile = useLockProfile
+        renderedTint = nextTint
+        renderedStyle = style
         view.setAnchor(diameter / (2f*d), rotation)
-        view.apply(config, style, if (locked) Color.WHITE else tint)
+        view.apply(config, style, nextTint)
+        if (attached) resumeFadeIn()
         // Keep the composited surface close to the artwork, including glow and motion.
         val w = if (side) view.artworkHeight else view.artworkWidth
         val h = if (side) view.artworkWidth else view.artworkHeight
@@ -706,7 +817,7 @@ class NotchStyleController @Inject constructor(
                 wm.addView(view, lp)
                 attached = true
                 NotchIslandVisibility.setOverlayMask(watchedSources)
-                fadeIn()
+                animate(Fade.IN)
             }
             lastLayout = lp
         } catch (e: WindowManager.BadTokenException) {
