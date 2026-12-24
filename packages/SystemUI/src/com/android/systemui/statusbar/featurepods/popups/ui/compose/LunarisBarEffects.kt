@@ -112,7 +112,9 @@ internal fun rememberBarEffects(
     mini: Boolean,
     colors: LunarisBarColors,
 ): BarEffects {
-    val artwork = LocalBarEffectsArtwork.current
+    val music = if (mini) LocalMusicPalette.current?.colors else null
+    val syncMusic = music != null
+    val artwork = music ?: LocalBarEffectsArtwork.current
     val activity = LocalBarEffectsActivity.current
     val expandedMusic = !mini && activity is PopupContentModel.Media
     val dark = colors.dark
@@ -138,11 +140,14 @@ internal fun rememberBarEffects(
         is PopupContentModel.Alarm, is PopupContentModel.Stopwatch -> Color(0xFFFFB45D)
         else -> primary
     }
-    val activityOutline = flag("outline_activity_colors")
-    val automaticOutline = flag("outline_auto") || activityOutline
+    val activityOutline = !syncMusic && flag("outline_activity_colors")
+    val automaticOutline = syncMusic || flag("outline_auto") || activityOutline
     val outlinePrimary = if (activityOutline) activityColor else primary
-    val outlineSecondary = if (activityOutline && artwork == null)
-        lerp(activityColor, Color.White, 0.35f) else secondary
+    val outlineSecondary = when {
+        syncMusic && primary == secondary -> lerp(primary, if (dark) Color.White else Color.Black, 0.35f)
+        activityOutline && artwork == null -> lerp(activityColor, Color.White, 0.35f)
+        else -> secondary
+    }
     // New per-layer keys fall back to the old shared profile, never to each other.
     fun glowFlag(layer: String, name: String) = flag("${layer}_glow_$name", flag("glow_$name"))
     fun glowNumber(layer: String, name: String, fallback: Int, max: Int) =
@@ -161,7 +166,7 @@ internal fun rememberBarEffects(
         backgroundMiddle = if (flag("background_three_colors")) tint("background_middle", Color(0xFF705080)) else null,
         backgroundGradientType = number("background_gradient_type", 0, 2),
         gradientStrength = number("gradient_strength", 65, 100) / 100f,
-        outlineStyle = resolveBarOutlineStyle(number("outline_style", 0, 6)),
+        outlineStyle = if (syncMusic) 3 else resolveBarOutlineStyle(number("outline_style", 0, 6)),
         outlineStart = if (automaticOutline) outlinePrimary else tint("outline_start", inheritedOutline),
         outlineEnd = if (automaticOutline) outlineSecondary else tint("outline_end", Color(0xFF8A83C7)),
         outlineWidth = number("outline_width", (settings.outlineWidth * 10).toInt(), 30) / 10f,
@@ -171,11 +176,11 @@ internal fun rememberBarEffects(
         outlineGradientType = number("outline_gradient_type", 0, 2),
         outlineAnimated = flag("outline_animated"),
         outlineSpeed = number("outline_speed", 5, 10).coerceAtLeast(1),
-        glowFollowsOutline = glowFlag("outer", "follows_outline"),
-        innerGlowFollowsOutline = glowFlag("inner", "follows_outline"),
+        glowFollowsOutline = syncMusic || glowFlag("outer", "follows_outline"),
+        innerGlowFollowsOutline = syncMusic || glowFlag("inner", "follows_outline"),
         innerGlow = flag("inner_glow") && !(expandedMusic && flag("inner_glow_disable_music")),
-        outerGlow = flag("outer_glow") && !(expandedMusic && flag("outer_glow_disable_music")),
-        outerGlowTarget = if (mini) number("outer_glow_target", 3, 3) else 3,
+        outerGlow = syncMusic || (flag("outer_glow") && !(expandedMusic && flag("outer_glow_disable_music"))),
+        outerGlowTarget = if (mini && !syncMusic) number("outer_glow_target", 3, 3) else 3,
         glowColor = layerGlowColor("outer"),
         glowStrength = glowNumber("outer", "strength", 45, 100) / 100f,
         glowRadius = glowNumber("outer", "radius", 8, 24),

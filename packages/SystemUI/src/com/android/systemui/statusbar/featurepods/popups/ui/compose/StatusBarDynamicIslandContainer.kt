@@ -133,6 +133,7 @@ fun StatusBarDynamicIslandContainer(
             LocalLunarisBarOriginalPopupState provides originalPopup,
             LocalBarGlowHost provides glowHost,
             LocalBarGlowTargetsEnabled provides true,
+            LocalMusicPalette provides rememberMusicPalette(chips),
         ) {
             LunarisBarContainer(
                 chips,
