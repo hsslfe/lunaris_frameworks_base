@@ -482,6 +482,43 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    fun opaqueAppTarget_overridesPreparedHomeAndDefersWallpaperUntilAppCoversIt() {
+        remoteTarget1.taskInfo!!.topActivityType = WindowConfiguration.ACTIVITY_TYPE_STANDARD
+        whenever(remoteTarget1.windowConfiguration.windowingMode)
+            .thenReturn(WindowConfiguration.WINDOWING_MODE_FULLSCREEN)
+        val controller = keyguardUnlockAnimationController
+        controller.willUnlockWithInWindowLauncherAnimations = true
+        controller.notifyStartSurfaceBehindRemoteAnimation(
+            remoteAnimationTargets, wallpaperTargets, lockWallpaperTargets, 0L, false
+        )
+        assertFalse(controller.willUnlockWithInWindowLauncherAnimations)
+        clearInvocations(surfaceTransactionApplier)
+        controller.setSurfaceBehindAppearAmount(0.7f)
+        val captor = ArgThatCaptor<SyncRtSurfaceTransactionApplier.SurfaceParams>()
+        verify(surfaceTransactionApplier).scheduleApply(captor.capture { it.surface == surfaceControl1 })
+        verifyNoMoreInteractions(surfaceTransactionApplier)
+
+        clearInvocations(surfaceTransactionApplier)
+        controller.notifyFinishedKeyguardExitAnimation(false)
+        val wallpaper = ArgThatCaptor<SyncRtSurfaceTransactionApplier.SurfaceParams>()
+        verify(surfaceTransactionApplier).scheduleApply(wallpaper.capture { it.surface == surfaceControlWp })
+        assertEquals(1f, wallpaper.getLastValue().alpha)
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    fun homeTarget_keepsPreparedLauncherAnimation() {
+        remoteTarget1.taskInfo!!.topActivityType = WindowConfiguration.ACTIVITY_TYPE_HOME
+        val controller = keyguardUnlockAnimationController
+        controller.willUnlockWithInWindowLauncherAnimations = true
+        controller.notifyStartSurfaceBehindRemoteAnimation(
+            remoteAnimationTargets, arrayOf(), arrayOf(), 0L, false
+        )
+        assertTrue(controller.willUnlockWithInWindowLauncherAnimations)
+    }
+
+    @Test
     fun playCannedUnlockAnimation_nullSmartspaceView_doesNotThrowExecption() {
         keyguardUnlockAnimationController.lockscreenSmartspace = null
         keyguardUnlockAnimationController.willUnlockWithInWindowLauncherAnimations = true
