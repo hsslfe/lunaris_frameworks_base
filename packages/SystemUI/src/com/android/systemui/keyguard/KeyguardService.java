@@ -280,7 +280,7 @@ public class KeyguardService extends Service {
                 }
                 initAlphaForAnimationTargets(t, apps);
                 final boolean switchedWallpaper = info.isKeyguardGoingAway()
-                        && keyguardViewMediator.shouldSwitchBiometricWallpaper()
+                        && keyguardViewMediator.shouldSwitchHomeWallpaper()
                         && switchHomeWallpaper(t, apps, wallpapers);
                 if (!switchedWallpaper) {
                     initAlphaForAnimationTargets(t, wallpapers);

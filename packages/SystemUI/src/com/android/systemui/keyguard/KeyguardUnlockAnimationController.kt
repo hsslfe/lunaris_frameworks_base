@@ -601,6 +601,16 @@ constructor(
             keyguardStateController.isKeyguardGoingAway &&
                 !statusBarStateController.leaveOpenOnKeyguardHide()
         ) {
+            // An accepted fingerprint can arrive after wake primed a lock reveal. Clear that
+            // window's contribution before Shell exposes home, not on the later runner callback.
+            val biometric = biometricUnlockControllerLazy.get()
+            if (biometric.isWakeAndUnlock && biometric.mode != MODE_WAKE_AND_UNLOCK_FROM_DREAM &&
+                !holdingWallpaperZoomForSleep && (hasPendingScreenOnWallpaperZoom ||
+                    wallpaperZoomAnimator != null)) {
+                hasPendingScreenOnWallpaperZoom = false
+                cancelWallpaperZoomAnimator()
+                setKeyguardWallpaperZoom(0f)
+            }
             HomeClockProvider.startUnlockAnimation()
             prepareForInWindowLauncherAnimations()
         }

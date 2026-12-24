@@ -129,6 +129,12 @@ constructor(
         )
     }
 
+    /** Keep the root visible for shade and on-keyguard launch animations. */
+    internal fun shouldHideLockscreenOnDismiss(): Boolean =
+        !SceneContainerFlag.isEnabled &&
+            !statusBarStateController.leaveOpenOnKeyguardHide() &&
+            !primaryBouncerInteractor.willRunDismissFromKeyguard()
+
     /** Lockscreen alpha */
     val lockscreenAlpha: Flow<Float> =
         if (SceneContainerFlag.isEnabled) {
