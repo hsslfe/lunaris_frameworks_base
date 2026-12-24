@@ -54,6 +54,7 @@ import com.android.axion.blur.AxBlurBackgroundRenderer
 import com.android.axion.blur.AxBlurColors
 import com.android.internal.graphics.ColorUtils
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.notification.stack.MistDropStatusBar
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -99,8 +100,39 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
 
     var callback: Callback? = null
 
+    private val barFade = MistDropStatusBar.Fade()
+    private var barStartAlpha = 1f
+    private var hideBarOnEnter = false
+    private var hideBarOnExit = false
+
     var phase = Phase.HIDDEN
-        private set
+        private set(value) {
+            field = value
+            if (!shouldFadeBar()) barFade.release()
+            // An incoming alert can reverse an exit before it has restored the bar.
+            barStartAlpha = barFade.getAlpha()
+        }
+
+    fun setBarFades(enter: Boolean, exit: Boolean) {
+        hideBarOnEnter = enter
+        hideBarOnExit = exit
+        if (!shouldFadeBar()) barFade.release()
+    }
+
+    private fun shouldFadeBar() =
+        (phase == Phase.ENTERING && hideBarOnEnter) || (phase == Phase.EXITING && hideBarOnExit)
+
+    // Use elapsed animation time so the pill spring and swipe easing cannot skip the hold.
+    private fun updateBarFade(animation: ValueAnimator) {
+        if (!shouldFadeBar()) return
+        if (!isShown || windowVisibility != VISIBLE ||
+            display?.displayId != android.view.Display.DEFAULT_DISPLAY) {
+            barFade.release()
+            return
+        }
+        val time = animation.currentPlayTime.toFloat() / animation.duration.coerceAtLeast(1L)
+        barFade.setAlpha(max(barStartAlpha * (1f - smooth(0f, 0.16f, time)), smooth(0.8f, 1f, time)))
+    }
 
     var isExpanded = false
         private set
@@ -418,6 +450,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
                         .coerceIn(SWIPE_EXIT_MIN_DURATION, SWIPE_EXIT_MAX_DURATION)
                 interpolator = swipeExitInterpolator
                 addUpdateListener {
+                    updateBarFade(it)
                     swipeOffset = it.animatedValue as Float
                     applySwipe()
                 }
@@ -871,6 +904,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
                 duration = (abs(target - start) * fullDuration).toLong().coerceAtLeast(MIN_DURATION)
                 this.interpolator = interpolator
                 addUpdateListener {
+                    updateBarFade(it)
                     drop = it.animatedValue as Float
                     if (!landed && target > start && drop >= LANDING_PROGRESS) {
                         landed = true
@@ -1407,6 +1441,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
     }
 
     override fun onDetachedFromWindow() {
+        barFade.release()
         stopShake()
         velocityTracker?.recycle()
         velocityTracker = null
@@ -1420,6 +1455,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
+        if (!isVisible) barFade.release()
         blur.onVisibilityAggregated(isVisible)
     }
 
