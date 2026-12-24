@@ -44,6 +44,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -974,6 +977,8 @@ private fun LunarisBarChipContent(
                             when {
                                 viewModel.popupContent is PopupContentModel.Flashlight ->
                                     viewModel.chipText
+                                recording is ScreenRecordPopupModel.Recording ->
+                                    screenRecordDurationText(recording)
                                 event?.kind ==
                                     com.android.systemui.statusbar.featurepods.popups.ui.model
                                         .SystemEventKind
@@ -1054,10 +1059,13 @@ private fun LunarisBarChipContent(
                         overlay = { LeadingPart(Modifier) },
                     )
                 )
-                if (!companion && alignment == LunarisBarAlignment.CENTER) {
-                    Spacer(Modifier.layoutId(LunarisBarCameraGap).width(cameraGap))
-                }
-                TrailingPart(
+                val recordingStatus =
+                    (recording as? ScreenRecordPopupModel.Recording)?.takeIf {
+                        !companion &&
+                            (it.isAudioMuted != null || it.isCameraOn == true) &&
+                            (!styledFeature || settings.integer("right_content", 0, 0, 3) != 3)
+                    }
+                val trailingModifier =
                     rememberLunarisBarMorphSource(
                         chipId = viewModel.chipId,
                         slot = LunarisBarMorphSlot.Trailing,
@@ -1066,7 +1074,35 @@ private fun LunarisBarChipContent(
                             if (equalizerShown && equalizerColor == colors.content) null
                             else ({ TrailingPart(Modifier, 0.dp) }),
                     )
-                )
+                if (recordingStatus != null) TrailingPart(trailingModifier)
+                if (!companion && alignment == LunarisBarAlignment.CENTER) {
+                    Spacer(Modifier.layoutId(LunarisBarCameraGap).width(cameraGap))
+                }
+                if (recordingStatus == null) TrailingPart(trailingModifier)
+                if (recordingStatus != null) {
+                    recordingStatus.isAudioMuted?.let { muted ->
+                        androidx.compose.material3.Icon(
+                            if (muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                            null,
+                            Modifier.size(iconSize * 0.8f),
+                            tint = if (muted) IosColors.RedText else colors.miniContent,
+                        )
+                    }
+                    if (recordingStatus.isCameraOn == true) {
+                        ScreenRecordCameraPreview(
+                            frames =
+                                recordingStatus.cameraFrames.takeIf {
+                                    !measuring &&
+                                        !isShadeCollapsed &&
+                                        !popupAttached &&
+                                        mainContentVisible &&
+                                        originalContentActive
+                                },
+                            shape = CircleShape,
+                            modifier = Modifier.size(iconSize),
+                        )
+                    }
+                }
                 if (!companion && pageCount > 1) {
                     Box(
                         Modifier.size(4.dp)

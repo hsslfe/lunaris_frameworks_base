@@ -18,6 +18,7 @@ package com.android.systemui.screenrecord
 
 import android.app.Dialog
 import android.media.projection.StopReason
+import com.android.systemui.screenrecord.data.model.ScreenRecordControlState
 import com.android.systemui.screenrecord.data.model.ScreenRecordPauseState
 import com.android.systemui.statusbar.policy.CallbackController
 import java.util.function.Consumer
@@ -34,6 +35,8 @@ interface ScreenRecordUxController :
     val isRecording: Boolean
 
     val pauseState: ScreenRecordPauseState
+
+    val controlState: ScreenRecordControlState
 
     /** @see RecordingController.getStopReason */
     @get:StopReason val stopReason: Int
@@ -72,6 +75,12 @@ interface ScreenRecordUxController :
 
     fun updatePaused(paused: Boolean)
 
+    fun setAudioMuted(muted: Boolean)
+
+    fun setCameraOn(on: Boolean)
+
+    fun updateControlState(state: ScreenRecordControlState)
+
     /**
      * @see RecordingController.updateState Note: This is typically called internally in response to
      *   broadcasts, but wrapped here for 1:1 completeness.
@@ -100,11 +109,16 @@ interface ScreenRecordUxController :
         fun onRecordingEnd() {}
 
         fun onPauseStateChanged() {}
+
+        fun onControlStateChanged() {}
     }
 
     companion object {
         const val INTENT_UPDATE_STATE = "com.android.systemui.screenrecord.UPDATE_STATE"
         const val EXTRA_STATE = "extra_state"
         const val EXTRA_PAUSED = "extra_paused"
+        const val EXTRA_CONTROLS = "extra_controls"
+        const val EXTRA_AUDIO_MUTED = "extra_audioMuted"
+        const val EXTRA_CAMERA_ON = "extra_cameraOn"
     }
 }

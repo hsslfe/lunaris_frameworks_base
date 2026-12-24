@@ -52,6 +52,7 @@ public class ScreenInternalAudioRecorder {
     private MediaMuxer mMuxer;
     private boolean mMic;
     private boolean mStarted;
+    private volatile boolean mMuted;
 
     private final Object mPauseLock = new Object();
     private boolean mPauseRequested;
@@ -60,13 +61,13 @@ public class ScreenInternalAudioRecorder {
 
     private int mTrackId = -1;
 
-    public ScreenInternalAudioRecorder(String outFile, MediaProjection mp, boolean includeMicInput)
-            throws IOException {
-        mMic = includeMicInput;
+    public ScreenInternalAudioRecorder(String outFile, MediaProjection mp,
+            ScreenRecordingAudioSource source) throws IOException {
+        mMic = source == ScreenRecordingAudioSource.MIC_AND_INTERNAL;
         mMuxer = new MediaMuxer(outFile, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         mMediaProjection = mp;
         Log.d(TAG, "creating audio file " + outFile);
-        setupSimple();
+        setupSimple(source);
     }
     /**
      * Audio recoding configuration
@@ -93,30 +94,35 @@ public class ScreenInternalAudioRecorder {
 
     }
 
-    private void setupSimple() throws IOException {
+    private void setupSimple(ScreenRecordingAudioSource source) throws IOException {
         int size = AudioRecord.getMinBufferSize(
                 mConfig.sampleRate, mConfig.channelInMask,
                 mConfig.encoding) * 2;
 
         Log.d(TAG, "audio buffer size: " + size);
 
-        AudioFormat format = new AudioFormat.Builder()
-                .setEncoding(mConfig.encoding)
-                .setSampleRate(mConfig.sampleRate)
-                .setChannelMask(mConfig.channelOutMask)
-                .build();
+        if (source == ScreenRecordingAudioSource.MIC) {
+            mAudioRecord = new AudioRecord(MediaRecorder.AudioSource.DEFAULT,
+                    mConfig.sampleRate, mConfig.channelInMask, mConfig.encoding, size);
+        } else {
+            AudioFormat format = new AudioFormat.Builder()
+                    .setEncoding(mConfig.encoding)
+                    .setSampleRate(mConfig.sampleRate)
+                    .setChannelMask(mConfig.channelOutMask)
+                    .build();
 
-        AudioPlaybackCaptureConfiguration playbackConfig =
-                new AudioPlaybackCaptureConfiguration.Builder(mMediaProjection)
-                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                .build();
+            AudioPlaybackCaptureConfiguration playbackConfig =
+                    new AudioPlaybackCaptureConfiguration.Builder(mMediaProjection)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .build();
 
-        mAudioRecord = new AudioRecord.Builder()
-                .setAudioFormat(format)
-                .setAudioPlaybackCaptureConfig(playbackConfig)
-                .build();
+            mAudioRecord = new AudioRecord.Builder()
+                    .setAudioFormat(format)
+                    .setAudioPlaybackCaptureConfig(playbackConfig)
+                    .build();
+        }
 
         if (mMic) {
             mAudioRecordMic = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
@@ -204,6 +210,9 @@ public class ScreenInternalAudioRecorder {
                             ", shorts internal: " + readShortsInternal +
                             ", shorts mic: " + readShortsMic);
                     break;
+                }
+                if (mMuted) {
+                    java.util.Arrays.fill(buffer, 0, readBytes, (byte) 0);
                 }
                 encodeUnlessPaused(buffer, readBytes);
             }
@@ -337,6 +346,14 @@ public class ScreenInternalAudioRecorder {
             throw new IllegalStateException("Audio recording failed to start");
         }
         mThread.start();
+    }
+
+    public void setMuted(boolean muted) {
+        mMuted = muted;
+    }
+
+    public boolean isMuted() {
+        return mMuted;
     }
 
     public void pause() {

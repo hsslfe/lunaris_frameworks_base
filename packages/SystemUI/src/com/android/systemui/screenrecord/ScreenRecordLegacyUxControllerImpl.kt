@@ -23,6 +23,7 @@ import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.mediaprojection.MediaProjectionMetricsLogger
 import com.android.systemui.mediaprojection.devicepolicy.ScreenCaptureDevicePolicyResolver
 import com.android.systemui.mediaprojection.devicepolicy.ScreenCaptureDisabledDialogDelegate
+import com.android.systemui.screenrecord.data.model.ScreenRecordControlState
 import com.android.systemui.screenrecord.data.model.ScreenRecordPauseState
 import com.android.systemui.settings.UserTracker
 import dagger.Lazy
@@ -77,6 +78,9 @@ class ScreenRecordLegacyUxControllerImpl(
     override val pauseState: ScreenRecordPauseState
         get() = recordingController.pauseState
 
+    override val controlState: ScreenRecordControlState
+        get() = recordingController.controlState
+
     /** @see RecordingController.getStopReason */
     @get:StopReason
     override val stopReason: Int
@@ -113,6 +117,18 @@ class ScreenRecordLegacyUxControllerImpl(
         setPaused: Consumer<Boolean>?,
     ) {
         recordingController.startCountdown(ms, interval, start, stop, setPaused)
+    }
+
+    override fun setAudioMuted(muted: Boolean) {
+        recordingController.setAudioMuted(muted)
+    }
+
+    override fun setCameraOn(on: Boolean) {
+        recordingController.setCameraOn(on)
+    }
+
+    override fun updateControlState(state: ScreenRecordControlState) {
+        recordingController.updateControlState(state)
     }
 
     /** @see RecordingController.cancelCountdown */

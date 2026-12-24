@@ -16,6 +16,9 @@
 
 package com.android.systemui.screenrecord;
 
+import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_AUDIO_MUTED;
+import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_CAMERA_ON;
+import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_CONTROLS;
 import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_PAUSED;
 import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_STATE;
 import static com.android.systemui.screenrecord.ScreenRecordUxController.INTENT_UPDATE_STATE;
@@ -42,6 +45,7 @@ import com.android.systemui.mediaprojection.MediaProjectionMetricsLogger;
 import com.android.systemui.mediaprojection.SessionCreationSource;
 import com.android.systemui.mediaprojection.devicepolicy.ScreenCaptureDevicePolicyResolver;
 import com.android.systemui.mediaprojection.devicepolicy.ScreenCaptureDisabledDialogDelegate;
+import com.android.systemui.screenrecord.data.model.ScreenRecordControlState;
 import com.android.systemui.screenrecord.data.model.ScreenRecordPauseState;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.policy.CallbackController;
@@ -66,6 +70,7 @@ public class RecordingController
     @Nullable
     private Consumer<Boolean> mSetPaused;
     private ScreenRecordPauseState mPauseState = new ScreenRecordPauseState();
+    private ScreenRecordControlState mControlState = new ScreenRecordControlState();
     private @StopReason int mStopReason = StopReason.STOP_UNKNOWN;
     private CountDownTimer mCountDownTimer = null;
     private final Executor mMainExecutor;
@@ -104,6 +109,10 @@ public class RecordingController
             if (intent != null && INTENT_UPDATE_STATE.equals(intent.getAction())) {
                 if (intent.hasExtra(EXTRA_PAUSED)) {
                     updatePaused(intent.getBooleanExtra(EXTRA_PAUSED, false));
+                } else if (intent.hasExtra(EXTRA_CONTROLS)) {
+                    updateControlState(new ScreenRecordControlState(
+                            getOptionalBoolean(intent, EXTRA_AUDIO_MUTED),
+                            getOptionalBoolean(intent, EXTRA_CAMERA_ON)));
                 } else if (intent.hasExtra(EXTRA_STATE)) {
                     boolean state = intent.getBooleanExtra(EXTRA_STATE, false);
                     mRecordingControllerLogger.logIntentStateUpdated(state);
@@ -351,6 +360,41 @@ public class RecordingController
         }
     }
 
+    @Nullable
+    private static Boolean getOptionalBoolean(Intent intent, String extra) {
+        return intent.hasExtra(extra) ? (Boolean) intent.getBooleanExtra(extra, false) : null;
+    }
+
+    public synchronized ScreenRecordControlState getControlState() {
+        return mControlState;
+    }
+
+    public void setAudioMuted(boolean muted) {
+        if (getControlState().isAudioMuted() == null) {
+            return;
+        }
+        Context context = mUserTracker.getUserContext();
+        context.startService(RecordingService.getSetAudioMutedIntent(context, muted));
+    }
+
+    public void setCameraOn(boolean on) {
+        if (getControlState().isCameraOn() == null) {
+            return;
+        }
+        Context context = mUserTracker.getUserContext();
+        context.startService(RecordingService.getSetCameraOnIntent(context, on));
+    }
+
+    public synchronized void updateControlState(ScreenRecordControlState state) {
+        if (!mIsRecording || mControlState.equals(state)) {
+            return;
+        }
+        mControlState = state;
+        for (ScreenRecordUxController.StateChangeCallback cb : mListeners) {
+            cb.onControlStateChanged();
+        }
+    }
+
     /**
      * Update the current status
      */
@@ -376,8 +420,10 @@ public class RecordingController
         }
         if (!isRecording) {
             mPauseState = new ScreenRecordPauseState();
+            mControlState = new ScreenRecordControlState();
             for (ScreenRecordUxController.StateChangeCallback cb : mListeners) {
                 cb.onPauseStateChanged();
+                cb.onControlStateChanged();
             }
         }
     }

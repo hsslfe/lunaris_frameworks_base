@@ -28,4 +28,8 @@
     <string name="screenrecord_paused">Screen recording paused</string>
     <string name="screenrecord_pause_label">Pause</string>
     <string name="screenrecord_resume_label">Resume</string>
+    <string name="screenrecord_mute_audio">Mute recorded audio</string>
+    <string name="screenrecord_unmute_audio">Unmute recorded audio</string>
+    <string name="screenrecord_camera_turn_off">Turn off selfie camera</string>
+    <string name="screenrecord_camera_turn_on">Turn on selfie camera</string>
 </resources>

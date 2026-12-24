@@ -25,6 +25,7 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.Hydrator
 import com.android.systemui.res.R
+import com.android.systemui.screenrecord.ScreenRecordCameraOverlay
 import com.android.systemui.screenrecord.data.model.ScreenRecordModel.Starting.Companion.toCountdownSeconds
 import com.android.systemui.statusbar.chips.screenrecord.domain.interactor.ScreenRecordChipInteractor
 import com.android.systemui.statusbar.chips.screenrecord.domain.model.ScreenRecordChipModel
@@ -68,6 +69,7 @@ constructor(
                     is ScreenRecordChipModel.Recording -> {
                         val pauseState = state.pauseState
                         val isPaused = pauseState.isPaused
+                        val (isAudioMuted, isCameraOn) = state.controlState
                         ScreenRecordPopupModel.Recording(
                             startElapsedRealtimeMs = startMs + pauseState.totalPausedMs,
                             pausedDurationMs =
@@ -83,6 +85,11 @@ constructor(
                                     null
                                 },
                             stopRecording = interactor::stopRecording,
+                            isAudioMuted = isAudioMuted,
+                            toggleAudioMuted = { interactor.setAudioMuted(isAudioMuted != true) },
+                            isCameraOn = isCameraOn,
+                            toggleCamera = { interactor.setCameraOn(isCameraOn != true) },
+                            cameraFrames = ScreenRecordCameraOverlay.previewFrames,
                         )
                     }
                 }

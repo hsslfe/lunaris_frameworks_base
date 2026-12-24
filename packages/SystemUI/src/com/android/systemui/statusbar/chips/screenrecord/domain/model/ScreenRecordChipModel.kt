@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.chips.screenrecord.domain.model
 
 import android.app.ActivityManager
+import com.android.systemui.screenrecord.data.model.ScreenRecordControlState
 import com.android.systemui.screenrecord.data.model.ScreenRecordPauseState
 import com.android.systemui.util.time.SystemClock
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +43,7 @@ sealed interface ScreenRecordChipModel {
         val hostPackage: String?,
         val recordedTask: ActivityManager.RunningTaskInfo?,
         val pauseState: ScreenRecordPauseState = ScreenRecordPauseState(),
+        val controlState: ScreenRecordControlState = ScreenRecordControlState(),
     ) : ScreenRecordChipModel
 }
 

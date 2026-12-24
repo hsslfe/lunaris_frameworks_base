@@ -25,19 +25,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -45,6 +53,9 @@ import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.SportsScore
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.systemui.common.shared.model.Icon as IconModel
@@ -73,6 +85,7 @@ import com.android.systemui.statusbar.featurepods.flashlight.shared.model.Flashl
 import com.android.systemui.statusbar.featurepods.livescore.shared.model.LiveScoreChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
+import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.screenrecord.shared.model.ScreenRecordPopupModel
 import com.android.systemui.statusbar.featurepods.stopwatch.shared.model.StopwatchPopupModel
 import kotlin.math.roundToInt
@@ -281,22 +294,32 @@ internal fun LunarisBarStopwatchPopup(
 }
 
 @Composable
+internal fun screenRecordDurationText(model: ScreenRecordPopupModel.Recording): String =
+    if (model.pausedDurationMs != null) formatElapsedDuration(model.pausedDurationMs / 1000L)
+    else rememberElapsedDurationText(model.startElapsedRealtimeMs)
+
+@Composable
 internal fun LunarisBarScreenRecordPopup(
     model: ScreenRecordPopupModel,
     compact: Boolean = false,
 ) {
     val primary = iosPrimaryText()
     val isPaused = model is ScreenRecordPopupModel.Recording && model.isPaused
+    val isCameraOn = model is ScreenRecordPopupModel.Recording && model.isCameraOn == true
+    val inset = if (compact) 12.dp else 14.dp
     Row(
         modifier =
             Modifier.widthIn(max = 420.dp)
                 .fillMaxWidth()
+                .height(IntrinsicSize.Min)
                 .padding(
-                    horizontal = if (compact) 16.dp else 20.dp,
-                    vertical = if (compact) 12.dp else 14.dp,
+                    start = if (compact) 16.dp else 20.dp,
+                    end = inset,
+                    top = inset,
+                    bottom = inset,
                 ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(
             modifier = Modifier.weight(1f),
@@ -319,12 +342,7 @@ internal fun LunarisBarScreenRecordPopup(
                                 R.string.dynamic_island_screen_record_countdown,
                                 model.secondsUntilStarted,
                             )
-                        is ScreenRecordPopupModel.Recording ->
-                            if (model.pausedDurationMs != null) {
-                                formatElapsedDuration(model.pausedDurationMs / 1000L)
-                            } else {
-                                rememberElapsedDurationText(model.startElapsedRealtimeMs)
-                            }
+                        is ScreenRecordPopupModel.Recording -> screenRecordDurationText(model)
                     }
                 Text(
                     text = statusText,
@@ -339,35 +357,109 @@ internal fun LunarisBarScreenRecordPopup(
             Text(
                 text =
                     stringResource(
-                        if (isPaused) R.string.screenrecord_paused
-                        else R.string.screenrecord_ongoing_screen_only
+                        when {
+                            !isPaused -> R.string.screenrecord_ongoing_screen_only
+                            isCameraOn -> R.string.screenrecord_paused
+                            else -> R.string.dynamic_island_event_paused
+                        }
                     ),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (model is ScreenRecordPopupModel.Recording) {
-            model.togglePaused?.let { togglePaused ->
-                IosCircleButton(
-                    icon = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                    contentDescription =
-                        stringResource(
-                            if (isPaused) R.string.screenrecord_resume_label
-                            else R.string.screenrecord_pause_label
-                        ),
-                    containerColor = iosNeutralContainer(),
-                    contentColor = primary,
-                    size = if (compact) 42.dp else 46.dp,
-                    onClick = togglePaused,
+            if (model is ScreenRecordPopupModel.Recording && isCameraOn) {
+                ScreenRecordControls(
+                    model = model,
+                    buttonSize = if (compact) 42.dp else 46.dp,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            IosStopRecordButton(
-                contentDescription = stringResource(R.string.screenrecord_stop_label),
-                onClick = model.stopRecording,
-                size = if (compact) 42.dp else 46.dp,
+        }
+        if (model is ScreenRecordPopupModel.Recording && !isCameraOn) {
+            ScreenRecordControls(model = model, buttonSize = if (compact) 38.dp else 42.dp)
+        } else if (model is ScreenRecordPopupModel.Recording) {
+            val cardRadius =
+                lunarisBarExpandedRadiusDp(
+                    LocalLunarisBarState.current.settings,
+                    PopupContentModel.ScreenRecord(model),
+                )
+            ScreenRecordCameraPreview(
+                frames = model.cameraFrames,
+                shape = RoundedCornerShape((cardRadius - inset).coerceAtLeast(8.dp)),
+                modifier = Modifier.width(if (compact) 84.dp else 92.dp).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScreenRecordControls(
+    model: ScreenRecordPopupModel.Recording,
+    buttonSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val primary = iosPrimaryText()
+    val neutral = iosNeutralContainer()
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val buttonModifier =
+            Modifier.weight(1f, fill = false)
+                .sizeIn(maxWidth = buttonSize, maxHeight = buttonSize)
+                .aspectRatio(1f)
+        IosCircleButton(
+            icon = Icons.Filled.Stop,
+            contentDescription = stringResource(R.string.screenrecord_stop_label),
+            containerColor = IosColors.RedSoftBg,
+            contentColor = IosColors.RedText,
+            size = buttonSize,
+            iconSize = 26.dp,
+            onClick = model.stopRecording,
+            modifier = buttonModifier,
+        )
+        model.togglePaused?.let { togglePaused ->
+            IosCircleButton(
+                icon = if (model.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                contentDescription =
+                    stringResource(
+                        if (model.isPaused) R.string.screenrecord_resume_label
+                        else R.string.screenrecord_pause_label
+                    ),
+                containerColor = neutral,
+                contentColor = primary,
+                size = buttonSize,
+                onClick = togglePaused,
+                modifier = buttonModifier,
+            )
+        }
+        model.isAudioMuted?.let { muted ->
+            IosCircleButton(
+                icon = if (muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                contentDescription =
+                    stringResource(
+                        if (muted) R.string.screenrecord_unmute_audio
+                        else R.string.screenrecord_mute_audio
+                    ),
+                containerColor = neutral,
+                contentColor = if (muted) IosColors.RedText else primary,
+                size = buttonSize,
+                onClick = model.toggleAudioMuted,
+                modifier = buttonModifier,
+            )
+        }
+        model.isCameraOn?.let { cameraOn ->
+            IosCircleButton(
+                icon = if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                contentDescription =
+                    stringResource(
+                        if (cameraOn) R.string.screenrecord_camera_turn_off
+                        else R.string.screenrecord_camera_turn_on
+                    ),
+                containerColor = neutral,
+                contentColor = if (cameraOn) primary else IosColors.RedText,
+                size = buttonSize,
+                onClick = model.toggleCamera,
+                modifier = buttonModifier,
             )
         }
     }

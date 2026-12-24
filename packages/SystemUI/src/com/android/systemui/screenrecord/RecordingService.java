@@ -16,6 +16,9 @@
 
 package com.android.systemui.screenrecord;
 
+import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_AUDIO_MUTED;
+import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_CAMERA_ON;
+import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_CONTROLS;
 import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_PAUSED;
 import static com.android.systemui.screenrecord.ScreenRecordUxController.EXTRA_STATE;
 import static com.android.systemui.screenrecord.ScreenRecordUxController.INTENT_UPDATE_STATE;
@@ -59,6 +62,7 @@ import com.android.systemui.recordissue.ScreenRecordingStartTimeStore;
 import com.android.systemui.res.R;
 import com.android.systemui.screenrecord.ScreenMediaRecorder.SavedRecording;
 import com.android.systemui.screenrecord.ScreenMediaRecorder.ScreenMediaRecorderListener;
+import com.android.systemui.screenrecord.data.model.ScreenRecordControlState;
 import com.android.systemui.screenrecord.domain.ScreenRecordingPreferenceUtil;
 import com.android.systemui.settings.UserContextProvider;
 import com.android.systemui.statusbar.phone.KeyguardDismissUtil;
@@ -115,6 +119,10 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     static final String ACTION_PAUSE = "com.android.systemui.screenrecord.PAUSE";
     @VisibleForTesting
     static final String ACTION_RESUME = "com.android.systemui.screenrecord.RESUME";
+    private static final String ACTION_SET_AUDIO_MUTED =
+            "com.android.systemui.screenrecord.SET_AUDIO_MUTED";
+    private static final String ACTION_SET_CAMERA_ON =
+            "com.android.systemui.screenrecord.SET_CAMERA_ON";
     private static final String ACTION_SHOW_DIALOG = "com.android.systemui.screenrecord.SHOW_DIALOG";
     protected static final String ACTION_SHARE = "com.android.systemui.screenrecord.SHARE";
     protected static final String ACTION_DELETE = "com.android.systemui.screenrecord.DELETE";
@@ -339,9 +347,13 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
                             && intent.getBooleanExtra(EXTRA_SHOW_FRONT_CAMERA, false)) {
                         stopCameraOverlay();
                         mCameraOverlay = new ScreenRecordCameraOverlay(
-                                mUserContextTracker.getUserContext(), displayId);
+                                mUserContextTracker.getUserContext(),
+                                getApplicationContext(),
+                                displayId,
+                                this::updateControls);
                         mCameraOverlay.show();
                     }
+                    updateControls();
                     if (intent.getBooleanExtra(EXTRA_SHOW_MARKUP, false)) {
                         stopMarkupOverlay();
                         mMarkupOverlay = new ScreenRecordMarkupOverlay(
@@ -370,6 +382,27 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
             case ACTION_PAUSE:
             case ACTION_RESUME:
                 setPaused(ACTION_PAUSE.equals(action));
+                break;
+            case ACTION_SET_AUDIO_MUTED:
+                if (getRecorder() == null) {
+                    stopSelf();
+                    break;
+                }
+                getRecorder().setAudioMuted(intent.getBooleanExtra(EXTRA_AUDIO_MUTED, false));
+                updateControls();
+                break;
+            case ACTION_SET_CAMERA_ON:
+                if (getRecorder() == null) {
+                    stopSelf();
+                    break;
+                }
+                if (mCameraOverlay != null) {
+                    if (intent.getBooleanExtra(EXTRA_CAMERA_ON, false)) {
+                        mCameraOverlay.show();
+                    } else {
+                        mCameraOverlay.hide();
+                    }
+                }
                 break;
             case ACTION_STOP_NOTIF:
             case ACTION_STOP:
@@ -509,6 +542,30 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
         } else {
             Intent intent = new Intent(INTENT_UPDATE_STATE);
             intent.putExtra(EXTRA_PAUSED, paused);
+            intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
+            sendBroadcast(intent, PERMISSION_SELF);
+        }
+    }
+
+    private void updateControls() {
+        if (!supportsPause()) {
+            return;
+        }
+        Boolean audioMuted = mAudioSource == ScreenRecordingAudioSource.NONE
+                ? null : (Boolean) getRecorder().isAudioMuted();
+        Boolean cameraOn = mCameraOverlay == null ? null : (Boolean) mCameraOverlay.isShowing();
+        int userId = mUserContextTracker.getUserContext().getUserId();
+        if (userId == UserHandle.USER_SYSTEM) {
+            mController.updateControlState(new ScreenRecordControlState(audioMuted, cameraOn));
+        } else {
+            Intent intent = new Intent(INTENT_UPDATE_STATE);
+            intent.putExtra(EXTRA_CONTROLS, true);
+            if (audioMuted != null) {
+                intent.putExtra(EXTRA_AUDIO_MUTED, audioMuted.booleanValue());
+            }
+            if (cameraOn != null) {
+                intent.putExtra(EXTRA_CAMERA_ON, cameraOn.booleanValue());
+            }
             intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
             sendBroadcast(intent, PERMISSION_SELF);
         }
@@ -776,9 +833,10 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     }
 
     private void stopCameraOverlay() {
-        if (mCameraOverlay != null) {
-            mCameraOverlay.hide();
+        ScreenRecordCameraOverlay overlay = mCameraOverlay;
+        if (overlay != null) {
             mCameraOverlay = null;
+            overlay.hide();
         }
     }
 
@@ -956,6 +1014,18 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
     public static Intent getSetPausedIntent(Context context, boolean paused) {
         return new Intent(context, RecordingService.class)
                 .setAction(paused ? ACTION_PAUSE : ACTION_RESUME);
+    }
+
+    static Intent getSetAudioMutedIntent(Context context, boolean muted) {
+        return new Intent(context, RecordingService.class)
+                .setAction(ACTION_SET_AUDIO_MUTED)
+                .putExtra(EXTRA_AUDIO_MUTED, muted);
+    }
+
+    static Intent getSetCameraOnIntent(Context context, boolean on) {
+        return new Intent(context, RecordingService.class)
+                .setAction(ACTION_SET_CAMERA_ON)
+                .putExtra(EXTRA_CAMERA_ON, on);
     }
 
     /**
