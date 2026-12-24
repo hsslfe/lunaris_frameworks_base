@@ -1013,7 +1013,8 @@ internal fun IosMinimalChipGlyph(
                     }
                     return false
                 }
-                SystemEventKind.Notification -> return false
+                SystemEventKind.Notification,
+                SystemEventKind.RecentApps -> return false
             }
         }
         is PopupContentModel.Info -> {
