@@ -16355,6 +16355,9 @@ public final class Settings {
          */
         public static final String SLEEP_MODE_AUTO_TIME = "sleep_mode_auto_time";
 
+        /** @hide */
+        public static final String SLEEP_MODE_AUTO_ACTIVE = "sleep_mode_auto_active";
+
         /**
          * Whether to disable Wi-Fi in Sleep Mode
          * @hide
@@ -22737,6 +22740,9 @@ public final class Settings {
         @Readable
         public static final String ZRAM_ENABLED =
                 "zram_enabled";
+
+        /** @hide */
+        public static final String SLEEP_MODE_SAVED_STATE = "sleep_mode_saved_state";
 
         /**
          * Whether the app freezer is enabled on this device.
