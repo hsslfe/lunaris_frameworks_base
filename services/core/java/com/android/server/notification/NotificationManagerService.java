@@ -12885,12 +12885,14 @@ public class NotificationManagerService extends SystemService {
                     denied.addAll(mDeniedAdjustments.get(userId));
                 }
             }
+            @UserIdInt int classificationUserId = userId;
             if (getUserProfiles().isProfileUser(userId, mContext)) {
                 final @UserIdInt int parentId = getUserProfiles().getProfileParentId(userId,
                         mContext);
                 if (mDeniedAdjustments.containsKey(parentId)) {
                     denied.addAll(mDeniedAdjustments.get(parentId));
                 }
+                classificationUserId = parentId;
 
                 // Managed profiles only: if the setting hasn't been explicitly set for this
                 // profile, then also consider KEY_TYPE (classification) denied.
@@ -12898,6 +12900,9 @@ public class NotificationManagerService extends SystemService {
                         && !mClassificationPrefSetByUsers.contains(userId)) {
                     denied.add(KEY_TYPE);
                 }
+            }
+            if (!mClassificationPrefSetByUsers.contains(classificationUserId)) {
+                denied.add(KEY_TYPE);
             }
             return denied;
         }
