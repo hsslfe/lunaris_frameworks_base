@@ -22753,6 +22753,10 @@ public final class Settings {
         @Readable
         public static final String CACHED_APPS_FREEZER_ENABLED = "cached_apps_freezer";
 
+        /** @hide */
+        @Readable
+        public static final String LAUNCH_FREEZER_ENABLED = "launch_freezer_enabled";
+
         /**
          * Configuration flags for smart replies in notifications.
          * This is encoded as a key=value list, separated by commas. Ex:

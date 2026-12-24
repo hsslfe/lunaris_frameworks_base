@@ -991,10 +991,7 @@ public class ActivityManagerService extends IActivityManager.Stub
         final int pid = app.getPid();
         synchronized (mPidsSelfLocked) {
             mPidsSelfLocked.doAddInternal(pid, app);
-            ProcessFreezerManager freezer = ProcessFreezerManager.getInstance();
-            if (freezer != null && freezer.useFreezerManager()) {
-                freezer.addPidLocked(app);
-            }
+            ProcessFreezerManager.getInstance().addPidLocked(app);
         }
         synchronized (sActiveProcessInfoSelfLocked) {
             if (app.processInfo != null) {
@@ -1017,9 +1014,11 @@ public class ActivityManagerService extends IActivityManager.Stub
         synchronized (mPidsSelfLocked) {
             removed = mPidsSelfLocked.doRemoveInternal(pid, app);
             ProcessFreezerManager freezer = ProcessFreezerManager.getInstance();
-            if (freezer != null && freezer.useFreezerManager()) {
-                freezer.removePidLocked(pid, app);
-                freezer.startUnfreeze(app.processName, ProcessFreezerManager.REMOVE_PROCESS_UNFREEZE);
+            freezer.removePidLocked(pid, app);
+            if (freezer.hasActiveState() && freezer.isMainProcess(app.processName)
+                    && app.info != null) {
+                freezer.startUnfreeze(app.info.packageName,
+                        ProcessFreezerManager.REMOVE_PROCESS_UNFREEZE);
             }
         }
         if (removed) {
@@ -5446,7 +5445,8 @@ public class ActivityManagerService extends IActivityManager.Stub
         showMteOverrideNotificationIfActive();
 
         t.traceEnd();
-        ProcessFreezerManager.getInstance().init(mFreezer);
+        ProcessFreezerManager.getInstance().init(mContext, mFreezer,
+                mCachedAppOptimizer.mFreezerLock);
     }
 
     private void showConsoleNotificationIfActive() {

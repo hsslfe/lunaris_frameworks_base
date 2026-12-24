@@ -3103,7 +3103,7 @@ public class WindowManagerService extends IWindowManager.Stub
             @Nullable SurfaceControl.Transaction postDrawTransaction, int seqId) {
         //unfreeze process if the first frame appeared
         ProcessFreezerManager freezer = ProcessFreezerManager.getInstance();
-        if (freezer != null && freezer.useFreezerManager()) {
+        if (freezer != null && freezer.hasActiveState()) {
             freezer.startUnfreeze(session.mPackageName, ProcessFreezerManager.COMPLETE_LAUNCH_UNFREEZE);
         }
 
