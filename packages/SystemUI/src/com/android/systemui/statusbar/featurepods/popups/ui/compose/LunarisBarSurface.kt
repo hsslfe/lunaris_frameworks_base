@@ -187,7 +187,8 @@ internal fun LunarisBarSurface(
         else if (mini) colors.miniSurface else colors.surface
     // Resolve the custom color at the drawing surface, after activity palette overrides.
     val customOutline = settings.outlineColor
-    val outlineColor = if (customOutline != 0) Color(customOutline) else colors.outline
+    val outlineColor = if (customOutline != 0) Color(customOutline)
+        else syncedMusicPalette(mini)?.theme?.outline ?: colors.outline
     // Idle borders keep their independent width and visibility settings.
     val restingOutline = if (customOutline != 0) outlineColor else surfaceColor
     val foreground = if (mini) colors.miniContent else colors.content
