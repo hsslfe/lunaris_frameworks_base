@@ -29,6 +29,16 @@ class BackArrowWaveTest {
     }
 
     @Test
+    fun monetUsesTheThemeAccentAndPreservesWaveDimensions() {
+        val monet = wave.copy(indicatorColor = null, monetIndicator = true)
+        for (value in listOf(monet, monet.copy(waveHeight = 125, waveWidth = 75))) {
+            assertEquals(value, ArrowOptions.parse(value.encode()))
+            val custom = value.copy(monetIndicator = false, indicatorColor = Color.WHITE)
+            assertTrue(render(custom).sameAs(render(value)))
+        }
+    }
+
+    @Test
     fun independentAxesAndArrowSize() {
         val narrow = render(wave.copy(waveWidth = 50))
         val wide = render(wave.copy(waveWidth = 180))

@@ -72,7 +72,7 @@ class BackArrowRenderer {
 
     fun configure(options: ArrowOptions, accent: Int, showBackground: Boolean) {
         setGeometry(options)
-        indicatorColor = options.indicatorColor
+        indicatorColor = if (options.monetIndicator) accent else options.indicatorColor
         background = showBackground
         rimEnabled = showBackground && options.rim != Rim.OFF
         rimColor = options.color ?: accent
