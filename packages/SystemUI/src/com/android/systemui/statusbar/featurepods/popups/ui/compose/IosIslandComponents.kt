@@ -832,6 +832,7 @@ internal fun IosMinimalChipGlyph(
             return false
         }
         PopupContentModel.None -> {
+            if (viewModel.sourceNotificationKey != null) return false
             if (viewModel.chipId == PopupChipId.ShareScreenPrivacyIndicator) {
                 IosScreenMirroringGlyph(color = IosColors.Blue, size = size, modifier = modifier)
             } else {
