@@ -182,15 +182,17 @@ data class ArrowOptions(
     val indicatorColor: Int? = null,
     val waveHeight: Int = 100,
     val waveWidth: Int = 100,
+    val monetIndicator: Boolean = false,
 ) {
     fun encode(): String {
         // Preserve the original seven fields byte-for-byte for Automatic.
         val base = listOf(style.id, tint.id, size, rim.name, color ?: "accent", width, speed)
             .joinToString(":")
+        val indicator = if (monetIndicator) "monet" else indicatorColor?.toString()
         if (waveHeight != 100 || waveWidth != 100) {
-            return "$base:${indicatorColor ?: "auto"}:$waveHeight:$waveWidth"
+            return "$base:${indicator ?: "auto"}:$waveHeight:$waveWidth"
         }
-        return if (indicatorColor == null) base else "$base:$indicatorColor"
+        return if (indicator == null) base else "$base:$indicator"
     }
 
     companion object {
@@ -210,6 +212,7 @@ data class ArrowOptions(
                 indicatorColor = fields.getOrNull(7)?.toIntOrNull()?.or(Color.BLACK),
                 waveHeight = wavePercent(8),
                 waveWidth = wavePercent(9),
+                monetIndicator = fields.getOrNull(7) == "monet",
             )
         }
     }
