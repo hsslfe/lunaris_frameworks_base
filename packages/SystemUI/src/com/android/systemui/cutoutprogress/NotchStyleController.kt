@@ -51,6 +51,7 @@ import com.android.systemui.shared.system.TaskStackChangeListener
 import com.android.systemui.shared.system.TaskStackChangeListeners
 import com.android.systemui.statusbar.CommandQueue
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.notification.stack.MistDropStatusBar
 import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.statusbar.policy.ConfigurationController
 import javax.inject.Inject
@@ -139,7 +140,7 @@ class NotchStyleController @Inject constructor(
     private val wm = context.getSystemService(WindowManager::class.java)!!
     private val cameras by lazy { context.getSystemService(CameraManager::class.java) }
     private val resolver = context.contentResolver
-    private val view by lazy { NotchStyleView(context) }
+    private val view by lazy { NotchStyleView(context).also { MistDropStatusBar.follow(it) } }
 
     private fun publishVisibility() {
         val alpha = when {

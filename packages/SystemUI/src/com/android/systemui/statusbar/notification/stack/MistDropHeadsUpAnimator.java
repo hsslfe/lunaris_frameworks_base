@@ -65,6 +65,8 @@ final class MistDropHeadsUpAnimator {
     static final String KEY_CUSTOM_X = "lunaris_heads_up_drop_custom_x";
     static final String KEY_OFFSET_Y = "lunaris_heads_up_drop_offset_y";
     static final String KEY_EXIT = "lunaris_heads_up_drop_exit";
+    static final String KEY_HIDE_ENTER = "lunaris_heads_up_drop_hide_enter";
+    static final String KEY_HIDE_EXIT = "lunaris_heads_up_drop_hide_exit";
     static final String KEY_SPEED = "lunaris_heads_up_drop_speed";
     static final String KEY_STYLE = "lunaris_heads_up_drop_style";
     private static final String KEY_DYNAMIC_BAR = "ax_dynamic_bar_enabled";
@@ -154,7 +156,8 @@ final class MistDropHeadsUpAnimator {
     private final ArgbEvaluator mArgb = new ArgbEvaluator();
 
     private static final String[] KEYS = {
-            KEY_ENABLED, KEY_ORIGIN, KEY_CUSTOM_X, KEY_OFFSET_Y, KEY_EXIT, KEY_SPEED, KEY_STYLE
+            KEY_ENABLED, KEY_ORIGIN, KEY_CUSTOM_X, KEY_OFFSET_Y, KEY_EXIT, KEY_SPEED, KEY_STYLE,
+            KEY_HIDE_ENTER, KEY_HIDE_EXIT
     };
 
     private boolean mEnabled;
@@ -162,6 +165,8 @@ final class MistDropHeadsUpAnimator {
     private int mCustomX;
     private float mOffsetY;
     private boolean mExitEnabled;
+    private boolean mHideEnter;
+    private boolean mHideExit;
     private float mSpeed;
     private int mStyle;
 
@@ -190,6 +195,9 @@ final class MistDropHeadsUpAnimator {
                 @Override
                 public void onViewDetachedFromWindow(View v) {
                     stopObserving();
+                    for (int i = mRuns.size() - 1; i >= 0; i--) {
+                        mRuns.valueAt(i).releaseBar();
+                    }
                 }
             });
             if (host.isAttachedToWindow()) {
@@ -221,6 +229,8 @@ final class MistDropHeadsUpAnimator {
         mOrigin = readSecure(cr, KEY_ORIGIN, ORIGIN_AUTO);
         mCustomX = MathUtils.constrain(readSecure(cr, KEY_CUSTOM_X, 50), 0, 100);
         mOffsetY = MathUtils.constrain(readSecure(cr, KEY_OFFSET_Y, 0), -20, 40) * mDensity;
+        mHideEnter = readSecure(cr, KEY_HIDE_ENTER, 1) != 0;
+        mHideExit = readSecure(cr, KEY_HIDE_EXIT, 1) != 0;
         mExitEnabled = readSecure(cr, KEY_EXIT, 1) != 0;
         mSpeed = MathUtils.constrain(readSecure(cr, KEY_SPEED, DEFAULT_SPEED),
                 MIN_SPEED, MAX_SPEED) / 100f;
@@ -470,12 +480,16 @@ final class MistDropHeadsUpAnimator {
         boolean satSpawned;
         boolean finished;
         boolean endPending;
-        boolean statusBarTouched;
+        private MistDropStatusBar.Fade barFade;
 
         Run(ExpandableView view, View root, boolean appear) {
             this.view = view;
             this.root = root;
             this.appear = appear;
+            if ((appear ? mHideEnter : mHideExit) && root.getDisplay() != null
+                    && root.getDisplay().getDisplayId() == android.view.Display.DEFAULT_DISPLAY) {
+                barFade = new MistDropStatusBar.Fade();
+            }
             this.style = mStyle;
             this.drawable = new DropDrawable(mDensity, isNight(), style);
         }
@@ -567,9 +581,7 @@ final class MistDropHeadsUpAnimator {
             view.setAnimationMatrix(null);
             view.setRenderEffect(null);
             view.setTransitionAlpha(1f);
-            if (statusBarTouched) {
-                MistDropStatusBar.setAlpha(1f);
-            }
+            releaseBar();
             if (onEnd != null) {
                 onEnd.run();
             }
@@ -590,8 +602,14 @@ final class MistDropHeadsUpAnimator {
         }
 
         private void setStatusBarAlpha(float alpha) {
-            statusBarTouched = true;
-            MistDropStatusBar.setAlpha(alpha);
+            if (barFade != null) barFade.setAlpha(alpha);
+        }
+
+        private void releaseBar() {
+            if (barFade != null) {
+                barFade.release();
+                barFade = null;
+            }
         }
 
         private void appearFrame(float t) {
@@ -731,6 +749,11 @@ final class MistDropHeadsUpAnimator {
             DropDrawable d = drawable;
             Origin o = origin;
             RectF s = startBounds;
+
+            // Clear the cutout as the return seed forms and restore it after absorption.
+            setStatusBarAlpha(Math.max(1f - progress(t, D_SEED_IN_START, D_SHRINK_END,
+                    Interpolators.FAST_OUT_SLOW_IN),
+                    progress(t, D_SEED_OUT_START, DISAPPEAR_TOTAL, Interpolators.LINEAR_OUT_SLOW_IN)));
 
             float seedIn = progress(t, D_SEED_IN_START, D_SEED_IN_END,
                     Interpolators.FAST_OUT_SLOW_IN);

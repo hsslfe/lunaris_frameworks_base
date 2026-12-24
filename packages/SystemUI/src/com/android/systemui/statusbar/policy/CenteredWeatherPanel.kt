@@ -9,6 +9,7 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.widget.TextView
 import com.android.systemui.cutoutprogress.NotchDecorationVisibility
+import com.android.systemui.statusbar.notification.stack.MistDropStatusBar
 import com.android.systemui.res.R
 import kotlin.math.roundToInt
 
@@ -25,6 +26,7 @@ internal class CenteredWeatherPanel(private val root: View) {
         isClickable = false
         isFocusable = false
         visibility = View.GONE
+        MistDropStatusBar.follow(this)
     }
     private var params: LayoutParams? = null
     private val location = IntArray(2)
