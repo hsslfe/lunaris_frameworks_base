@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.android.systemui.Dependency
+import com.android.systemui.keyguard.WakefulnessLifecycle
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.flashlight.ui.compose.FlashlightPopup
 import com.android.systemui.statusbar.featurepods.media.ui.compose.LyricsCard
@@ -92,6 +95,34 @@ fun StatusBarPopup(
     stackedChips: List<PopupChipModel.Shown> = emptyList(),
 ) {
     val settings = LocalLunarisBarState.current.settings
+    if ((viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Unlock) {
+        // The host retains the popup for its exit spring. Sleep can suspend that spring
+        // and resume a stale window on top of the next lockscreen. Dispose its composition
+        // instead, including when the popup was already closing at sleep entry.
+        val request = viewModel.autoPopupRequest
+        val lifecycle = remember { Dependency.get(WakefulnessLifecycle::class.java) }
+        var expired by remember(request) { mutableStateOf(false) }
+        DisposableEffect(lifecycle, request) {
+            val observer = object : WakefulnessLifecycle.Observer {
+                override fun onStartedGoingToSleep() {
+                    expired = true
+                }
+            }
+            lifecycle.addObserver(observer)
+            if (lifecycle.wakefulness == WakefulnessLifecycle.WAKEFULNESS_GOING_TO_SLEEP ||
+                lifecycle.wakefulness == WakefulnessLifecycle.WAKEFULNESS_ASLEEP
+            ) {
+                expired = true
+            }
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+        if (expired) {
+            LaunchedEffect(request, isVisible) {
+                if (isVisible) viewModel.hidePopup() else onHidden()
+            }
+            return
+        }
+    }
     val incomingMusic = viewModel.popupContent is PopupContentModel.Media
     // Keep music's extra pre-sizing window, but bring ordinary paging closer
     // to the same relaxed rhythm without premeasuring any other card.
