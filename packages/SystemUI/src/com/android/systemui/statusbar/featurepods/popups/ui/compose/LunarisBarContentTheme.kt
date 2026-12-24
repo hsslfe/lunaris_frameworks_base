@@ -41,7 +41,11 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentMo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class MusicPalette(val artwork: Drawable, val colors: Pair<Color, Color>?)
+internal data class MusicPalette(
+    val artwork: Drawable,
+    val colors: Pair<Color, Color>?,
+    val theme: LunarisBarColors,
+)
 
 internal val LocalMusicPalette = compositionLocalOf<MusicPalette?> { null }
 
@@ -50,10 +54,11 @@ internal fun rememberMusicPalette(chips: List<PopupChipModel.Shown>): MusicPalet
     val colors = LocalLunarisBarColors.current
     val settings = LocalLunarisBarState.current.settings
     if (!settings.enabled(barEffectKey(true, colors.dark, "sync_music"), false)) return null
-    val media = chips.firstNotNullOfOrNull { it.popupContent as? PopupContentModel.Media }
-    val artwork = (media?.model?.artworkIcon as? Icon.Loaded)?.drawable ?: return null
+    val media = chips.firstNotNullOfOrNull { it.popupContent as? PopupContentModel.Media } ?: return null
+    val artwork = (media.model.artworkIcon as? Icon.Loaded)?.drawable ?: return null
     val palette = rememberArtworkPalette(artwork)
-    return remember(artwork, palette) { MusicPalette(artwork, palette) }
+    val theme = rememberContentTheme(media, null, palette?.first).colors
+    return remember(artwork, palette, theme) { MusicPalette(artwork, palette, theme) }
 }
 
 @Composable
@@ -87,17 +92,33 @@ internal fun LunarisBarContentTheme(
     chipId: PopupChipId? = null,
     content: @Composable () -> Unit,
 ) {
-    val state = LocalLunarisBarState.current
-    val inherited = LocalLunarisBarColors.current
-    val card = (model as? PopupContentModel.Utility)?.card
     val media = (model as? PopupContentModel.Media)?.model
-    val hasMedia = media != null
-    val feature = model.lunarisBarFeature(chipId)?.let { "feature_$it" }
     val artwork = (media?.artworkIcon as? Icon.Loaded)?.drawable
     val shared = LocalMusicPalette.current
     val artworkPalette = if (shared != null && shared.artwork === artwork) shared.colors
         else rememberArtworkPalette(artwork)
-    val artworkColor = artworkPalette?.first
+    val resolved = rememberContentTheme(model, chipId, artworkPalette?.first)
+    CompositionLocalProvider(
+        LocalLunarisBarState provides resolved.state,
+        LocalLunarisBarColors provides resolved.colors,
+        LocalBarEffectsArtwork provides artworkPalette,
+        LocalBarEffectsActivity provides model,
+    ) {
+        MaterialTheme(colorScheme = resolved.colorScheme, content = content)
+    }
+}
+
+@Composable
+private fun rememberContentTheme(
+    model: PopupContentModel,
+    chipId: PopupChipId?,
+    artworkColor: Color?,
+): ResolvedContentTheme {
+    val state = LocalLunarisBarState.current
+    val inherited = LocalLunarisBarColors.current
+    val card = (model as? PopupContentModel.Utility)?.card
+    val hasMedia = model is PopupContentModel.Media
+    val feature = model.lunarisBarFeature(chipId)?.let { "feature_$it" }
     val baseColorScheme = MaterialTheme.colorScheme
     val dynamicSchemes =
         LocalLunarisBarDynamicSchemes.current
@@ -447,14 +468,7 @@ internal fun LunarisBarContentTheme(
             val resolvedState = if (settings === state.settings) state else state.copy(settings = settings)
             ResolvedContentTheme(resolvedState, colors, scheme)
         }
-    CompositionLocalProvider(
-        LocalLunarisBarState provides resolved.state,
-        LocalLunarisBarColors provides resolved.colors,
-        LocalBarEffectsArtwork provides artworkPalette,
-        LocalBarEffectsActivity provides model,
-    ) {
-        MaterialTheme(colorScheme = resolved.colorScheme, content = content)
-    }
+    return resolved
 }
 
 internal fun PopupContentModel.lunarisBarFeature(chipId: PopupChipId? = null): String? =

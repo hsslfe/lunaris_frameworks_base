@@ -107,14 +107,18 @@ internal data class BarEffects(
 )
 
 @Composable
+internal fun syncedMusicPalette(mini: Boolean): MusicPalette? {
+    if (!mini || LocalBarEffectsActivity.current is PopupContentModel.Media) return null
+    return LocalMusicPalette.current?.takeIf { it.colors != null }
+}
+
+@Composable
 internal fun rememberBarEffects(
     settings: LunarisBarSettings,
     mini: Boolean,
     colors: LunarisBarColors,
 ): BarEffects {
-    val music = if (mini) LocalMusicPalette.current?.colors else null
-    val syncMusic = music != null
-    val artwork = music ?: LocalBarEffectsArtwork.current
+    val artwork = LocalBarEffectsArtwork.current
     val activity = LocalBarEffectsActivity.current
     val expandedMusic = !mini && activity is PopupContentModel.Media
     val dark = colors.dark
@@ -128,7 +132,12 @@ internal fun rememberBarEffects(
     }
     val primary = artwork?.first ?: colors.accent
     val secondary = artwork?.second ?: lerp(primary, Color(0xFF646478), 0.40f)
-    val activityColor = when (activity) {
+    // Substitute only the music pill's color inputs. Backgrounds stay local.
+    val music = syncedMusicPalette(mini)
+    val effectArtwork = music?.colors ?: artwork
+    val effectPrimary = effectArtwork?.first ?: primary
+    val effectAccent = music?.theme?.accent ?: colors.accent
+    val activityColor = music?.colors?.first ?: when (activity) {
         is PopupContentModel.SystemEvent -> when (activity.kind) {
             SystemEventKind.Charging, SystemEventKind.Call -> Color(0xFF53D889)
             SystemEventKind.Hotspot, SystemEventKind.Bluetooth, SystemEventKind.Vpn -> Color(0xFF6AAEFF)
@@ -140,24 +149,22 @@ internal fun rememberBarEffects(
         is PopupContentModel.Alarm, is PopupContentModel.Stopwatch -> Color(0xFFFFB45D)
         else -> primary
     }
-    val activityOutline = !syncMusic && flag("outline_activity_colors")
-    val automaticOutline = syncMusic || flag("outline_auto") || activityOutline
-    val outlinePrimary = if (activityOutline) activityColor else primary
-    val outlineSecondary = when {
-        syncMusic && primary == secondary -> lerp(primary, if (dark) Color.White else Color.Black, 0.35f)
-        activityOutline && artwork == null -> lerp(activityColor, Color.White, 0.35f)
-        else -> secondary
-    }
+    val activityOutline = flag("outline_activity_colors")
+    val automaticOutline = flag("outline_auto") || activityOutline
+    val outlinePrimary = if (activityOutline) activityColor else effectPrimary
+    val outlineSecondary = if (activityOutline && effectArtwork == null)
+        lerp(activityColor, Color.White, 0.35f) else effectArtwork?.second ?: secondary
     // New per-layer keys fall back to the old shared profile, never to each other.
     fun glowFlag(layer: String, name: String) = flag("${layer}_glow_$name", flag("glow_$name"))
     fun glowNumber(layer: String, name: String, fallback: Int, max: Int) =
         number("${layer}_glow_$name", number("glow_$name", fallback, max), max)
     fun layerGlowColor(layer: String): Color = when {
         glowFlag(layer, "activity_colors") -> activityColor
-        glowFlag(layer, "auto") -> primary
-        else -> tint("${layer}_glow_color", tint("glow_color", colors.accent))
+        glowFlag(layer, "auto") -> effectPrimary
+        else -> tint("${layer}_glow_color", tint("glow_color", effectAccent))
     }
-    val inheritedOutline = if (settings.outlineColor != 0) Color(settings.outlineColor) else colors.outline
+    val inheritedOutline = if (settings.outlineColor != 0) Color(settings.outlineColor)
+        else music?.theme?.outline ?: colors.outline
     return BarEffects(
         backgroundStyle = resolveBarBackgroundStyle(number("background_style", 0, 6)),
         backgroundStart = tint("background_start", Color(0xFF375C73)),
@@ -166,7 +173,7 @@ internal fun rememberBarEffects(
         backgroundMiddle = if (flag("background_three_colors")) tint("background_middle", Color(0xFF705080)) else null,
         backgroundGradientType = number("background_gradient_type", 0, 2),
         gradientStrength = number("gradient_strength", 65, 100) / 100f,
-        outlineStyle = if (syncMusic) 3 else resolveBarOutlineStyle(number("outline_style", 0, 6)),
+        outlineStyle = resolveBarOutlineStyle(number("outline_style", 0, 6)),
         outlineStart = if (automaticOutline) outlinePrimary else tint("outline_start", inheritedOutline),
         outlineEnd = if (automaticOutline) outlineSecondary else tint("outline_end", Color(0xFF8A83C7)),
         outlineWidth = number("outline_width", (settings.outlineWidth * 10).toInt(), 30) / 10f,
@@ -176,18 +183,18 @@ internal fun rememberBarEffects(
         outlineGradientType = number("outline_gradient_type", 0, 2),
         outlineAnimated = flag("outline_animated"),
         outlineSpeed = number("outline_speed", 5, 10).coerceAtLeast(1),
-        glowFollowsOutline = syncMusic || glowFlag("outer", "follows_outline"),
-        innerGlowFollowsOutline = syncMusic || glowFlag("inner", "follows_outline"),
+        glowFollowsOutline = glowFlag("outer", "follows_outline"),
+        innerGlowFollowsOutline = glowFlag("inner", "follows_outline"),
         innerGlow = flag("inner_glow") && !(expandedMusic && flag("inner_glow_disable_music")),
-        outerGlow = syncMusic || (flag("outer_glow") && !(expandedMusic && flag("outer_glow_disable_music"))),
-        outerGlowTarget = if (mini && !syncMusic) number("outer_glow_target", 3, 3) else 3,
+        outerGlow = flag("outer_glow") && !(expandedMusic && flag("outer_glow_disable_music")),
+        outerGlowTarget = if (mini) number("outer_glow_target", 3, 3) else 3,
         glowColor = layerGlowColor("outer"),
         glowStrength = glowNumber("outer", "strength", 45, 100) / 100f,
         glowRadius = glowNumber("outer", "radius", 8, 24),
         innerGlowColor = layerGlowColor("inner"),
         innerGlowStrength = glowNumber("inner", "strength", 45, 100) / 100f,
         innerGlowRadius = glowNumber("inner", "radius", 8, 24),
-        progressColor = if (automaticOutline) outlinePrimary else tint("progress_color", colors.accent),
+        progressColor = if (automaticOutline) outlinePrimary else tint("progress_color", effectAccent),
         trackColor = tint("track_color", Color(0xFF404040)),
         reverseProgress = flag("progress_reverse"),
         animateProgress = flag("progress_animate", true),
