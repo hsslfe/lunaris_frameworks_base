@@ -343,9 +343,6 @@ constructor(
         }
     }
 
-    private fun shouldShowPressRipple(): Boolean =
-        !statusBarStateController.isDozing && UdfpsThemes.isDefaultIcon(sysuiContext)
-
     private fun showPressRipple() {
         updateSensorLocation()
         fingerprintSensorLocation?.let {
@@ -416,7 +413,7 @@ constructor(
                 // only show dwell ripple for device entry
                 if (keyguardUpdateMonitor.isFingerprintDetectionRunning &&
                         udfpsController?.isAnimationEnabled() == false) {
-                    if (shouldShowPressRipple()) showPressRipple() else showDwellRipple()
+                    if (statusBarStateController.isDozing) showDwellRipple() else showPressRipple()
                 }
             }
 
