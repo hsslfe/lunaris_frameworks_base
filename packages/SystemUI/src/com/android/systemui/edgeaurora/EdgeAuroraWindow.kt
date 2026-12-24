@@ -229,10 +229,6 @@ internal class EdgeAuroraWindow(
                     .scaleY((anchor.height() / box.height).coerceIn(.01f, 1f))
                     .setDuration(280)
                     .setInterpolator(closeInterpolator)
-                    .setUpdateListener {
-                        box.invalidate()
-                        surface?.requestLayout()
-                    }
                     .withEndAction {
                         mainHandler.post { if (closingCard === box) removeClosingCard() }
                     }
@@ -508,16 +504,12 @@ internal class EdgeAuroraWindow(
                 addView(body)
             }
         scrollBody = scroller
-        val available = max(px(120), (surface.safe.height() * .55f).toInt())
-        body.measure(
-            View.MeasureSpec.makeMeasureSpec(px(280), View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-        )
+        // positionCard measures the body at its actual width and caps it to the safe area.
         box.addView(
             scroller,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                min(available, max(px(60), body.measuredHeight)),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
         )
         if (
@@ -575,6 +567,8 @@ internal class EdgeAuroraWindow(
                     box.scaleX = (anchor.width() / box.width).coerceIn(.01f, 1f)
                     box.scaleY = (anchor.height() / box.height).coerceIn(.01f, 1f)
                 }
+                // Property animations schedule traversal for the transformed touch region.
+                // Keep the measured hierarchy and its display lists intact during the reveal.
                 box.animate()
                     .alpha(1f)
                     .translationX(0f)
@@ -583,10 +577,6 @@ internal class EdgeAuroraWindow(
                     .scaleY(1f)
                     .setDuration(360)
                     .setInterpolator(openInterpolator)
-                    .setUpdateListener {
-                        box.invalidate()
-                        surface.requestLayout()
-                    }
                     .start()
             }
         }
@@ -1134,6 +1124,9 @@ internal class EdgeAuroraWindow(
         private var dragged: Profile? = null
         private var backRegistered = false
         private val onBack = OnBackInvokedCallback { closePanel(true) }
+        private val touchBounds = Rect()
+        private val panelBounds = RectF()
+        private var rebuildDeferred = false
         private val rebuild = Runnable { rebuildTargetsNow() }
         private val hold = Runnable {
             held
@@ -1332,6 +1325,7 @@ internal class EdgeAuroraWindow(
             touching = false
             mainHandler.removeCallbacks(hold)
             mainHandler.removeCallbacks(rebuild)
+            rebuildDeferred = false
             held = null
             moving = false
             moveChanged = false
@@ -1446,7 +1440,10 @@ internal class EdgeAuroraWindow(
         }
 
         private fun rebuildTargetsNow() {
-            if (!isAttachedToWindow || root !== this || held != null || bubbleTouching) return
+            if (!isAttachedToWindow || root !== this) return
+            // Never replace the view receiving a gesture. Replay real updates on release.
+            rebuildDeferred = held != null || bubbleTouching
+            if (rebuildDeferred) return
             val previous = targets.toList()
             targets.clear()
             hits.clear()
@@ -1544,6 +1541,16 @@ internal class EdgeAuroraWindow(
             refreshCard()
         }
 
+        private fun finishGlowTouch() {
+            val needsRebuild = moveChanged || rebuildDeferred
+            held = null
+            moving = false
+            moveChanged = false
+            dragged = null
+            tapCandidate = false
+            if (needsRebuild) rebuildTargets()
+        }
+
         private fun onGlowTouch(view: View, payload: AuroraPayload, event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -1600,22 +1607,12 @@ internal class EdgeAuroraWindow(
                             max(abs(dx), abs(dy)) <= touchSlop
                     )
                         view.performClick()
-                    held = null
-                    moving = false
-                    moveChanged = false
-                    dragged = null
-                    tapCandidate = false
-                    rebuildTargets()
+                    finishGlowTouch()
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     mainHandler.removeCallbacks(hold)
-                    held = null
-                    moving = false
-                    moveChanged = false
-                    dragged = null
-                    tapCandidate = false
-                    rebuildTargets()
+                    finishGlowTouch()
                     invalidate()
                     return true
                 }
@@ -1724,9 +1721,9 @@ internal class EdgeAuroraWindow(
                                 }
                             }
                         }
+                        if (dragging || rebuildDeferred) rebuildTargets()
                         dragging = false
                         bubbleZone = 0
-                        rebuildTargets()
                         true
                     }
                     else -> true
@@ -1820,21 +1817,20 @@ internal class EdgeAuroraWindow(
             else {
                 hits.values.forEach { info.touchableRegion.op(it, Region.Op.UNION) }
                 targets.forEach { view ->
-                    info.touchableRegion.op(
-                        Rect(
-                            view.x.toInt(),
-                            view.y.toInt(),
-                            (view.x + view.width).toInt(),
-                            (view.y + view.height).toInt(),
-                        ),
-                        Region.Op.UNION,
+                    touchBounds.set(
+                        view.x.toInt(),
+                        view.y.toInt(),
+                        (view.x + view.width).toInt(),
+                        (view.y + view.height).toInt(),
                     )
+                    info.touchableRegion.op(touchBounds, Region.Op.UNION)
                 }
                 (card ?: closingCard)?.let { box ->
-                    val bounds = RectF(0f, 0f, box.width.toFloat(), box.height.toFloat())
-                    box.matrix.mapRect(bounds)
-                    bounds.offset(box.left.toFloat(), box.top.toFloat())
-                    info.touchableRegion.op(Rect().also { bounds.roundOut(it) }, Region.Op.UNION)
+                    panelBounds.set(0f, 0f, box.width.toFloat(), box.height.toFloat())
+                    box.matrix.mapRect(panelBounds)
+                    panelBounds.offset(box.left.toFloat(), box.top.toFloat())
+                    panelBounds.roundOut(touchBounds)
+                    info.touchableRegion.op(touchBounds, Region.Op.UNION)
                 }
             }
         }
