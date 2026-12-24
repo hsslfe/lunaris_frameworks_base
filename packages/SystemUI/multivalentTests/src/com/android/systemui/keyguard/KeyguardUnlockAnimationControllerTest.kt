@@ -180,6 +180,7 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
                     powerManager,
                     wallpaperManager,
                     wakefulnessLifecycle,
+                    android.os.Handler(android.os.Looper.getMainLooper()),
                 ) {
                 override fun shouldPerformSmartspaceTransition(): Boolean =
                     shouldPerformSmartspaceTransition

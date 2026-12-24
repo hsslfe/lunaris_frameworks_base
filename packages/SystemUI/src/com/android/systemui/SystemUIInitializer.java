@@ -89,6 +89,7 @@ public abstract class SystemUIInitializer {
             // components that shouldn't be run in the test environment
             builder = prepareSysUIComponentBuilder(builder, mWMComponent)
                     .setShell(mWMComponent.getShell())
+                    .setShellAnimationHandler(mWMComponent.getShellAnimationHandler())
                     .setPip(mWMComponent.getPip())
                     .setSplitScreen(mWMComponent.getSplitScreen())
                     .setOneHanded(mWMComponent.getOneHanded())
@@ -112,6 +113,7 @@ public abstract class SystemUIInitializer {
             // is separating this logic into newly creating SystemUITestsFactory.
             builder = prepareSysUIComponentBuilder(builder, mWMComponent)
                     .setShell(new ShellInterface() {})
+                    .setShellAnimationHandler(Handler.createAsync(android.os.Looper.getMainLooper()))
                     .setPip(Optional.ofNullable(null))
                     .setSplitScreen(Optional.ofNullable(null))
                     .setOneHanded(Optional.ofNullable(null))

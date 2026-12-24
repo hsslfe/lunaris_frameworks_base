@@ -16,6 +16,8 @@
 
 package com.android.systemui.dagger;
 
+import android.os.Handler;
+
 import com.android.systemui.BootCompleteCacheImpl;
 import com.android.systemui.CoreStartable;
 import com.android.systemui.Dependency;
@@ -51,6 +53,7 @@ import com.android.wm.shell.onehanded.OneHanded;
 import com.android.wm.shell.pip.Pip;
 import com.android.wm.shell.recents.RecentTasks;
 import com.android.wm.shell.shared.ShellTransitions;
+import com.android.wm.shell.shared.annotations.ShellAnimationThread;
 import com.android.wm.shell.splitscreen.SplitScreen;
 import com.android.wm.shell.startingsurface.StartingSurface;
 import com.android.wm.shell.sysui.ShellInterface;
@@ -96,6 +99,9 @@ public interface SysUIComponent {
     interface Builder {
         @BindsInstance
         Builder setShell(ShellInterface s);
+
+        @BindsInstance
+        Builder setShellAnimationHandler(@ShellAnimationThread Handler handler);
 
         @BindsInstance
         Builder setPip(Optional<Pip> p);

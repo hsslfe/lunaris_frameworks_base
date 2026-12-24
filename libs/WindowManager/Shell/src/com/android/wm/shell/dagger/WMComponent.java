@@ -16,6 +16,7 @@
 
 package com.android.wm.shell.dagger;
 
+import android.os.Handler;
 import android.os.HandlerThread;
 
 import androidx.annotation.Nullable;
@@ -31,6 +32,7 @@ import com.android.wm.shell.onehanded.OneHanded;
 import com.android.wm.shell.pip.Pip;
 import com.android.wm.shell.recents.RecentTasks;
 import com.android.wm.shell.shared.ShellTransitions;
+import com.android.wm.shell.shared.annotations.ShellAnimationThread;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
 import com.android.wm.shell.splitscreen.SplitScreen;
 import com.android.wm.shell.startingsurface.StartingSurface;
@@ -78,6 +80,9 @@ public interface WMComponent {
 
     @WMSingleton
     ShellInterface getShell();
+
+    @ShellAnimationThread
+    Handler getShellAnimationHandler();
 
     @WMSingleton
     Optional<OneHanded> getOneHanded();
