@@ -987,6 +987,13 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
         return isWakeAndUnlock() || mMode == MODE_UNLOCK_COLLAPSING;
     }
 
+    /** An interactive fingerprint dismissal, excluding credentials and wake-and-unlock. */
+    public boolean isFingerprintUnlockFromKeyguard() {
+        return mMode == MODE_UNLOCK_COLLAPSING
+                && mBiometricType == BiometricSourceType.FINGERPRINT
+                && !mKeyguardStateController.isOccluded();
+    }
+
     /**
      * Successful authentication with fingerprint, face, or iris when the lockscreen fades away
      */

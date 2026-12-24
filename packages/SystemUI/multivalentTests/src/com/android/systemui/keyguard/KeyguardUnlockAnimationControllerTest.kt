@@ -678,6 +678,33 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
     }
 
     @Test
+    fun awakeFingerprintStartsWallpaperWithPlayback() {
+        whenever(biometricUnlockController.isFingerprintUnlockFromKeyguard).thenReturn(true)
+        keyguardUnlockAnimationController.unlockToLauncherWithInWindowAnimations()
+        verify(launcherUnlockAnimationController).playUnlockAnimation(
+            eq(true), org.mockito.Mockito.anyLong(), org.mockito.Mockito.anyLong()
+        )
+    }
+
+    @Test
+    fun credentialStillWaitsForWorkspace() {
+        keyguardUnlockAnimationController.unlockToLauncherWithInWindowAnimations()
+        verify(launcherUnlockAnimationController).playUnlockAnimationWithWallpaperDepth(
+            eq(true), org.mockito.Mockito.anyLong(), org.mockito.Mockito.anyLong(), eq(false)
+        )
+    }
+
+    @Test
+    fun directWakeStillUsesEarlyWallpaperPlayback() {
+        whenever(biometricUnlockController.isWakeAndUnlock).thenReturn(true)
+        whenever(biometricUnlockController.mode).thenReturn(BiometricUnlockController.MODE_WAKE_AND_UNLOCK)
+        keyguardUnlockAnimationController.unlockToLauncherWithInWindowAnimations()
+        verify(launcherUnlockAnimationController).playUnlockAnimationWithWallpaperDepth(
+            eq(true), org.mockito.Mockito.anyLong(), org.mockito.Mockito.anyLong(), eq(true)
+        )
+    }
+
+    @Test
     fun unlockToLauncherWithInWindowAnimations_ssViewInVisible_whenPerformSSTransition() {
         shouldPerformSmartspaceTransition = true
 

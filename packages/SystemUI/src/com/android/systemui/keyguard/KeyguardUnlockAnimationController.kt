@@ -886,8 +886,10 @@ constructor(
         try {
             val biometricUnlockController = biometricUnlockControllerLazy.get()
             HomeClockProvider.playUnlockAnimation(true, LAUNCHER_ICONS_ANIMATION_DURATION_MS, 0)
-            // Begin the animation, waiting for the shade to animate out.
-            if (isPixelLauncherUnderneath()) {
+            // An awake fingerprint dismissal already switched wallpaper in KeyguardService.
+            // Normal playback releases zoom now, while retaining the icon and clock start delay.
+            // Keep PIN on the delayed workspace path and wake-and-unlock on the direct path.
+            if (isPixelLauncherUnderneath() || biometricUnlockController.isFingerprintUnlockFromKeyguard) {
                 launcherUnlockController?.playUnlockAnimation(
                     true /* unlocked */,
                     LAUNCHER_ICONS_ANIMATION_DURATION_MS /* duration */,
