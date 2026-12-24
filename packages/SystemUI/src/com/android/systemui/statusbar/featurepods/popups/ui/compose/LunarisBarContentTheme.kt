@@ -17,13 +17,15 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
 import android.app.WallpaperColors
+import android.graphics.drawable.Drawable
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -35,10 +37,45 @@ import androidx.compose.ui.platform.LocalContext
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.statusbar.featurepods.info.shared.model.InfoModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
+import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal data class MusicPalette(val artwork: Drawable, val colors: Pair<Color, Color>?)
+
+internal val LocalMusicPalette = compositionLocalOf<MusicPalette?> { null }
+
+@Composable
+internal fun rememberMusicPalette(chips: List<PopupChipModel.Shown>): MusicPalette? {
+    val colors = LocalLunarisBarColors.current
+    val settings = LocalLunarisBarState.current.settings
+    if (!settings.enabled(barEffectKey(true, colors.dark, "sync_music"), false)) return null
+    val media = chips.firstNotNullOfOrNull { it.popupContent as? PopupContentModel.Media }
+    val artwork = (media?.model?.artworkIcon as? Icon.Loaded)?.drawable ?: return null
+    val palette = rememberArtworkPalette(artwork)
+    return remember(artwork, palette) { MusicPalette(artwork, palette) }
+}
+
+@Composable
+private fun rememberArtworkPalette(artwork: Drawable?): Pair<Color, Color>? {
+    if (artwork == null) return null
+    // Reset the palette immediately on track changes, even while extraction is pending.
+    return key(artwork) {
+        produceState<Pair<Color, Color>?>(null, artwork) {
+            value = withContext(Dispatchers.Default) {
+                runCatching {
+                    val copy = artwork.constantState?.newDrawable()?.mutate()
+                        ?: return@runCatching null
+                    val palette = WallpaperColors.fromDrawable(copy)
+                    val primary = Color(palette.primaryColor.toArgb())
+                    primary to (palette.secondaryColor?.let { Color(it.toArgb()) } ?: primary)
+                }.getOrNull()
+            }
+        }.value
+    }
+}
 
 private data class ResolvedContentTheme(
     val state: LunarisBarState,
@@ -59,23 +96,9 @@ internal fun LunarisBarContentTheme(
     val hasMedia = media != null
     val feature = model.lunarisBarFeature(chipId)?.let { "feature_$it" }
     val artwork = (media?.artworkIcon as? Icon.Loaded)?.drawable
-    val artworkPalette by
-        produceState<Pair<Color, Color>?>(null, artwork) {
-            value =
-                artwork?.let {
-                    withContext(Dispatchers.Default) {
-                        runCatching {
-                                val copy =
-                                    it.constantState?.newDrawable()?.mutate()
-                                        ?: return@runCatching null
-                                val palette = WallpaperColors.fromDrawable(copy)
-                                val primary = Color(palette.primaryColor.toArgb())
-                                primary to (palette.secondaryColor?.let { Color(it.toArgb()) } ?: primary)
-                            }
-                            .getOrNull()
-                    }
-                }
-        }
+    val shared = LocalMusicPalette.current
+    val artworkPalette = if (shared != null && shared.artwork === artwork) shared.colors
+        else rememberArtworkPalette(artwork)
     val artworkColor = artworkPalette?.first
     val baseColorScheme = MaterialTheme.colorScheme
     val dynamicSchemes =

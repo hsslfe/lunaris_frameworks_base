@@ -130,6 +130,7 @@ fun StatusBarDynamicIslandContainer(
     collapseForShade: Boolean = false,
     onIslandSwipeBoundsChanged: ((Rect?, Boolean) -> Unit)? = null,
     eventTransitionChip: PopupChipModel.Shown? = null,
+    isStatusBarVisible: Boolean = true,
     externalGlow: Boolean = true,
 ) {
     LunarisBarTheme {
@@ -139,10 +140,14 @@ fun StatusBarDynamicIslandContainer(
             if (externalGlow) BarWindowGlowHost(hostView) else null
         }
         DisposableEffect(glowHost) { onDispose { glowHost?.dispose() } }
+        val morph = remember { LunarisBarMorphState() }
+        SideEffect { morph.statusBarVisible = isStatusBarVisible }
         CompositionLocalProvider(
+            LocalLunarisBarMorphState provides morph,
             LocalLunarisBarOriginalPopupState provides originalPopup,
             LocalBarGlowHost provides glowHost,
             LocalBarGlowTargetsEnabled provides true,
+            LocalMusicPalette provides rememberMusicPalette(chips),
         ) {
             LunarisBarContainer(
                 chips,
@@ -437,11 +442,14 @@ private fun LunarisBarContainer(
             if (occupiesCutout) NotchIslandVisibility.change(NotchIslandVisibility.ISLAND, false)
         }
     }
-    val swipeBounds = visiblePillBounds?.takeIf {
-        !minimized && !collapseForShade && (canMinimize || (camera != null && shownChip != null))
-    }
-    LaunchedEffect(swipeBounds) {
-        currentOnIslandSwipeBoundsChanged?.invoke(swipeBounds)
+    val swipeBounds = visiblePillBounds?.takeIf { !minimized && !collapseForShade }
+    val handlesSwipeDown =
+        when (settings.text("gesture_swipe_down", "notifications")) {
+            "notifications", "none" -> false
+            else -> true
+        }
+    LaunchedEffect(swipeBounds, handlesSwipeDown) {
+        currentOnIslandSwipeBoundsChanged?.invoke(swipeBounds, handlesSwipeDown)
     }
     val isPopupAnchorRedacted =
         chips.any {
@@ -975,8 +983,8 @@ private fun LunarisBarContainer(
                             viewModel = launchableCompanion,
                             collapseForShade = collapseForShade || minimized,
                             shadeReveal = shadeReveal,
-                            glowReveal = pillReveal,
-                            popupAttached = popupAnchorChip?.chipId == companionChip.chipId,
+                        glowReveal = pillReveal,
+                            popupAttached = attachedChipId == companionChip.chipId,
                             pageCount = 1,
                             cutoutSpec = cutoutSpec,
                             companion = true,
@@ -1098,13 +1106,15 @@ private fun LunarisBarContainer(
                     val dragScope = rememberCoroutineScope()
 
                     LunarisBarChip(
-                        viewModel = launchableChip,
-                        glowRole = if (chipId == selectedChip.chipId) 1 else 0,
+                        viewModel =
+                            if (chip.chipId == connectCoveredChipId) {
+                                launchableChip.copy(isPopupShown = true)
+                            } else launchableChip,
                         collapseForShade = collapseForShade || minimized,
                         shadeReveal = shadeReveal,
+                        popupAttached = attachedChipId == chip.chipId || stackedModeActive,
+                        glowRole = if (chip.chipId == selectedChip.chipId) 1 else 0,
                         glowReveal = pillReveal,
-                        popupAttached =
-                            popupAnchorChip?.chipId == chip.chipId || stackedModeActive,
                         pageCount = effectivePageCount,
                         cutoutSpec = cutoutSpec,
                         onChipBoundsChanged = { bounds ->
@@ -1247,8 +1257,8 @@ private fun LunarisBarContainer(
                                 viewModel = launchableCompanion,
                                 collapseForShade = collapseForShade || minimized,
                                 shadeReveal = shadeReveal,
-                                glowReveal = pillReveal,
-                                popupAttached = popupAnchorChip?.chipId == companionChip.chipId,
+                        glowReveal = pillReveal,
+                                popupAttached = attachedChipId == companionChip.chipId,
                                 pageCount = 1,
                                 cutoutSpec = cutoutSpec,
                                 companion = true,
