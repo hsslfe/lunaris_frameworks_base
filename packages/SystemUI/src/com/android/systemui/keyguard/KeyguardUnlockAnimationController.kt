@@ -20,6 +20,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.WallpaperManager
+import android.app.WindowConfiguration
 import android.content.res.Resources
 import android.graphics.Matrix
 import android.graphics.Rect
@@ -286,6 +287,7 @@ constructor(
      */
     @VisibleForTesting var surfaceTransactionApplier: SyncRtSurfaceTransactionApplier? = null
     private var surfaceBehindRemoteAnimationTargets: Array<RemoteAnimationTarget>? = null
+    private var deferHomeWallpaperUntilAppVisible = false
     private var openingWallpaperTargets: Array<RemoteAnimationTarget>? = null
     private var closingWallpaperTargets: Array<RemoteAnimationTarget>? = null
     private var surfaceBehindRemoteAnimationStartTime: Long = 0
@@ -737,6 +739,27 @@ constructor(
                 SyncRtSurfaceTransactionApplier(keyguardViewController.viewRootImpl.view)
         }
 
+        // The foreground task can change between Launcher preparation and Shell delivery.
+        // Only override the prediction for an unambiguous, opaque app destination.
+        val app = targets.singleOrNull()
+        val returningToApp =
+            !requestedShowSurfaceBehindKeyguard &&
+                !KeyguardWmStateRefactor.isEnabled &&
+                app != null &&
+                app.mode == RemoteAnimationTarget.MODE_OPENING &&
+                !app.isTranslucent &&
+                app.taskInfo?.topActivityType == WindowConfiguration.ACTIVITY_TYPE_STANDARD &&
+                app.windowConfiguration?.windowingMode == WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+        if (returningToApp && willUnlockWithInWindowLauncherAnimations) {
+            willUnlockWithInWindowLauncherAnimations = false
+            willUnlockWithSmartspaceTransition = false
+            launcherPreparedForUnlock = false
+            HomeClockProvider.finishUnlock(true)
+            // notifyFinishedKeyguardExitAnimation restores the prepared workspace on success.
+        }
+        deferHomeWallpaperUntilAppVisible =
+            returningToApp && openingWallpapers.size == 1 && closingWallpapers.size == 1
+
         surfaceBehindRemoteAnimationTargets = targets
         openingWallpaperTargets = openingWallpapers
         closingWallpaperTargets = closingWallpapers
@@ -1183,6 +1206,9 @@ constructor(
             }
         }
 
+        // Keep the initial wallpaper transaction while the app is scaled or transparent.
+        // The final app frame and wallpaper endpoints are still submitted together.
+        if (deferHomeWallpaperUntilAppVisible && (amount < 1f || animationAlpha < 1f)) return
         if (wallpapers) {
             // Use the amount to compute the fadeInAmount and fadeOutAmount of the home and lock
             // screen wallpapers to manually imitate the canned unlock animation.
@@ -1258,6 +1284,7 @@ constructor(
         listeners.forEach { it.onUnlockAnimationFinished() }
 
         // Reset all state
+        deferHomeWallpaperUntilAppVisible = false
         surfaceBehindAlphaAnimator.cancel()
         surfaceBehindEntryAnimator.cancel()
         wallpaperCannedUnlockAnimator.cancel()
