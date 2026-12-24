@@ -162,6 +162,8 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
             Settings.Secure.BACK_GESTURE_ARROW;
     private static final String BACK_GESTURE_HAPTIC =
             Settings.Secure.BACK_GESTURE_HAPTIC;
+    private static final String BACK_GESTURE_STYLE =
+            Settings.Secure.BACK_GESTURE_STYLE;
 
     private static final int MAX_NUM_LOGGED_PREDICTIONS = 10;
     private static final int MAX_NUM_LOGGED_GESTURES = 10;
@@ -357,6 +359,7 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     private boolean mNavbarVisible;
     private boolean mIsBackGestureArrowEnabled;
     private boolean mIsEdgeHapticEnabled;
+    private int mBackGestureStyle;
 
     private final NavigationEdgeBackPlugin.BackCallback mBackCallback =
             new NavigationEdgeBackPlugin.BackCallback() {
@@ -672,6 +675,12 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                         Settings.Secure.BACK_GESTURE_HAPTIC, 1, UserHandle.USER_CURRENT) != 0;
         updateEdgeHaptic();
 
+        mBackGestureStyle = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                        Settings.Secure.BACK_GESTURE_STYLE,
+                        NavigationEdgeBackPlugin.BACK_GESTURE_STYLE_DOTTED_BACKGROUND,
+                        UserHandle.USER_CURRENT);
+        updateBackGestureStyle();
+
         // Reduce the default touch slop to ensure that we can intercept the gesture
         // before the app starts to react to it.
         // TODO(b/130352502) Tune this value and extract into a constant
@@ -727,6 +736,7 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         mTunerService.addTunable(this, FORCE_SHOW_NAVBAR);
         mTunerService.addTunable(this, BACK_GESTURE_ARROW);
         mTunerService.addTunable(this, BACK_GESTURE_HAPTIC);
+        mTunerService.addTunable(this, BACK_GESTURE_STYLE);
     }
 
     /**
@@ -827,11 +837,14 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                 displayWindowManager = mDefaultWindowManager;
             }
         }
-        return mDisplayBackGestureHandlerFactory.create(windowContext, displayWindowManager,
-                mBackCallback, (ev) -> {
-                    onInputEvent(ev);
-                    return Unit.INSTANCE;
-                });
+        DisplayBackGestureHandler displayBackGestureHandler =
+                mDisplayBackGestureHandlerFactory.create(windowContext, displayWindowManager,
+                        mBackCallback, (ev) -> {
+                            onInputEvent(ev);
+                            return Unit.INSTANCE;
+                        });
+        displayBackGestureHandler.setBackGestureStyle(mBackGestureStyle);
+        return displayBackGestureHandler;
     }
 
     private void removeAndDisposeDisplayResource(int displayId) {
@@ -970,6 +983,7 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
             mEdgeBackPlugin = edgeBackPlugin;
             mEdgeBackPlugin.setBackCallback(mBackCallback);
             mEdgeBackPlugin.setLayoutParams(createLayoutParams());
+            mEdgeBackPlugin.setBackGestureStyle(mBackGestureStyle);
             updateDisplaySize();
         } finally {
             Trace.endSection();
@@ -1005,6 +1019,10 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
             mIsEdgeHapticEnabled =
                 TunerService.parseIntegerSwitch(newValue, true);
             updateEdgeHaptic();
+        } else if (BACK_GESTURE_STYLE.equals(key)) {
+            mBackGestureStyle = TunerService.parseInteger(newValue,
+                    NavigationEdgeBackPlugin.BACK_GESTURE_STYLE_DOTTED_BACKGROUND);
+            updateBackGestureStyle();
         }
     }
 
@@ -1061,6 +1079,18 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
             }
         } else if (mEdgeBackPlugin != null) {
             mEdgeBackPlugin.setEdgeHapticEnabled(mIsEdgeHapticEnabled);
+        }
+    }
+
+    private void updateBackGestureStyle() {
+        if (!mIsEnabled) return;
+        if (DesktopExperienceFlags.ENABLE_MULTIDISPLAY_TRACKPAD_BACK_GESTURE.isTrue()) {
+            for (DisplayBackGestureHandler displayBackGestureHandler :
+                    mDisplayBackGestureHandlers.values()) {
+                displayBackGestureHandler.setBackGestureStyle(mBackGestureStyle);
+            }
+        } else if (mEdgeBackPlugin != null) {
+            mEdgeBackPlugin.setBackGestureStyle(mBackGestureStyle);
         }
     }
 
