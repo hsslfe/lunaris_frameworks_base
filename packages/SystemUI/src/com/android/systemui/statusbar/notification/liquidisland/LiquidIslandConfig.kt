@@ -33,8 +33,12 @@ data class LiquidIslandConfig(
     val timeoutMs: Long,
     val hideWhileGaming: Boolean,
     val verticalOffsetDp: Int = 0,
+    val hideBarOnEnter: Boolean = false,
+    val hideBarOnExit: Boolean = false,
 ) {
     companion object {
+        const val HIDE_BAR_ENTER = "heads_up_liquid_island_hide_bar_enter"
+        const val HIDE_BAR_EXIT = "heads_up_liquid_island_hide_bar_exit"
         const val VERTICAL_OFFSET = "heads_up_liquid_island_vertical_offset"
         const val NEVER = -1L
         private const val TIMEOUT_FOLLOW_HEADS_UP = 0
@@ -79,7 +83,11 @@ data class LiquidIslandConfig(
                 ) != 0
             val verticalOffsetDp =
                 Settings.System.getIntForUser(resolver, VERTICAL_OFFSET, 0, userId).coerceIn(0, 96)
-            return LiquidIslandConfig(enabled, style, timeoutMs, hideWhileGaming, verticalOffsetDp)
+            return LiquidIslandConfig(
+                enabled, style, timeoutMs, hideWhileGaming, verticalOffsetDp,
+                hideBarOnEnter = Settings.System.getIntForUser(resolver, HIDE_BAR_ENTER, 0, userId) != 0,
+                hideBarOnExit = Settings.System.getIntForUser(resolver, HIDE_BAR_EXIT, 0, userId) != 0,
+            )
         }
 
         private fun headsUpTimeoutMs(

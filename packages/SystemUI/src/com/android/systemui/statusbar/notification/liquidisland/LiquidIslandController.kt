@@ -191,7 +191,10 @@ constructor(
         val view = view ?: inflateView() ?: return false
         this.view = view
         view.setGeometry(geometry)
-        config?.let { view.setStyle(it.style) }
+        config?.let {
+            view.setStyle(it.style)
+            view.setBarFades(it.hideBarOnEnter, it.hideBarOnExit)
+        }
         if (window.isAttached) return true
         if (!window.attach(view, geometry.compactWindowHeight)) return false
         observeSettings(true)
@@ -665,6 +668,7 @@ constructor(
                 }
                 refreshGeometry()
                 view?.setStyle(config.style)
+                view?.setBarFades(config.hideBarOnEnter, config.hideBarOnExit)
                 if (current != null && !isBusy()) restartTimeout()
             }
         }
@@ -784,6 +788,8 @@ constructor(
             listOf(
                 Settings.System.HEADS_UP_LIQUID_ISLAND,
                 LiquidIslandConfig.VERTICAL_OFFSET,
+                LiquidIslandConfig.HIDE_BAR_ENTER,
+                LiquidIslandConfig.HIDE_BAR_EXIT,
                 Settings.System.HEADS_UP_LIQUID_ISLAND_STYLE,
                 Settings.System.HEADS_UP_LIQUID_ISLAND_TIMEOUT,
                 Settings.System.HEADS_UP_LIQUID_ISLAND_HIDE_GAMING,
