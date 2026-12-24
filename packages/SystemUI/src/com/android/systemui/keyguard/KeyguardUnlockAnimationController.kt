@@ -25,6 +25,7 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.os.DeadObjectException
 import android.os.Handler
+import android.os.IBinder
 import android.os.PowerManager
 import android.os.RemoteException
 import android.os.Trace
@@ -56,6 +57,7 @@ import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.statusbar.phone.BiometricUnlockController.MODE_WAKE_AND_UNLOCK_FROM_DREAM
 import com.android.systemui.statusbar.phone.CentralSurfaces
 import com.android.systemui.statusbar.policy.KeyguardStateController
+import com.android.wm.shell.shared.annotations.ShellAnimationThread
 import com.google.android.systemui.smartspace.BcSmartspaceView
 import dagger.Lazy
 import javax.inject.Inject
@@ -174,6 +176,7 @@ constructor(
     private val powerManager: PowerManager,
     private val wallpaperManager: WallpaperManager,
     private val wakefulnessLifecycle: WakefulnessLifecycle,
+    @ShellAnimationThread private val wallpaperAnimationHandler: Handler,
 ) :
     KeyguardStateController.Callback,
     WakefulnessLifecycle.Observer,
@@ -317,7 +320,10 @@ constructor(
      */
     @VisibleForTesting val surfaceBehindEntryAnimator = ValueAnimator.ofFloat(0f, 1f)
 
-    private var wallpaperZoomAnimator: ValueAnimator? = null
+    // Main owns lifecycle and window lookup. Shell owns animation callbacks. A cancelled
+    // animator must never publish a sample after a new wake or unlock has set the scale.
+    private val wallpaperZoomLock = Any()
+    @Volatile private var wallpaperZoomAnimator: ValueAnimator? = null
     private var hasPendingScreenOnWallpaperZoom = false
     private var holdingWallpaperZoomForSleep = false
 
@@ -1280,34 +1286,53 @@ constructor(
 
     private fun animateKeyguardWallpaperZoom() {
         cancelWallpaperZoomAnimator()
+        val token = keyguardViewController.viewRootImpl?.view?.windowToken ?: return
         val zoom = ValueAnimator.ofFloat(LOCKSCREEN_WALLPAPER_ZOOM, 0f)
-        wallpaperZoomAnimator = zoom
         zoom.duration = SCREEN_ON_WALLPAPER_ZOOM_DURATION_MS
         zoom.startDelay = getScreenOnWallpaperZoomStartDelay()
         zoom.interpolator = Interpolators.FAST_OUT_SLOW_IN
-        zoom.addUpdateListener {
-            if (wallpaperZoomAnimator === it) setKeyguardWallpaperZoom(it.animatedValue as Float)
+        zoom.addUpdateListener { frame ->
+            // setWallpaperZoomOut is a one-way transaction. Serialize that write with
+            // revocation, without touching a View or waiting for a draw on this thread.
+            synchronized(wallpaperZoomLock) {
+                if (wallpaperZoomAnimator === frame) {
+                    submitWallpaperZoom(token, frame.animatedValue as Float)
+                }
+            }
         }
         zoom.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
-                if (wallpaperZoomAnimator !== animation) return
-                wallpaperZoomAnimator = null
-                setKeyguardWallpaperZoom(0f)
+                synchronized(wallpaperZoomLock) {
+                    // ValueAnimator has already submitted its final sample.
+                    if (wallpaperZoomAnimator === animation) wallpaperZoomAnimator = null
+                }
             }
         })
-        zoom.start()
+        wallpaperZoomAnimator = zoom
+        wallpaperAnimationHandler.post {
+            if (wallpaperZoomAnimator === zoom) zoom.start()
+        }
     }
 
     private fun cancelWallpaperZoomAnimator() {
-        val previous = wallpaperZoomAnimator ?: return
-        wallpaperZoomAnimator = null
-        previous.removeAllUpdateListeners()
-        previous.removeAllListeners()
-        previous.cancel()
+        val previous = synchronized(wallpaperZoomLock) {
+            val active = wallpaperZoomAnimator ?: return
+            wallpaperZoomAnimator = null
+            active
+        }
+        wallpaperAnimationHandler.post {
+            previous.removeAllUpdateListeners()
+            previous.removeAllListeners()
+            previous.cancel()
+        }
     }
 
     private fun setKeyguardWallpaperZoom(zoom: Float): Boolean {
         val windowToken = keyguardViewController.viewRootImpl?.view?.windowToken ?: return false
+        return submitWallpaperZoom(windowToken, zoom)
+    }
+
+    private fun submitWallpaperZoom(windowToken: IBinder, zoom: Float): Boolean {
         return try {
             wallpaperManager.setWallpaperZoomOut(windowToken, zoom.coerceIn(0f, 1f))
             true
