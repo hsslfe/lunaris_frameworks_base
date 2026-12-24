@@ -492,6 +492,8 @@ public class KeyguardViewMediator implements CoreStartable,
      */
     private int mLastShowRequest = 0;
     private int mLastHideRequest = 0;
+    // Visual policy for this hide only. Never used to decide if keyguard can be dismissed.
+    private boolean mHidingFromPrimaryBouncer;
 
     /**
      * we send this intent when the keyguard is dismissed.
@@ -678,6 +680,7 @@ public class KeyguardViewMediator implements CoreStartable,
             mHandler.removeMessages(START_KEYGUARD_EXIT_ANIM);
             mHandler.removeMessages(DISMISS);
             mHandler.removeMessages(HIDE);
+            mHidingFromPrimaryBouncer = false;
             mIsKeyguardExitAnimationCanceled = true;
 
             notifyTrustedChangedLocked(mUpdateMonitor.getUserHasTrust(userId));
@@ -920,7 +923,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 return;
             }
             Log.d(TAG, "keyguardDone: " + targetUserId);
-            tryKeyguardDone(targetUserId, mSoundState.generation());
+            tryKeyguardDone(targetUserId, mSoundState.generation(), false);
         }
 
         @Override
@@ -946,7 +949,7 @@ public class KeyguardViewMediator implements CoreStartable,
             mHideAnimationRun = true;
             mHideAnimationRunning = true;
             mKeyguardViewControllerLazy.get()
-                    .startPreHideAnimation(new OnHideAnimationFinished(targetUserId));
+                    .startPreHideAnimation(new OnHideAnimationFinished(targetUserId, false));
             mHandler.sendEmptyMessageDelayed(KEYGUARD_DONE_PENDING_TIMEOUT,
                     KEYGUARD_DONE_PENDING_TIMEOUT_MS);
             Trace.endSection();
@@ -987,7 +990,7 @@ public class KeyguardViewMediator implements CoreStartable,
             if (mKeyguardDonePendingForUser != NO_KEYGUARD_DONE_PENDING) {
                 int user = mKeyguardDonePendingForUser;
                 mKeyguardDonePendingForUser = NO_KEYGUARD_DONE_PENDING;
-                tryKeyguardDone(user, mSoundState.generation());
+                tryKeyguardDone(user, mSoundState.generation(), false);
             }
             Trace.endSection();
         }
@@ -1839,6 +1842,7 @@ public class KeyguardViewMediator implements CoreStartable,
             mDeviceInteractive = false;
             mPowerGestureIntercepted = false;
             mGoingToSleep = true;
+            mHidingFromPrimaryBouncer = false;
 
             // Lock immediately based on setting if secure (user has a pin/pattern/password).
             // This also "locks" the device when not secure to provide easy access to the
@@ -2677,7 +2681,7 @@ public class KeyguardViewMediator implements CoreStartable,
 
     /**
      * Send message to keyguard telling it to hide itself
-     * @see #handleHide(long)
+     * @see #handleHide(long, boolean)
      */
     @VisibleForTesting
     void hideLocked() {
@@ -2805,7 +2809,7 @@ public class KeyguardViewMediator implements CoreStartable,
                     break;
                 case HIDE:
                     message = "HIDE";
-                    handleHide(mSoundState.generation());
+                    handleHide(mSoundState.generation(), false);
                     break;
                 case RESET:
                     message = "RESET";
@@ -2829,7 +2833,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 case KEYGUARD_DONE:
                     message = "KEYGUARD_DONE";
                     Trace.beginSection("KeyguardViewMediator#handleMessage KEYGUARD_DONE");
-                    handleKeyguardDone(mSoundState.generation());
+                    handleKeyguardDone(mSoundState.generation(), false);
                     Trace.endSection();
                     break;
                 case KEYGUARD_DONE_DRAWING:
@@ -2916,7 +2920,7 @@ public class KeyguardViewMediator implements CoreStartable,
         mTransitionBootInteractor.start();
     }
 
-    private void tryKeyguardDone(int userId, long soundGeneration) {
+    private void tryKeyguardDone(int userId, long soundGeneration, boolean fromBouncer) {
         String logUserId;
         if (mKeyguardDonePendingForUser == NO_KEYGUARD_DONE_PENDING) {
             logUserId = "NO_KEYGUARD_DONE_PENDING";
@@ -2927,7 +2931,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 + ", animRan - " + mHideAnimationRun + " animRunning - " + mHideAnimationRunning);
         if (mKeyguardDonePendingForUser == NO_KEYGUARD_DONE_PENDING && mHideAnimationRun
                 && !mHideAnimationRunning) {
-            handleKeyguardDone(soundGeneration);
+            handleKeyguardDone(soundGeneration, fromBouncer);
         } else if (mSurfaceBehindRemoteAnimationRunning) {
             // We're already running the keyguard exit animation, likely due to an in-progress swipe
             // to unlock.
@@ -2937,7 +2941,8 @@ public class KeyguardViewMediator implements CoreStartable,
             mHideAnimationRun = true;
             mHideAnimationRunning = true;
             mKeyguardViewControllerLazy.get()
-                    .startPreHideAnimation(new OnHideAnimationFinished(userId));
+                    .startPreHideAnimation(new OnHideAnimationFinished(userId,
+                            mKeyguardStateController.isPrimaryBouncerShowing()));
         }
     }
 
@@ -2945,7 +2950,7 @@ public class KeyguardViewMediator implements CoreStartable,
      * @see #keyguardDone
      * @see #KEYGUARD_DONE
      */
-    private void handleKeyguardDone(long soundGeneration) {
+    private void handleKeyguardDone(long soundGeneration, boolean fromBouncer) {
         Trace.beginSection("KeyguardViewMediator#handleKeyguardDone");
         final int currentUser = mSelectedUserInteractor.getSelectedUserId();
         mUiBgExecutor.execute(() -> {
@@ -2967,7 +2972,7 @@ public class KeyguardViewMediator implements CoreStartable,
             if (mDeviceInteractive || mWakeAndUnlocking) {
                 playUnlockSoundIfPending(soundGeneration);
             }
-            handleHide(soundGeneration);
+            handleHide(soundGeneration, fromBouncer);
             mKeyguardInteractor.keyguardDoneAnimationsFinished();
             mUpdateMonitor.clearFingerprintRecognizedWhenKeyguardDone(currentUser);
         }
@@ -3274,7 +3279,7 @@ public class KeyguardViewMediator implements CoreStartable,
      * Handle message sent by {@link #hideLocked()}
      * @see #HIDE
      */
-    private void handleHide(long soundGeneration) {
+    private void handleHide(long soundGeneration, boolean fromBouncer) {
         Trace.beginSection("KeyguardViewMediator#handleHide");
 
         // It's possible that the device was unlocked (via BOUNCER) while dozing. It's time to
@@ -3298,6 +3303,7 @@ public class KeyguardViewMediator implements CoreStartable,
                     Log.d(TAG, "hiding keyguard before waking from dream");
                 }
                 mHiding = true;
+                mHidingFromPrimaryBouncer = fromBouncer && !mUnlockingAndWakingFromDream;
                 mLastHideRequest = mLastShowRequest;
                 mKeyguardGoingAwayRunnable.run();
             } else {
@@ -3624,14 +3630,15 @@ public class KeyguardViewMediator implements CoreStartable,
     }
 
     /** Only select wallpaper opacity here. The exit runner still validates and dismisses. */
-    synchronized boolean shouldSwitchBiometricWallpaper() {
-        return mHiding && !mPendingLock && !mSurfaceBehindRemoteAnimationRequested
+    synchronized boolean shouldSwitchHomeWallpaper() {
+        return mHiding && !mGoingToSleep && !mPendingLock && !mSurfaceBehindRemoteAnimationRequested
                 && mKeyguardExitAnimationRunner == null
                 && mLastHideRequest == mLastShowRequest
                 && mGoingAwayRequestedForUserId == mSelectedUserInteractor.getSelectedUserId()
                 && !mStatusBarStateController.leaveOpenOnKeyguardHide()
-                && mKeyguardInteractor.getBiometricUnlockState().getValue().getMode()
-                        .isDirectUnlock();
+                && (mHidingFromPrimaryBouncer
+                        || mKeyguardInteractor.getBiometricUnlockState().getValue().getMode()
+                                .isDirectUnlock());
     }
 
     // Run on the main lifecycle queue. Only retire an old remote exit if policy
@@ -4687,8 +4694,13 @@ public class KeyguardViewMediator implements CoreStartable,
         private final int mUserId;
         private final long mSoundGeneration = mSoundState.generation();
 
-        public OnHideAnimationFinished(int userId) {
+        // The primary bouncer may already be gone by the time Shell supplies its leashes.
+        private final int mShowRequest = mLastShowRequest;
+        private final boolean mFromBouncer;
+
+        OnHideAnimationFinished(int userId, boolean fromBouncer) {
             mUserId = userId;
+            mFromBouncer = fromBouncer;
         }
 
         public void run() {
@@ -4703,7 +4715,8 @@ public class KeyguardViewMediator implements CoreStartable,
                 return;
             }
 
-            tryKeyguardDone(mUserId, mSoundGeneration);
+            tryKeyguardDone(mUserId, mSoundGeneration,
+                    mFromBouncer && mShowRequest == mLastShowRequest);
         }
     }
 }

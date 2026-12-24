@@ -349,6 +349,29 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
 
     @Test
     @TestableLooper.RunWithLooper(setAsMainLooper = true)
+    public void primaryBouncerWallpaperSwitchRequiresAnAcceptedCurrentDismissal() {
+        setCurrentUser(mDefaultUserId, true);
+        mViewMediator.onSystemReady();
+        processAllMessagesAndBgExecutorMessages();
+        mViewMediator.setShowingLocked(true, "");
+        when(mKeyguardStateController.isPrimaryBouncerShowing()).thenReturn(true);
+        mViewMediator.mViewMediatorCallback.keyguardDone(mDefaultUserId);
+        ArgumentCaptor<Runnable> finish = ArgumentCaptor.forClass(Runnable.class);
+        verify(mStatusBarKeyguardViewManager).startPreHideAnimation(finish.capture());
+        assertFalse(mViewMediator.shouldSwitchHomeWallpaper());
+
+        when(mKeyguardStateController.isPrimaryBouncerShowing()).thenReturn(false);
+        finish.getValue().run();
+        assertTrue(mViewMediator.shouldSwitchHomeWallpaper());
+        when(mStatusBarStateController.leaveOpenOnKeyguardHide()).thenReturn(true);
+        assertFalse(mViewMediator.shouldSwitchHomeWallpaper());
+        when(mStatusBarStateController.leaveOpenOnKeyguardHide()).thenReturn(false);
+        mViewMediator.setPendingLock(true);
+        assertFalse(mViewMediator.shouldSwitchHomeWallpaper());
+    }
+
+    @Test
+    @TestableLooper.RunWithLooper(setAsMainLooper = true)
     public void testGoingAwayFollowedByBeforeUserSwitchDoesNotHideKeyguard() {
         setCurrentUser(/* userId= */1099, /* isSecure= */false);
 

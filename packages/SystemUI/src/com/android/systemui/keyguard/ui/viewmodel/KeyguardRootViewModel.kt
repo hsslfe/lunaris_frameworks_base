@@ -244,6 +244,12 @@ constructor(
             notificationShadeWindowModel.isKeyguardOccluded,
             keyguardInteractor.lockStylesOccluding,
             communalInteractor.isIdleOnCommunal,
+            // Shade and wake alpha can arrive after the credential UI disappears. Sample
+            // the dismissal policy once per edge, before a late alpha can reveal the clock.
+            keyguardTransitionInteractor.transitionState
+                .map { it.from == PRIMARY_BOUNCER && it.to == GONE && it.transitionState != CANCELED }
+                .distinctUntilChanged()
+                .map { it && primaryBouncerToGoneTransitionViewModel.shouldHideLockscreenOnDismiss() },
             // A biometric exit can race the last wake or shade alpha. Suppress those writes
             // only while exiting to GONE. A cancelled exit must reveal the lock screen again.
             combine(

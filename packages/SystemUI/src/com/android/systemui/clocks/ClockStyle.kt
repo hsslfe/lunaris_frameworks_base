@@ -2320,6 +2320,15 @@ class ClockStyle @JvmOverloads constructor(
         }
     }
 
+    private fun hasHiddenAncestor(): Boolean {
+        var ancestor = parent as? View
+        while (ancestor != null) {
+            if (ancestor.alpha <= 0f || ancestor.transitionAlpha <= 0f) return true
+            ancestor = ancestor.parent as? View
+        }
+        return false
+    }
+
     companion object {
         private val lockscreenClocks = Collections.newSetFromMap(WeakHashMap<ClockStyle, Boolean>())
         private val previewGeometries = ConcurrentHashMap<Pair<Int, Int>, ClockPreviewGeometry>()
@@ -2338,12 +2347,15 @@ class ClockStyle @JvmOverloads constructor(
 
         internal fun unlockClocks(): List<ClockStyle> = lockscreenClocks
             .mapNotNull { it.display?.displayId }.distinct().mapNotNull(::lockscreenClock)
-            // The transition overlay is a separate window and ignores the keyguard root alpha.
-            // Do not copy the outgoing clock back over a biometric launcher reveal.
-            .filterNot {
-                it.isDozing || it.keepAodClock ||
-                    it.biometricUnlockController?.mode ==
-                        BiometricUnlockController.MODE_UNLOCK_COLLAPSING
+            // The overlay lives in a separate window. Never copy an invisible
+            // clock out of a credential screen or a fading keyguard parent.
+            .filterNot { clock ->
+                val mode = clock.biometricUnlockController?.mode
+                clock.isDozing || clock.keepAodClock ||
+                    clock.keyguardStateController.isPrimaryBouncerShowing ||
+                    mode == BiometricUnlockController.MODE_DISMISS_BOUNCER ||
+                    mode == BiometricUnlockController.MODE_UNLOCK_COLLAPSING ||
+                    clock.hasHiddenAncestor()
             }
 
         private val CLOCK_LAYOUTS = intArrayOf(

@@ -662,6 +662,21 @@ class KeyguardRootViewModelTest(flags: FlagsParameterization) : SysuiTestCase() 
 
     @Test
     @DisableSceneContainer
+    fun alpha_credentialExitKeepsLockContentHiddenWithoutBiometrics() = testScope.runTest {
+        val alpha by collectLastValue(underTest.alpha(ViewStateAccessor(alpha = { 1f })))
+        runCurrent()
+        keyguardTransitionRepository.sendTransitionStep(
+            from = KeyguardState.PRIMARY_BOUNCER,
+            to = KeyguardState.GONE,
+            transitionState = TransitionState.STARTED,
+            validateStep = false,
+        )
+        runCurrent()
+        assertThat(alpha).isEqualTo(0f)
+    }
+
+    @Test
+    @DisableSceneContainer
     fun alpha_biometricExitHidesClockAndCancellationRestoresIt() = testScope.runTest {
         val alpha by collectLastValue(underTest.alpha(ViewStateAccessor(alpha = { 1f })))
         keyguardRepository.setBiometricUnlockState(BiometricUnlockMode.UNLOCK_COLLAPSING)
