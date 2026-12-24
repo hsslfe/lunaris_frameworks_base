@@ -184,7 +184,9 @@ constructor(
             launcherAnimationController?.let { launcher ->
                 try {
                     HomeClockProvider.playUnlockAnimation(unlocked, duration, startDelay)
-                    if (isPixelLauncherUnderneath()) {
+                    if (isPixelLauncherUnderneath() ||
+                        (unlocked && biometricUnlockController.isFingerprintUnlockFromKeyguard)
+                    ) {
                         launcher.playUnlockAnimation(unlocked, duration, startDelay)
                     } else {
                         launcher.playUnlockAnimationWithWallpaperDepth(
