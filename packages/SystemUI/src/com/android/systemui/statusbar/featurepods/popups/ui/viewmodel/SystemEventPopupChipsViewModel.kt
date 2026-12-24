@@ -171,7 +171,14 @@ constructor(
         system.storageNamespace = "_dynamic_island_${userTracker.userId}"
         system.persistWhilePluggedIn = true
         system.onRingerChanged = { event -> expire(event, 2_500L, system::clearRinger) }
-        biometric.onBiometricUnlock = { event -> expire(event, 10_000L, biometric::clear) }
+        fun expireUnlock(event: IslandEvent.BiometricUnlock, duration: Long) {
+            // A delayed popup callback must not replace the next authentication's expiry.
+            if (biometric.biometricEvent.value !== event) return
+            expire(event, duration) {
+                if (biometric.biometricEvent.value === event) biometric.clear()
+            }
+        }
+        biometric.onBiometricUnlock = { event -> expireUnlock(event, 10_000L) }
         notifications.updateVisibleNotifications = true
         notifications.detectLiveActivities = true
         notifications.canAlert = dynamicIslandStateRepository::canAlert
@@ -341,11 +348,7 @@ constructor(
                                                 else null,
                                             onAutoPopupShown = {
                                                 if (event is IslandEvent.BiometricUnlock)
-                                                    expire(
-                                                        event,
-                                                        chip.autoPopupDurationMs,
-                                                        biometric::clear,
-                                                    )
+                                                    expireUnlock(event, chip.autoPopupDurationMs)
                                             },
                                             onPopupShown = {
                                                 if (

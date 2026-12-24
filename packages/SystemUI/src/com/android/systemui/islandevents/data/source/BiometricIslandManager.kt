@@ -20,6 +20,11 @@ constructor(private val keyguardUpdateMonitor: KeyguardUpdateMonitor) {
 
     private val callback =
         object : KeyguardUpdateMonitorCallback() {
+            override fun onStartedGoingToSleep(why: Int) {
+                // Unlock feedback belongs to the previous interactive session.
+                clear()
+            }
+
             override fun onBiometricAuthenticated(
                 userId: Int,
                 biometricSourceType: BiometricSourceType,
