@@ -246,7 +246,12 @@ constructor(
                             IslandEvent.RecordingControl.STOP -> PopupActionRole.StopRecording
                             null -> PopupActionRole.Default
                         }
-                    actions += PopupActionModel(item.label.toString(), it, role = role)
+                    actions += PopupActionModel(
+                        item.label.toString(),
+                        it,
+                        role = role,
+                        dismissOnLaunch = item.action.actionIntent?.isActivity == true,
+                    )
                 }
             }
         }

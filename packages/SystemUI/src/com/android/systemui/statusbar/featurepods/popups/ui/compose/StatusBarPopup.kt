@@ -486,13 +486,10 @@ private fun LunarisBarPopupWindow(
                                 Box(pageMotion, propagateMinConstraints = true) {
                                     key(model.chipId) {
                                         CompositionLocalProvider(
-                                            LocalLunarisBarDismissForLaunch provides {
-                                                // Use the current host owner, not an outgoing
-                                                // page's stale hide callback during a swipe.
-                                                currentHidePopup()
-                                            }
+                                            LocalLunarisBarMorphChipId provides model.chipId
                                         ) {
-                                            IslandPopupContent(model) { expanded ->
+                                            // An outgoing page must dismiss the current popup owner.
+                                            IslandPopupContent(model, { currentHidePopup() }) { expanded ->
                                                 if (model.chipId == currentChipId)
                                                     notificationReplyExpanded = expanded
                                                 model.onNotificationPopupReplyChanged(expanded)
@@ -518,19 +515,20 @@ private fun LunarisBarPopupWindow(
 @Composable
 private fun IslandPopupContent(
     viewModel: PopupChipModel.Shown,
+    onDismiss: () -> Unit = viewModel.hidePopup,
     onReplyInputExpanded: (Boolean) -> Unit = {},
 ) {
     if (LocalLunarisBarState.current.settings.isStackedCompact) {
         LunarisBarCompactPopupContent(
             viewModel = viewModel,
-            onDismiss = viewModel.hidePopup,
+            onDismiss = onDismiss,
             onReplyInputExpanded = onReplyInputExpanded,
         )
         return
     }
     when (val popupContent = viewModel.popupContent) {
         is PopupContentModel.Utility ->
-            LunarisBarUtilityCard(popupContent.card, viewModel.hidePopup)
+            LunarisBarUtilityCard(popupContent.card, onDismiss)
         is PopupContentModel.Media -> {
             val model = popupContent.model
             val seekBarStyle = popupContent.seekBarStyle
@@ -538,7 +536,7 @@ private fun IslandPopupContent(
                 LunarisBarCompactMediaPopup(
                     model = model,
                     seekBarStyle = seekBarStyle,
-                    onDismiss = viewModel.hidePopup,
+                    onDismiss = onDismiss,
                     morph = true,
                 )
             } else if (!LocalLunarisBarState.current.alternativeMedia) {
@@ -565,16 +563,16 @@ private fun IslandPopupContent(
                 LunarisBarFlashlightPopup(model = popupContent.model)
             }
         }
-        is PopupContentModel.Info -> InfoPopup(popupContent, onDismiss = viewModel.hidePopup)
+        is PopupContentModel.Info -> InfoPopup(popupContent, onDismiss = onDismiss)
         is PopupContentModel.Stopwatch -> LunarisBarStopwatchPopup(model = popupContent.model)
         is PopupContentModel.Alarm -> LunarisBarAlarmPopup(model = popupContent.model)
         is PopupContentModel.SystemEvent ->
             SystemEventPopup(
                 model = popupContent,
-                onDismiss = viewModel.hidePopup,
+                onDismiss = onDismiss,
                 onReplyInputExpanded = onReplyInputExpanded,
                 onDismissNotification = {
-                    viewModel.hidePopup()
+                    onDismiss()
                     viewModel.dismissNotification?.invoke()
                 },
             )

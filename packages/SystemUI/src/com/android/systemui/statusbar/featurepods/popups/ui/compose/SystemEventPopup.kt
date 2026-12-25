@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -1240,7 +1241,8 @@ private fun IosNotificationPopup(
     val primary = iosPrimaryText()
     val secondary = iosSecondaryText()
     val elevated = iosElevatedContainer()
-    val neutral = iosNeutralContainer()
+    val neutral = (if (LocalLunarisBarColors.current.dark) Color.Black else Color.White)
+        .copy(alpha = 0.20f)
     val openAction = model.actions.firstOrNull { it.role == PopupActionRole.OpenApp }
     val visibleActions = model.actions.filter { it.role != PopupActionRole.OpenApp }
 
@@ -1464,15 +1466,20 @@ private fun IosNotificationPopup(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 actionList.forEach { action ->
-                    val isBlue = action.emphasized
                     IosPillButton(
                         label = action.label,
-                        containerColor = if (isBlue) IosColors.BlueSoftBg else neutral,
-                        contentColor = if (isBlue) IosColors.Blue else primary,
-                        height = if (compact) 38.dp else 42.dp,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier.weight(1f),
-                        onClick = action.onClick,
+                        containerColor = neutral,
+                        contentColor = primary,
+                        height = if (compact) 34.dp else 36.dp,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f).border(
+                            0.75.dp, primary.copy(alpha = if (action.emphasized) 0.60f else 0.28f),
+                            CircleShape,
+                        ),
+                        onClick = {
+                            if (action.dismissOnLaunch) onDismiss()
+                            action.onClick()
+                        },
                     )
                 }
             }
