@@ -218,6 +218,7 @@ internal fun ClassicExpandedEventContent(
         is IslandEvent.Timer -> ClassicTimerExpanded(event, interactor)
         is IslandEvent.Stopwatch -> ClassicStopwatchExpanded(event, interactor)
         is IslandEvent.RingerMode -> ClassicRingerModeExpanded(event, interactor)
+        is IslandEvent.DoNotDisturb -> {}
         is IslandEvent.Vpn -> ClassicVpnExpanded(event)
         is IslandEvent.Clipboard -> ClassicClipboardExpanded(event, interactor)
         is IslandEvent.Call -> ClassicCallExpanded(event, interactor)

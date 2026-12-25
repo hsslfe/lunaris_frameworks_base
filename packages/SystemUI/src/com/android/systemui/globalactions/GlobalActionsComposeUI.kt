@@ -27,7 +27,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemProperties
-import android.os.UserHandle
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
