@@ -131,6 +131,7 @@ import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.axdynamicbar.shared.*
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController
+import com.android.systemui.axdynamicbar.ui.legacyKeyguardEvent
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
 import android.content.Context
@@ -314,6 +315,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val batteryString by viewModel.batteryString.collectAsStateWithLifecycle()
     val isKeyguardDynamicBarEnabled = isKeyguardEnabled
+    val batteryVisible by viewModel.legacyKeyguardBatteryVisible.collectAsStateWithLifecycle()
     val pager = rememberKeyguardPillPager()
     val revealFraction =
         AxDynamicBarColorOsController.revealFractionFlow.collectAsStateWithLifecycle()
@@ -519,22 +521,11 @@ private fun LegacyAxDynamicBarKeyguardChip(
         ) {
             val chipState = state
             if (chipState != null) {
-                val rawEvent = chipState.notificationAlert ?: chipState.event
-                val displayEvent: com.android.systemui.islandevents.model.IslandEvent? =
-                    when {
-                        isChargingSelected -> chargingChip
-                        !isKeyguardDynamicBarEnabled -> chipState.allEvents.firstOrNull {
-                            isKeyguardMusicPillEnabled && it is IslandEvent.Media
-                        }
-                        isKeyguardMusicPillEnabled -> rawEvent
-                        rawEvent is com.android.systemui.islandevents.model.IslandEvent.Media -> {
-                            chipState.allEvents.firstOrNull { it !is com.android.systemui.islandevents.model.IslandEvent.Media }
-                        }
-                        else -> rawEvent
-                    }
+                val displayEvent = if (isChargingSelected) chargingChip
+                    else chipState.legacyKeyguardEvent(isKeyguardDynamicBarEnabled, isKeyguardMusicPillEnabled)
 
                 if (displayEvent == null) {
-                    if (isKeyguardDynamicBarEnabled) {
+                    if (isKeyguardDynamicBarEnabled && batteryVisible) {
                         KeyguardBatteryChip(
                             batteryInfo,
                             keyguardBatteryChipMode,
@@ -626,7 +617,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
                         )
                     }
                 }
-            } else if (isKeyguardDynamicBarEnabled) {
+            } else if (isKeyguardDynamicBarEnabled && batteryVisible) {
                 KeyguardBatteryChip(
                     batteryInfo,
                     keyguardBatteryChipMode,
@@ -725,7 +716,7 @@ private fun KeyguardChipBody(
                             else -> {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                                 val wasExpanded = viewModel.keyguardExpansion.isExpanded.value
-                                viewModel.keyguardExpansion.toggle()
+                                viewModel.keyguardExpansion.toggle(event)
                                 if (!wasExpanded) toggleCount++
                             }
                         }
@@ -1044,36 +1035,41 @@ private fun KeyguardChipBody(
 }
 
 @Composable
-private fun KeyguardNotificationPillIcon(
+internal fun KeyguardNotificationPillIcon(
     event: IslandEvent.Notification,
     accent: Color,
     contentColor: Color,
+    iconSize: Dp = MusicActionSize,
+    hideAvatar: Boolean = false,
 ) {
-    val showAvatar = !event.isRedacted && event.isConversation && event.senderIcon != null
+    val badgeSize = if (iconSize == MusicActionSize) NotifAvatarBadgeSize else (iconSize.value * 0.38f).dp
+    val appShape = if (iconSize == MusicActionSize) NotifAppIconShape else RoundedCornerShape((iconSize.value * 0.24f).dp)
+    val badgeShape = if (iconSize == MusicActionSize) NotifAvatarBadgeShape else RoundedCornerShape((badgeSize.value * 0.30f).dp)
+    val showAvatar = !hideAvatar && !event.isRedacted && event.isConversation && event.senderIcon != null
     val mainIcon = if (showAvatar) event.senderIcon else event.appIcon
     val badgeIcon = if (showAvatar) event.appIcon else null
     val badgeBorderColor = if (isSystemInDarkTheme()) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.85f)
 
     when {
         showAvatar && mainIcon != null -> {
-            Box(modifier = Modifier.size(MusicActionSize)) {
+            Box(modifier = Modifier.size(iconSize)) {
                 Image(
-                    bitmap = mainIcon.toSquareScaledBitmap(MusicActionSize),
+                    bitmap = mainIcon.toSquareScaledBitmap(iconSize),
                     contentDescription = null,
                     modifier = Modifier
-                        .size(MusicActionSize)
+                        .size(iconSize)
                         .clip(CircleShape),
                     contentScale = ContentScale.Crop,
                 )
                 badgeIcon?.let { appDrawable ->
                     Image(
-                        bitmap = appDrawable.toScaledBitmap(NotifAvatarBadgeSize),
+                        bitmap = appDrawable.toScaledBitmap(badgeSize),
                         contentDescription = null,
                         modifier = Modifier
-                            .size(NotifAvatarBadgeSize)
+                            .size(badgeSize)
                             .align(Alignment.BottomEnd)
-                            .clip(NotifAvatarBadgeShape)
-                            .border(1.dp, badgeBorderColor, NotifAvatarBadgeShape),
+                            .clip(badgeShape)
+                            .border(1.dp, badgeBorderColor, badgeShape),
                         contentScale = ContentScale.Crop,
                     )
                 }
@@ -1081,19 +1077,19 @@ private fun KeyguardNotificationPillIcon(
         }
         mainIcon != null -> {
             Image(
-                bitmap = mainIcon.toScaledBitmap(MusicActionSize),
+                bitmap = mainIcon.toScaledBitmap(iconSize),
                 contentDescription = null,
                 modifier = Modifier
-                    .size(MusicActionSize)
-                    .clip(NotifAppIconShape),
+                    .size(iconSize)
+                    .clip(appShape),
                 contentScale = ContentScale.Crop,
             )
         }
         else -> {
             Box(
                 modifier = Modifier
-                    .size(MusicActionSize)
-                    .clip(NotifAppIconShape)
+                    .size(iconSize)
+                    .clip(appShape)
                     .background(lerp(accent, contentColor, AlphaSubtle).copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center,
             ) {

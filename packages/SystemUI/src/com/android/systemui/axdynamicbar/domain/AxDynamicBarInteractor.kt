@@ -433,8 +433,10 @@ constructor(
                     _isOnKeyguard,
                     settings.isKeyguardEnabled,
                     settings.keyguardDisabledEventTypes,
-                ) { kg, kgEnabled, kgDisabled ->
-                    kg && kgEnabled && "notification" !in kgDisabled
+                    settings.nowBarAppearance,
+                ) { kg, kgEnabled, kgDisabled, style ->
+                    kg && (if (style.enabled) style.notifications
+                        else kgEnabled && "notification" !in kgDisabled)
                 }
                     .distinctUntilChanged()
                     .flatMapLatest { active ->
