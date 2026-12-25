@@ -213,7 +213,7 @@ final class ColorOsLockscreenRevealAnimator {
             }
             mOrderedChildren.add(child);
         }
-        mOrderedChildren.sort(Comparator.comparingDouble(View::getY));
+        mOrderedChildren.sort(CARD_ORDER);
         if (mRevealed) {
             boolean hasContent = false;
             for (View child : mOrderedChildren) {

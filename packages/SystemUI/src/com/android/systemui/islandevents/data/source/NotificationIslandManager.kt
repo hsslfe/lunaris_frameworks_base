@@ -273,6 +273,10 @@ constructor(
                 if (!acceptNotification(sbn)) return
                 val pkg = sbn.packageName ?: return
                 val extras = sbn.notification?.extras ?: return
+                val isForegroundService =
+                    sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+                if (isForegroundService) foregroundServiceNotifications[sbn.key] = sbn
+                else foregroundServiceNotifications.remove(sbn.key)
                 val persistentLockscreen = isPersistentLockscreenNotification(sbn)
 
                 if (sbn.isOngoing && !persistentLockscreen) {
@@ -563,7 +567,8 @@ constructor(
 
                 if (
                     sbn.isOngoing && !persistentLockscreen &&
-                        (sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
+                        (liveType != null ||
+                            sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
                             isPromotable(sbn, extras))
                 ) {
                     if ("promoted_ongoing" !in disabledTypes)
@@ -595,18 +600,6 @@ constructor(
                 if (category == Notification.CATEGORY_SERVICE && !hasProgress &&
                     !persistentLockscreen) return
                 if (sbn.packageName == activeMediaPackageProvider?.invoke()) return
-
-                val groupKey = if (sbn.isGroup) sbn.groupKey else null
-
-                val title = if (persistentLockscreen)
-                    extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-                else extras.getString("android.title")
-                val text =
-                    extras.getCharSequence("android.bigText")?.toString()?.takeIf {
-                        it.isNotEmpty()
-                    } ?: if (persistentLockscreen)
-                        extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-                    else extras.getString("android.text")
 
                 val notif = sbn.notification
                 val isMessagingStyle =
@@ -758,32 +751,13 @@ constructor(
                     }
             }
 
-                val notificationImage = extractNotificationImage(extras, sbn)
-
-                val event =
-                    IslandEvent.Notification(
-                        sbn = sbn,
-                        title = title,
-                        text = latestMessageText ?: text,
-                        appIcon = icon,
-                        appName = appName,
-                        progress = if (hasProgress && !indeterminate) progressRaw else -1,
-                        progressMax = progressMax.coerceAtLeast(1),
-                        isProgressIndeterminate = indeterminate,
-                        actions = actions,
-                        replyAction = replyAction,
-                        isConversation = isConversation,
-                        isGroupConversation = isGroupConversation,
-                        conversationTitle = conversationTitle,
-                        senderIcon = senderIcon,
-                        senderName = senderName,
-                        groupKey = groupKey,
-                        notificationImage = notificationImage,
-                    )
-                activeNotifications[sbn.key] = sbn
-                onNotificationPosted?.invoke(event)
-                // The ongoing USB debugging status is a lockscreen card, not an alert.
-                if (!persistentLockscreen) notificationFlow.tryEmit(event)
+            if (senderIcon == null) {
+                senderIcon =
+                    try {
+                        notif.getLargeIcon()?.loadDrawable(context)
+                    } catch (_: Exception) {
+                        null
+                    }
             }
         }
 
