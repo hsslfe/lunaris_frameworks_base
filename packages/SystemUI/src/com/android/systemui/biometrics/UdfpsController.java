@@ -1408,6 +1408,10 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         return mUdfpsAnimation != null && mUdfpsAnimation.isAnimationEnabled();
     }
 
+    public boolean isAnimationDisabledByUser() {
+        return mUdfpsAnimation != null && mUdfpsAnimation.isDisabledByUser();
+    }
+
     private void showUdfpsAnimation() {
         if (mUdfpsAnimation != null) {
             mUdfpsAnimation.show();

@@ -412,7 +412,8 @@ constructor(
             override fun onFingerDown() {
                 // only show dwell ripple for device entry
                 if (keyguardUpdateMonitor.isFingerprintDetectionRunning &&
-                        udfpsController?.isAnimationEnabled() == false) {
+                        udfpsController?.isAnimationEnabled() == false &&
+                        udfpsController?.isAnimationDisabledByUser() == false) {
                     if (statusBarStateController.isDozing) showDwellRipple() else showPressRipple()
                 }
             }
