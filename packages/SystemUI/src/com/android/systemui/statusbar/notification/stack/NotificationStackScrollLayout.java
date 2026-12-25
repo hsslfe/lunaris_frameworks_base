@@ -7171,10 +7171,38 @@ public class NotificationStackScrollLayout
     private void publishLockscreenStackPresentation() {
         final LockscreenNotificationStack stack =
                 mStackScrollAlgorithm.getLockscreenNotificationStack();
-        final ExpandableNotificationRow frontRow = stack.getFrontRow();
-        final float clockFade = frontRow == null ? 0f : stack.getClockFade(getScaledTop(frontRow))
-                * mColorOsRevealAnimator.getVisibleFraction();
-        LockscreenStackPresentation.update(clockFade, stack.getControlsFade());
+        LockscreenStackPresentation.update(0f, stack.getControlsFade());
+    }
+
+    private final Path mKeyguardRowClip = new Path();
+    private float mKeyguardClipTop = -1f;
+    private int mKeyguardClipWidth;
+    private int mKeyguardClipInset;
+    private float mKeyguardClipRadius;
+
+    private int clipKeyguardRow(Canvas canvas, View child) {
+        if (!(child instanceof ExpandableNotificationRow row) || row.isPinned()
+                || row.isHeadsUpAnimatingAway() || row.isExpandAnimationRunning()
+                || row.hasExpandingChild() || mLaunchingNotification || mPanelSwipeInProgress
+                || mColorOsRevealAnimator.isUnclipped() || isMotoCompactPreviewVisible()) return -1;
+        final float top = mStackScrollAlgorithm.getLockscreenNotificationStack().getRowClipTop();
+        final int width = getWidth();
+        final float radius = Math.min(28f * mDensity, (width - 2f * mSidePaddings) * 0.5f);
+        if (top < 0f || radius <= 0f || getScaledTop(row) >= top + radius) return -1;
+        if (mKeyguardClipTop != top || mKeyguardClipWidth != width
+                || mKeyguardClipInset != mSidePaddings || mKeyguardClipRadius != radius) {
+            mKeyguardClipTop = top;
+            mKeyguardClipWidth = width;
+            mKeyguardClipInset = mSidePaddings;
+            mKeyguardClipRadius = radius;
+            mKeyguardRowClip.rewind();
+            mKeyguardRowClip.addRoundRect(mSidePaddings, top, width - mSidePaddings,
+                    top + 2f * radius + getResources().getDisplayMetrics().heightPixels,
+                    radius, radius, Path.Direction.CW);
+        }
+        int saved = canvas.save();
+        canvas.clipPath(mKeyguardRowClip);
+        return saved;
     }
 
     private boolean isLockscreenNotificationStackInteractive() {
@@ -8240,6 +8268,7 @@ public class NotificationStackScrollLayout
         if (!mColorOsRevealAnimator.shouldDraw(child) || !mMiuiShadeAnimator.shouldDraw(child)) {
             return false;
         }
+        final int rowClipSaveCount = clipKeyguardRow(canvas, child);
         final int colorOsSaveCount = mColorOsRevealAnimator.prepareCanvas(canvas, child);
         final int miuiSaveCount = mMiuiShadeAnimator.prepareCanvas(canvas, child);
         final int swipeSaveCount = preparePanelSwipeCanvas(canvas, child);
@@ -8251,6 +8280,7 @@ public class NotificationStackScrollLayout
             if (swipeSaveCount >= 0) canvas.restoreToCount(swipeSaveCount);
             if (miuiSaveCount >= 0) canvas.restoreToCount(miuiSaveCount);
             if (colorOsSaveCount >= 0) canvas.restoreToCount(colorOsSaveCount);
+            if (rowClipSaveCount >= 0) canvas.restoreToCount(rowClipSaveCount);
         }
     }
 
@@ -8270,14 +8300,7 @@ public class NotificationStackScrollLayout
     }
 
     private float getSeparateShadeContainerCornerRadius() {
-        float radius = mCornerRadius;
-        if (mTileBackgroundGradient != null && mTileBackgroundGradient.getRim() != null) {
-            int rimRadiusDp = mTileBackgroundGradient.getRim().getCornerRadiusDp();
-            if (rimRadiusDp >= 0) {
-                radius = rimRadiusDp * mDensity;
-            }
-        }
-        return radius;
+        return 28f * mDensity;
     }
 
     private void updateSeparateShadeClipPathIfNeeded() {

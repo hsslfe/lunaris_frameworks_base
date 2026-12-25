@@ -41,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -724,47 +723,33 @@ internal fun ContentScope.AxQsMixedGrid(
                                     } else {
                                         MediaSeekBarStyle.DEFAULT
                                     }
-                                DisposableEffect(viewModel) {
-                                    onDispose { viewModel.notificationShadeMediaHeight = 0 }
+                                if (!headerInOverlay) {
+                                    Spacer(Modifier.layoutHeight(spacing))
                                 }
                                 Box(
                                     Modifier.fillMaxWidth()
-                                        .onSizeChanged { viewModel.notificationShadeMediaHeight = it.height }
-                                        .graphicsLayer { clip = viewModel.notificationShadeScrollOffset > 0 },
+                                        .padding(
+                                            horizontal = dimensionResource(R.dimen.qs_horizontal_margin)
+                                        )
+                                        .layoutHeight(
+                                            notificationMediaHeight(
+                                                notificationMediaStyle,
+                                                seekBarStyle,
+                                            )
+                                        )
+                                        .onePlusQsRowOverScroll(elementMotion, 0)
+                                        .miuiQsHeaderMotion(motion = miuiMotion),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Column(
-                                        Modifier.fillMaxWidth().graphicsLayer {
-                                            translationY =
-                                                -viewModel.notificationShadeScrollOffset.toFloat()
-                                        }
-                                    ) {
-                                        if (!headerInOverlay) Spacer(Modifier.layoutHeight(spacing))
-                                        Box(
-                                            Modifier.fillMaxWidth()
-                                                .padding(
-                                                    horizontal = dimensionResource(R.dimen.qs_horizontal_margin)
-                                                )
-                                                .layoutHeight(
-                                                    notificationMediaHeight(
-                                                        notificationMediaStyle, seekBarStyle
-                                                    )
-                                                )
-                                                .onePlusQsRowOverScroll(elementMotion, 0)
-                                                .miuiQsHeaderMotion(motion = miuiMotion),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            AxMediaPanel(
-                                                viewModel = mediaViewModel,
-                                                span = AxQsSpan.MediaWide,
-                                                mediaViewModelFactory = viewModel.mediaViewModelFactory,
-                                                modifier = Modifier.fillMaxSize(),
-                                                surface = AxMediaSurface.SEPARATE_QQS,
-                                                motionArtVisible = contentVisible,
-                                                motionArtPlaying = contentPlaying,
-                                            )
-                                        }
-                                    }
+                                    AxMediaPanel(
+                                        viewModel = mediaViewModel,
+                                        span = AxQsSpan.MediaWide,
+                                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                                        modifier = Modifier.fillMaxSize(),
+                                        surface = AxMediaSurface.SEPARATE_QQS,
+                                        motionArtVisible = contentVisible,
+                                        motionArtPlaying = contentPlaying,
+                                    )
                                 }
                             }
                         }

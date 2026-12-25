@@ -773,14 +773,6 @@ constructor(
         //        view?.y = -qsMinExpansionHeight.toFloat()
     }
 
-    override fun setNotificationShadeScrollY(scrollY: Int) {
-        if (::viewModel.isInitialized) viewModel.notificationShadeScrollY = scrollY.coerceAtLeast(0)
-    }
-
-    override fun getNotificationShadeScrollOffset(): Int =
-        if (::viewModel.isInitialized && isSeparateShade) viewModel.notificationShadeScrollOffset
-        else 0
-
     override fun getQsMinExpansionHeight(): Int {
         return if (viewModel.isInSplitShade) {
             getQsMinExpansionHeightForSplitShade()
@@ -915,7 +907,6 @@ constructor(
     ) {
         if (panelExpansionFraction <= 0f && lastMiuiPanelExpansion > 0f) {
             miuiAnimationResetSequence++
-            viewModel.notificationShadeScrollY = 0
         }
         if (qsExpansionFraction <= 0f && lastQsExpansion > 0f) {
             miuiQsSceneResetSequence++
@@ -1043,10 +1034,6 @@ constructor(
 
     override fun getHeaderBoundsOnScreen(outBounds: Rect) {
         outBounds.set(qqsPositionOnRoot)
-        if (::viewModel.isInitialized && !viewModel.isQsExpanded) {
-            outBounds.bottom = (outBounds.bottom - getNotificationShadeScrollOffset())
-                .coerceAtLeast(outBounds.top)
-        }
         view?.getBoundsOnScreen(composeViewPositionOnScreen)
             ?: run { composeViewPositionOnScreen.setEmpty() }
         outBounds.offset(composeViewPositionOnScreen.left, composeViewPositionOnScreen.top)
