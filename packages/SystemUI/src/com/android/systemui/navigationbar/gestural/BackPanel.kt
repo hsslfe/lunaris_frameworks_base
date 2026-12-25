@@ -63,7 +63,7 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     /** Used to track back arrow latency from [android.view.MotionEvent.ACTION_DOWN] to [onDraw] */
     private var trackingBackArrowLatency = false
 
-    private var showBackgroundEnabled = false
+    private var showBackgroundEnabled = true
     private val renderer = BackArrowRenderer()
     private val frame = BackArrowFrame()
     private val palette = BackArrowPalette()
@@ -378,7 +378,6 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
 
     fun setBackgroundEnabled(enabled: Boolean) {
         showBackgroundEnabled = enabled
-        edgePanelParams?.setArrowSizeScale(enabled)
         refreshPalette()
     }
 

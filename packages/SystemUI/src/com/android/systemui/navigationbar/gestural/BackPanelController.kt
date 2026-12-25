@@ -262,8 +262,6 @@ constructor(
         when (key) {
             BackArrowSettings.KEY -> mView.setArrowOptions(value)
             BackArrowSettings.BACKGROUND_OPACITY -> mView.setBackgroundOpacity(value?.toIntOrNull())
-            android.provider.Settings.Secure.SHOW_BACK_GESTURE_BACKGROUND ->
-                mView.setBackgroundEnabled(value != "0")
         }
     }
 
@@ -287,9 +285,7 @@ constructor(
 
     override fun onViewAttached() {
         updateConfiguration()
-        mView.edgePanelParams = params
-        tuner.addTunable(arrowTunable, BackArrowSettings.KEY, BackArrowSettings.BACKGROUND_OPACITY,
-            android.provider.Settings.Secure.SHOW_BACK_GESTURE_BACKGROUND)
+        tuner.addTunable(arrowTunable, BackArrowSettings.KEY, BackArrowSettings.BACKGROUND_OPACITY)
         updateArrowDirection(configurationController.isLayoutRtl)
         updateArrowState(GestureState.GONE, force = true)
         updateRestingArrowDimens()
@@ -773,6 +769,7 @@ constructor(
             if (params.style != style) {
                 params.style = style
                 mView.backGestureStyle = style
+                mView.setBackgroundEnabled(style != NavigationEdgeBackPlugin.BACK_GESTURE_STYLE_DOTTED)
                 if (params.isStockStyle) regionSamplingStop()
                 updateConfiguration()
                 if (currentState == GestureState.GONE) updateRestingArrowDimens()
