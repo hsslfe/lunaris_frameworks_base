@@ -219,6 +219,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
             mSensitiveNotificationProtectionController;
 
     private View mLongPressedView;
+    private static final String CUSTOM_TOP = "lock_screen_notifications_custom_top";
+    private static final String TOP_MARGIN = "lock_screen_notifications_top_margin";
+    private boolean mCustomTopEnabled;
+    private int mTopMarginDp;
     private boolean mStackedNotificationsEnabled;
     private boolean mCompactNotificationsEnabled = true;
     private boolean mKeyguardDynamicBarEnabled;
@@ -238,6 +242,12 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         } else if (Settings.Secure.LOCK_SCREEN_NOTIFICATIONS_BOTTOM_ANCHORED.equals(key)) {
             mView.setLockscreenNotificationsBottomAnchored(
                     TunerService.parseIntegerSwitch(value, false));
+        } else if (CUSTOM_TOP.equals(key)) {
+            mCustomTopEnabled = TunerService.parseIntegerSwitch(value, false);
+            mView.setLockscreenTopMargin(mCustomTopEnabled, mTopMarginDp);
+        } else if (TOP_MARGIN.equals(key)) {
+            mTopMarginDp = TunerService.parseInteger(value, 0);
+            mView.setLockscreenTopMargin(mCustomTopEnabled, mTopMarginDp);
         } else if (LOCKSCREEN_NOTIFICATION_ANCHOR_POSITION.equals(key)) {
             mView.setLockscreenNotificationAnchorPosition(TunerService.parseInteger(value,
                     LockscreenNotificationStack.DEFAULT_ANCHOR_POSITION));
@@ -264,7 +274,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                             Settings.Secure.LOCK_SCREEN_NOTIFICATION_MINIMALISM,
                             Settings.Secure.LOCK_SCREEN_STACKED_NOTIFICATIONS,
                             Settings.Secure.LOCK_SCREEN_NOTIFICATIONS_BOTTOM_ANCHORED,
-                            LOCKSCREEN_NOTIFICATION_ANCHOR_POSITION,
+                            LOCKSCREEN_NOTIFICATION_ANCHOR_POSITION, CUSTOM_TOP, TOP_MARGIN,
                             com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings
                                     .KEY_KEYGUARD_ENABLED,
                             com.android.systemui.axdynamicbar.domain.AxDynamicBarSettings

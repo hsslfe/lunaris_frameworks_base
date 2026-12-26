@@ -824,7 +824,7 @@ public class StackScrollAlgorithm {
                 ? ambientState.getStackTop()
                 : ambientState.getStackY();
         if (mHostView instanceof NotificationStackScrollLayout stack) {
-            stackTop -= stack.getMotoCompactPreviewTopOffset();
+            stackTop += stack.getLockscreenStackOffset();
         }
         float viewEnd = stackTop + viewState.getYTranslation() + viewState.height;
         maybeUpdateHeadsUpIsVisible(viewState, ambientState.isShadeExpanded(),

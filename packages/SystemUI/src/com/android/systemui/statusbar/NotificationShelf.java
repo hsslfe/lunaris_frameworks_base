@@ -576,7 +576,7 @@ public class NotificationShelf extends ActivatableNotificationView {
         final float stackBottom = (SceneContainerFlag.isEnabled()
                 ? ambientState.getStackTop() + ambientState.getInterpolatedStackHeight()
                 : ambientState.getStackY() + ambientState.getInterpolatedStackHeight())
-                - mHostLayout.getMotoCompactPreviewTopOffset();
+                + mHostLayout.getLockscreenStackOffset();
 
         if (viewState.hidden) {
             // if the shelf is hidden, position it at the end of the stack (plus the clip

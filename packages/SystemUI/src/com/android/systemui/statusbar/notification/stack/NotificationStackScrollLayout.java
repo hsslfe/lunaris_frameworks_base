@@ -3287,7 +3287,7 @@ public class NotificationStackScrollLayout
         // state the maxPanelHeight and the contentHeight should be bigger
         setContentHeight(
                 (int) (height + Math.max(getIntrinsicPadding(), getTopPadding())
-                        - getMotoCompactPreviewTopOffset() + mBottomPadding
+                        + getLockscreenStackOffset() + mBottomPadding
                         + getSeparateShadeExtraBottomPadding()));
         updateScrollability();
         clampScrollPosition();
@@ -4466,7 +4466,7 @@ public class NotificationStackScrollLayout
             return false;
         }
         RectF bounds = mAmbientState.getDrawBounds();
-        final float top = bounds.top - getMotoCompactPreviewTopOffset();
+        final float top = bounds.top + getLockscreenStackOffset();
         if (isLockscreenNotificationLayoutActive() && areLockscreenNotificationsBottomAnchored()) {
             // The selected anchor can extend below the default fingerprint boundary.
             final float bottom = Math.max(bounds.bottom,
@@ -6619,16 +6619,57 @@ public class NotificationStackScrollLayout
         return mStackScrollAlgorithm.getLockscreenNotificationStack().isBottomAnchored();
     }
 
+    private boolean mCustomTopEnabled;
+    private int mCustomTopMarginDp;
+    private float mCustomTopOffset;
+
+    void setLockscreenTopMargin(boolean enabled, int marginDp) {
+        marginDp = Math.max(0, Math.min(200, marginDp));
+        if (mCustomTopEnabled == enabled && mCustomTopMarginDp == marginDp) return;
+        mCustomTopEnabled = enabled;
+        mCustomTopMarginDp = marginDp;
+        mCustomTopOffset = 0f;
+        requestAnimateLockscreenNotificationStack();
+        notifyHeightChangeListener(mShelf);
+        requestChildrenUpdate();
+    }
+
+    /** Apply the same inset to the player, rows, shelf and touch bounds. */
+    public float getLockscreenStackOffset() {
+        final float preview = getMotoCompactPreviewTopOffset();
+        if (!mCustomTopEnabled || mCustomTopOffset == 0f || areLockscreenNotificationsBottomAnchored()
+                || !(SceneContainerFlag.isEnabled() ? mAmbientState.isShowingStackOnLockscreen()
+                        : mAmbientState.isOnKeyguard())
+                || mAmbientState.isPulsing() || mAmbientState.isPulseExpanding()) {
+            return -preview;
+        }
+        return mCustomTopOffset * (1f - MathUtils.saturate(mAmbientState.getFractionToShade()))
+                * (1f - MathUtils.saturate(mAmbientState.getDozeAmount())) - preview;
+    }
+
     public float getLockscreenNotificationAvailableHeight(float defaultHeight) {
         final float previewTopOffset = getMotoCompactPreviewTopOffset();
+        mCustomTopOffset = 0f;
         if (!areLockscreenNotificationsBottomAnchored()) {
+            if (mCustomTopEnabled && mCustomTopMarginDp > 0) {
+                // Limit only the extra margin. Keep the same range regardless of row count
+                // or playback, and let the normal size calculator place the actual children.
+                final Resources res = getResources();
+                final float minimum = res.getDimension(R.dimen.qs_media_session_height_expanded)
+                        + res.getDimension(R.dimen.notification_min_height)
+                        + 2f * mPaddingBetweenElements
+                        + (mShelf == null ? 0 : mShelf.getIntrinsicHeight());
+                final float room = Math.max(0f, defaultHeight + previewTopOffset - minimum);
+                mCustomTopOffset = Math.min(room, mCustomTopMarginDp * mDensity);
+                defaultHeight -= mCustomTopOffset;
+            }
             final LockscreenNotificationStack stack =
                     mStackScrollAlgorithm.getLockscreenNotificationStack();
             if (stack.isEnabled()) {
                 final float stackTop = SceneContainerFlag.isEnabled()
                         ? mAmbientState.getStackTop() : mAmbientState.getTopPadding();
                 stack.getAvailableHeight(defaultHeight + previewTopOffset, 0f, 0f,
-                        stackTop - previewTopOffset, 0f);
+                        stackTop - previewTopOffset + mCustomTopOffset, 0f);
             }
             return defaultHeight + previewTopOffset;
         }
@@ -7195,7 +7236,10 @@ public class NotificationStackScrollLayout
     private void publishLockscreenStackPresentation() {
         final LockscreenNotificationStack stack =
                 mStackScrollAlgorithm.getLockscreenNotificationStack();
-        LockscreenStackPresentation.update(0f, stack.getControlsFade());
+        final ExpandableNotificationRow frontRow = stack.getFrontRow();
+        final float clockFade = frontRow == null ? 0f : stack.getClockFade(getScaledTop(frontRow))
+                * mColorOsRevealAnimator.getVisibleFraction();
+        LockscreenStackPresentation.update(clockFade, stack.getControlsFade());
     }
 
     private float mDeckBottom = Float.MAX_VALUE;
@@ -7211,7 +7255,8 @@ public class NotificationStackScrollLayout
         final LockscreenNotificationStack stack =
                 mStackScrollAlgorithm.getLockscreenNotificationStack();
         final View root = getRootView();
-        final boolean active = stack.isEnabled() && mAmbientState.isOnKeyguard()
+        final boolean active = stack.isEnabled() && !stack.isBottomAnchored()
+                && mAmbientState.isOnKeyguard()
                 && mAmbientState.getFractionToShade() == 0f && !mAmbientState.isPulsing();
         if (!active && mDeckBottom == Float.MAX_VALUE && mDeckTop < 0f) return;
         getLocationOnScreen(mTempInt2);
