@@ -172,12 +172,14 @@ final class ColorOsLockscreenRevealAnimator {
 
     void prepareFrame(boolean onLockscreen, boolean dozing, boolean pulsing,
             float dozeAmount, float fractionToShade) {
-        final boolean canGate = onLockscreen && !pulsing
-                && fractionToShade == 0f
-                && mHost.getVisibility() == View.VISIBLE;
-        final boolean effectiveActive = mActive && canGate;
-        final boolean effectiveHideNotifsOnly = !effectiveActive
-                && mHideNotificationsOnly && canGate;
+        final AxDynamicBarColorOsController controller = AxDynamicBarColorOsController.getOrNull();
+        final boolean leaving = controller != null && controller.isLeavingKeyguard();
+        final boolean canGate = (onLockscreen || leaving || dozing) && !pulsing
+                && fractionToShade == 0f && mHost.getVisibility() == View.VISIBLE;
+        final boolean effectiveActive = mActive && canGate && !leaving;
+        // Draw may precede delivery of the flow listener during wake and unlock.
+        final boolean effectiveHideNotifsOnly = !effectiveActive && canGate
+                && (mHideNotificationsOnly || AxDynamicBarColorOsController.isColorOsNotificationModeEnabled());
         mEffectiveActive = effectiveActive;
         mEffectiveHideNotificationsOnly = effectiveHideNotifsOnly;
         if (effectiveHideNotifsOnly) {

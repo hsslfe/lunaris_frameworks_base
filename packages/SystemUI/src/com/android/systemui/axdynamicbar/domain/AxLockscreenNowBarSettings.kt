@@ -76,6 +76,7 @@ data class AxLockscreenNowBarSettings(
     val notifications: Boolean = true,
     val hideNotificationContent: Boolean = false,
     val colorOsSwipeUp: Boolean = true,
+    val colorOsPager: Boolean = false,
     val expandedCosTileBackground: Boolean = false,
     val expandedWallpaperDim: Boolean = false,
     val expandedWallpaperDimAmount: Int = 75,
@@ -147,6 +148,7 @@ data class AxLockscreenNowBarSettings(
             "now_bar_recording", "now_bar_charging", "now_bar_battery_mode",
             "now_bar_flashlight", "now_bar_hotspot", "now_bar_buds",
             "now_bar_hide_call", "now_bar_notifications", "now_bar_coloros_swipe_up",
+            "now_bar_coloros_pager",
             "now_bar_hide_notification_content",
             "now_bar_fx_edge_gradient",
             "now_bar_fx_edge_blur",
@@ -210,7 +212,7 @@ data class AxLockscreenNowBarSettings(
                 opacity = value("now_bar_opacity", 100).coerceIn(0, 100),
                 outline = value("now_bar_outline", 1).coerceIn(0, 2),
                 shadow = value("now_bar_shadow", 0).coerceIn(0, 2),
-                more = value("now_bar_more", 0).coerceIn(0, 2),
+                more = value("now_bar_more", 0).coerceIn(0, 3),
                 height = value("now_bar_height", 58).coerceIn(48, 96),
                 // Convert previously stored three-choice values until Settings
                 // opens and migrates them to the new dp seekbar.
@@ -244,6 +246,7 @@ data class AxLockscreenNowBarSettings(
                 notifications = on("now_bar_notifications", true),
                 hideNotificationContent = on("now_bar_hide_notification_content", false),
                 colorOsSwipeUp = on("now_bar_coloros_swipe_up", true),
+                colorOsPager = on("now_bar_coloros_pager", false),
                 expandedCosTileBackground = on("now_bar_expanded_cos_tile_bg", false),
                 expandedWallpaperDim = on("now_bar_expanded_wallpaper_dim", false),
                 expandedWallpaperDimAmount = value("now_bar_expanded_wallpaper_dim_amount", 75)

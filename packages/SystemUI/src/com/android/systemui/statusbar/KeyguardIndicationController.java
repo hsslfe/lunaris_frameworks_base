@@ -394,6 +394,9 @@ public class KeyguardIndicationController {
     public void setNowBarOwnsCustomText(boolean owns) {
         if (mNowBarOwnsCustomText == owns) return;
         mNowBarOwnsCustomText = owns;
+        if (mLockScreenIndicationView != null) {
+            mLockScreenIndicationView.setNowBarPill(owns);
+        }
         if (mVisible && mRotateTextViewController != null) updateLockScreenOwnerInfo();
     }
 
@@ -593,6 +596,7 @@ public class KeyguardIndicationController {
         }
         if (mLockScreenIndicationView != null) {
             mLockScreenIndicationView.setSuppressVisibility(mSuppressIndication);
+            mLockScreenIndicationView.setNowBarPill(mNowBarOwnsCustomText);
         }
         if (Flags.indicationTextA11yFix()) {
             setIndicationColorToThemeColor();

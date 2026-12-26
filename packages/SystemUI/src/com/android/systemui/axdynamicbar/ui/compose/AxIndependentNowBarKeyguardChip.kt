@@ -237,8 +237,9 @@ internal fun IndependentNowBarKeyguardChip(
     val hasNowBarActivity = state?.allEvents?.any {
         it !is IslandEvent.Charging || batteryInfo.isCharging
     } == true
+    val activityReserved by viewModel.shouldSuppressKeyguardIndication.collectAsStateWithLifecycle()
     val idleAllowed = isOnKeyguard && !isDozing && !isBouncerShowing &&
-        !isKeyguardColorOsRevealed && !isKeyguardExpanded && !hasNowBarActivity
+        !isKeyguardColorOsRevealed && !isKeyguardExpanded && !hasNowBarActivity && !activityReserved
     val idleTransition = updateTransition(
         targetState = idleContent.takeIf { idleAllowed },
         label = "NowBarIdleContent",
@@ -415,6 +416,11 @@ internal fun IndependentNowBarKeyguardChip(
         if (!isKeyguardExpanded && collapsedHostReady && expandedVisibleState.isIdle &&
             !expandedVisibleState.currentState) {
         val swipe = remember(viewModel) { PillSwipeMotion(viewModel) }
+            val pager = rememberKeyguardPillPager()
+            val paging = nowBarStyle.colorOsPager && (state?.allEvents?.size ?: 0) > 1
+            LaunchedEffect(paging) {
+                if (!paging) pager.release(0f, 1f) {}
+            }
         var swipeLandingPage by remember { mutableStateOf<Any?>(null) }
         val swipeLandingScaleX = remember { Animatable(1f) }
         val swipeLandingScaleY = remember { Animatable(1f) }
@@ -479,12 +485,15 @@ internal fun IndependentNowBarKeyguardChip(
                     scaleY = impactScaleY.value
                     translationY = impactOffsetYDp.value.dp.toPx()
                 }
-                .pointerInput(viewModel, touchView, touchSlop, state?.event?.id) {
+                .pointerInput(viewModel, touchView, touchSlop, paging, state?.event?.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
                         swipe.clearLanding()
                         swipeLandingPage = null
                         val start = down.position
+                        val tracker = if (paging) androidx.compose.ui.input.pointer.util.VelocityTracker() else null
+                        tracker?.addPosition(down.uptimeMillis, down.position)
+                        var released = false
                         val canSwipeUp = viewModel.colorOsController.canRevealFromNowBar()
                         val parent = if (canSwipeUp) touchView.parent else null
                         // Keep a pill-originated upward drag out of the unlock gesture.
@@ -513,7 +522,13 @@ internal fun IndependentNowBarKeyguardChip(
                                         }
                                     } else if (dragging && !change.isConsumed) {
                                         change.consume()
-                                        swipe.cycle(previous = totalDx > 0f)
+                                    if (tracker != null) {
+                                        released = true
+                                        pager.release(tracker.calculateVelocity().x, size.width.toFloat()) { forward ->
+                                            if (forward) viewModel.cycleKeyguardNext()
+                                            else viewModel.cycleKeyguardPrev()
+                                        }
+                                    } else swipe.cycle(previous = totalDx > 0f)
                                     }
                                     break
                                 }
@@ -532,12 +547,16 @@ internal fun IndependentNowBarKeyguardChip(
                                     change.consume()
                                 } else if (dragging) {
                                     totalDx = dx
-                                    swipe.drag(dx, touchSlop)
+                                    if (tracker != null) {
+                                        tracker.addPosition(change.uptimeMillis, change.position)
+                                        pager.drag(dx, size.width.toFloat())
+                                    } else swipe.drag(dx, touchSlop)
                                     change.consume()
                                 }
                             }
                         } finally {
-                            swipe.release()
+                            if (paging && dragging && !released) pager.release(0f, size.width.toFloat()) {}
+                            if (!paging) swipe.release()
                             parent?.requestDisallowInterceptTouchEvent(false)
                         }
                     }
@@ -547,10 +566,10 @@ internal fun IndependentNowBarKeyguardChip(
                     scaleX = swipeLandingScaleX.value
                     scaleY = swipeLandingScaleY.value
                 }
-                .pillSwipeMotion(swipe),
+                .then(if (paging) Modifier else Modifier.pillSwipeMotion(swipe)),
         ) {
             val chipState = state
-            if (nowBarStyle.enabled && !hasNowBarActivity) {
+            if (nowBarStyle.enabled && !hasNowBarActivity && idleAllowed) {
                 // Retain outgoing idle content until its fade completes. Native
                 // indications have their own entrance delay; owner text enters
                 // after the previous idle pill fades instead of overlapping it.
@@ -571,7 +590,7 @@ internal fun IndependentNowBarKeyguardChip(
                         else -> Box(Modifier)
                     }
                 }
-            } else if (chipState != null) {
+            } else if (chipState != null && hasNowBarActivity) {
                 val rawEvent = chipState.notificationAlert ?: chipState.event
                 val displayEvent: com.android.systemui.islandevents.model.IslandEvent? =
                     when {
@@ -603,12 +622,16 @@ internal fun IndependentNowBarKeyguardChip(
                     return@AnimatedVisibility
                 }
 
+                if (displayEvent is IslandEvent.KeyguardIndication) {
+                    NowBarOwnerTextChip(displayEvent.text, nowBarStyle)
+                    return@AnimatedVisibility
+                }
                 SwipePageTransition(
                     target = displayEvent,
                     pageKey = displayEvent.id,
                     travel = { 14.dp },
                     direction = { from, to -> swipe.direction(from, to, chipState.allEvents) },
-                    durationMillis = 245,
+                    durationMillis = if (paging) 0 else 245,
                     onSettled = { settledKey ->
                         if (swipe.consumeLanding(settledKey) &&
                             viewModel.isKeyguardChipVisible.value &&
@@ -695,7 +718,8 @@ internal fun IndependentNowBarKeyguardChip(
                                 isDozing = isDozing,
                                 batteryString = batteryString,
                                 aospChipExpandable = expandable,
-                                pageMotion = pageMotion,
+                                pageMotion = if (paging) Modifier.keyguardPillContent(pager) else pageMotion,
+                                pager = pager,
                             )
                         }
                     }
@@ -729,6 +753,7 @@ private fun KeyguardChipBody(
     batteryString: String = "",
     aospChipExpandable: SystemUiExpandable,
     pageMotion: Modifier,
+    pager: KeyguardPillPager,
 ) {
     val context = LocalContext.current
     val popupAnchor = LocalView.current
@@ -866,6 +891,7 @@ private fun KeyguardChipBody(
     // clip its background, artwork and touch target.
     Box(
         modifier = Modifier.pillPressMotion(isPillPressed)
+            .keyguardPillArcs(pager) { nowBarStyle?.more == 3 && eventCount > 1 && !isDozing }
             .then(if (contour != null) Modifier.barOuterGlow(contour, styledShape, contourRotation)
                 else Modifier),
         contentAlignment = Alignment.Center,
@@ -873,7 +899,8 @@ private fun KeyguardChipBody(
         if (!isDozing && (nowBarStyle == null || nowBarStyle.material == 1)) {
             Box(modifier = Modifier.matchParentSize()) {
                 AndroidView(
-                    factory = { ctx -> NowBarMusicPillBlurHost(ctx) },
+                    factory = { ctx -> MusicPillBlurHost(ctx) },
+                    update = { it.setSplitProgress(pager.progress) },
                     modifier = Modifier.fillMaxSize().clip(styledShape),
                 )
             }
@@ -1377,34 +1404,21 @@ private fun KeyguardChipBody(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NowBarOwnerTextChip(text: String, settings: AxLockscreenNowBarSettings) {
-    val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val color = when (settings.color) {
-        2 -> Color(0xFF18191B)
-        0 -> MaterialTheme.colorScheme.surfaceContainer
-        else -> Color(context.getColor(android.R.color.system_accent1_700))
-    }
-    val foreground = if (settings.color == 2) Color.White
-        else if (settings.material == 0) chipContentColorOn(color)
-        else if (dark) Color.White else Color.Black
-    val shape = RoundedCornerShape((ChipHeight.value * settings.corners / 200f).dp)
+    val foreground = chipContentColorOn(BatteryNeutralColor)
+    val shape = ChipShape
     val maxWidth = (LocalConfiguration.current.screenWidthDp - 24).coerceAtLeast(120)
     val width = settings.width.coerceIn(120, maxWidth).dp
     Box(contentAlignment = Alignment.Center) {
-        if (settings.material == 1) {
-            Box(Modifier.matchParentSize().clip(shape)) {
-                AndroidView(factory = { ctx -> NowBarMusicPillBlurHost(ctx) },
-                    modifier = Modifier.fillMaxSize())
-            }
+        Box(Modifier.matchParentSize().clip(shape)) {
+            AndroidView(factory = { ctx -> NowBarMusicPillBlurHost(ctx) },
+                modifier = Modifier.fillMaxSize())
         }
         Row(
             Modifier.height(ChipHeight).widthIn(max = width)
-                .border(BorderStroke(if (settings.outline == 0) 0.dp else 0.3.dp,
-                    if (settings.outline == 0) Color.Transparent else foreground.copy(alpha = 0.3f)),
-                    shape)
+                .widthIn(min = 72.dp)
+                .border(BorderStroke(0.3.dp, chipStrokeColor()), shape)
                 .clip(shape)
-                .background(color.copy(alpha = settings.opacity / 100f *
-                    if (settings.material == 1) 0.24f else 1f))
+                .background(Color.Transparent)
                 .padding(horizontal = SpaceMd),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,

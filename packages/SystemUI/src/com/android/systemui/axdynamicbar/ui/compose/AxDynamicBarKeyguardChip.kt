@@ -163,7 +163,7 @@ private const val PILL_REVEAL_FADE_START = 0.02f
 private const val PILL_REVEAL_FADE_END = 0.22f
 private const val PILL_REVEAL_TIMEOUT_MS = 360L
 
-private class MusicPillBlurHost(context: Context) : View(context) {
+internal class MusicPillBlurHost(context: Context) : View(context) {
     private val blur = AxBlurBackgroundRenderer(this)
     private val overlayColor = AxBlurColors.surfaceLightTint(context)
 
@@ -343,8 +343,18 @@ private fun LegacyAxDynamicBarKeyguardChip(
         }
         AnimatedVisibility(
             visibleState = expandedVisibleState,
-            enter = fadeIn(motionScheme.defaultEffectsSpec()),
-            exit = fadeOut(tween(durationMillis = 250)),
+            enter = if (isKeyguardColorOsActive) fadeIn(motionScheme.defaultEffectsSpec())
+                else fadeIn(tween(135)) + scaleIn(
+                    initialScale = 0.82f,
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
+                    animationSpec = spring(dampingRatio = 0.69f, stiffness = 420f),
+                ),
+            exit = if (isKeyguardColorOsActive) fadeOut(tween(250))
+                else fadeOut(tween(145)) + scaleOut(
+                    targetScale = 0.88f,
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
+                    animationSpec = tween(165),
+                ),
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.Center),
@@ -413,7 +423,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
             if (!isKeyguardColorOsRevealed) revealSettled = true
         }
 
-        val chipEnterDelay = if (isKeyguardColorOsActive) 0 else 300
+        val chipEnterDelay = if (isKeyguardColorOsActive) 0 else 145
         AnimatedVisibility(
             visible = isKeyguardChipVisible && !isKeyguardExpanded && !isKeyguardColorOsRevealed,
             enter = fadeIn(
@@ -430,7 +440,9 @@ private fun LegacyAxDynamicBarKeyguardChip(
                         tween(durationMillis = 200, delayMillis = chipEnterDelay)
                     },
                 ),
-            exit = if (isKeyguardColorOsActive) {
+            exit = if (isKeyguardExpanded && !isKeyguardColorOsActive) {
+                androidx.compose.animation.ExitTransition.None
+            } else if (isKeyguardColorOsActive) {
                 fadeOut(tween(durationMillis = 90)) +
                     scaleOut(targetScale = 0.94f, animationSpec = tween(durationMillis = 110))
             } else {
@@ -457,7 +469,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
                     scaleX = impactScaleX.value
                     scaleY = impactScaleY.value
                     translationY = impactOffsetYDp.value.dp.toPx()
-                    alpha = if (isKeyguardColorOsActive && !revealSettled) {
+                    alpha = if (isKeyguardExpanded && !isKeyguardColorOsActive) 0f else if (isKeyguardColorOsActive && !revealSettled) {
                         pillRevealAlpha(revealFraction.value)
                     } else {
                         1f

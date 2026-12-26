@@ -41,6 +41,93 @@ import com.android.systemui.shared.shadow.DoubleShadowTextView;
  * A view to show hints on Keyguard ("Swipe up to unlock", "Tap again to open").
  */
 public class KeyguardIndicationTextView extends DoubleShadowTextView {
+    private boolean mNowBarPill;
+    private com.android.axion.blur.AxBlurBackgroundRenderer mPillBlur;
+    private final android.graphics.drawable.GradientDrawable mPillSurface =
+            new android.graphics.drawable.GradientDrawable();
+
+    private void updatePillRenderer() {
+        if (mNowBarPill && isAttachedToWindow() && getVisibility() == VISIBLE && length() > 0) {
+            if (mPillBlur == null) {
+                mPillBlur = new com.android.axion.blur.AxBlurBackgroundRenderer(this);
+                mPillBlur.onAttachedToWindow();
+            }
+        } else {
+            releasePillRenderer();
+        }
+    }
+
+    private void releasePillRenderer() {
+        if (mPillBlur != null) {
+            mPillBlur.onDetachedFromWindow();
+            mPillBlur = null;
+        }
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        releasePillRenderer();
+        super.onDetachedFromWindow();
+    }
+
+    @Override public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        if (!visible) releasePillRenderer();
+        else updatePillRenderer();
+    }
+
+    @Override protected boolean verifyDrawable(android.graphics.drawable.Drawable who) {
+        return (mPillBlur != null && mPillBlur.verifyDrawable(who)) || super.verifyDrawable(who);
+    }
+
+    private final android.graphics.Paint mPillPaint =
+            new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+    public void setNowBarPill(boolean enabled) {
+        if (mNowBarPill == enabled) return;
+        mNowBarPill = enabled;
+        updatePillRenderer();
+        invalidate();
+    }
+
+    @Override
+    protected void onTextChanged(CharSequence text, int start, int before, int count) {
+        super.onTextChanged(text, start, before, count);
+        if (mNowBarPill) updatePillRenderer();
+    }
+
+    @Override
+    public void draw(android.graphics.Canvas canvas) {
+        // Keep the native indication queue, accessibility and biometric actions intact.
+        final android.text.Layout layout = getLayout();
+        if (mNowBarPill && getBackground() == null && layout != null && length() > 0) {
+            final float dp = getResources().getDisplayMetrics().density;
+            float width = 0;
+            for (int line = 0; line < layout.getLineCount(); line++) {
+                width = Math.max(width, layout.getLineWidth(line));
+            }
+            float x = getWidth() * .5f;
+            float y = getHeight() * .5f;
+            float w = Math.min(x - dp, Math.max(36 * dp, width * .5f + 16 * dp));
+            float h = Math.min(y - dp, Math.max(18 * dp, layout.getHeight() * .5f + 4 * dp));
+            boolean lightText = android.graphics.Color.luminance(getCurrentTextColor()) > .5f;
+            int tint = com.android.axion.blur.AxBlurColors.surfaceLightTint(getContext());
+            mPillSurface.setBounds(Math.round(x - w), Math.round(y - h),
+                    Math.round(x + w), Math.round(y + h));
+            mPillSurface.setCornerRadius(h);
+            if (mPillBlur == null
+                    || !mPillBlur.drawBackgroundWithOverlayColor(canvas, mPillSurface, tint)) {
+                mPillPaint.setStyle(android.graphics.Paint.Style.FILL);
+                mPillPaint.setColor((tint & 0x00ffffff) | 0xcc000000);
+                canvas.drawRoundRect(x - w, y - h, x + w, y + h, h, h, mPillPaint);
+            }
+            mPillPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            mPillPaint.setStrokeWidth(.3f * dp);
+            mPillPaint.setColor(lightText ? 0x4DFFFFFF : 0x4D000000);
+            canvas.drawRoundRect(x - w, y - h, x + w, y + h, h, h, mPillPaint);
+        }
+        super.draw(canvas);
+    }
+
     // Minimum luminance for texts to receive shadows.
     private static final float MIN_TEXT_SHADOW_LUMINANCE = 0.5f;
     public static final long Y_IN_DURATION = 600L;

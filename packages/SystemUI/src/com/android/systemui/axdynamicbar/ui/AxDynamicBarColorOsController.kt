@@ -170,8 +170,9 @@ constructor(
 
     private val stackGatingState: StateFlow<Triple<Boolean, Boolean, Boolean>> = run {
         val lockscreenOrAod =
-            combine(isModeActive, interactor.isOnKeyguard) { modeActive, onKeyguard ->
-                modeActive && onKeyguard
+            combine(isModeActive, interactor.isOnKeyguard, interactor.isKeyguardFadingAway,
+                interactor.isDozing) { modeActive, onKeyguard, fading, dozing ->
+                modeActive && (onKeyguard || fading || dozing)
             }
         val shadeClosed =
             combine(
@@ -204,11 +205,11 @@ constructor(
         }.distinctUntilChanged()
         combine(lockscreenOrAod, shadeClosed, hasRevealAnchor, presentation, isHidingNotificationsOnly) {
             onKg, closed, hasEvents, (revealed, activityExpanded, bouncer), hideNotifsOnly ->
-            // Opening the activity or authentication is not a request to reveal
-            // the native stack. Keep the ColorOS animator in its tucked state
-            // instead of cancelling it (which snaps all rows to full visibility).
+            // The notification pipeline and the pill can attach on different frames.
+            // Keep rows hidden while the ColorOS anchor is still being resolved.
             val active = onKg && closed && (hasEvents || revealed || activityExpanded || bouncer)
-            Triple(active, active && revealed && !activityExpanded && !bouncer, !active && hideNotifsOnly)
+            val hideRows = !active && (hideNotifsOnly || (onKg && closed))
+            Triple(active, active && revealed && !activityExpanded && !bouncer, hideRows)
         }
             .distinctUntilChanged()
             .stateIn(applicationScope, SharingStarted.Eagerly, Triple(false, false, false))
@@ -309,7 +310,8 @@ constructor(
         ) { modeActive, onKeyguard, dozing, dozeAmt, bouncer ->
             modeActive && onKeyguard && !dozing && !dozeAmt && !bouncer
         }
-            .distinctUntilChanged()
+        .combine(interactor.isKeyguardFadingAway) { awake, fading -> awake && !fading }
+        .distinctUntilChanged()
             .onEach { canStayRevealed ->
                 if (!canStayRevealed) collapse()
             }
@@ -362,6 +364,8 @@ constructor(
     }
 
     fun isStackGatingActive(): Boolean = stackGatingState.value.first
+
+    fun isLeavingKeyguard(): Boolean = isModeActive.value && interactor.isKeyguardFadingAway.value
 
     fun isStackRevealed(): Boolean = stackGatingState.value.second
 
