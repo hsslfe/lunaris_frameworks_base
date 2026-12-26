@@ -20,6 +20,7 @@ import android.content.Context
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import com.android.systemui.axdynamicbar.ui.compose.SwipePageTransition
+import com.android.systemui.axdynamicbar.ui.compose.LocalSwipePageOpacity
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -131,7 +132,7 @@ fun StatusBarPopup(
     val incomingMusic = viewModel.popupContent is PopupContentModel.Media
     // Keep music's extra pre-sizing window, but bring ordinary paging closer
     // to the same relaxed rhythm without premeasuring any other card.
-    val baseDuration = if (incomingMusic) 420 else 360
+    val baseDuration = if (incomingMusic) 450 else 410
     val duration = if (settings.isReducedMotion || !isVisible || viewModel.popupContent.isNotificationPopup) 0
         else (baseDuration / settings.animationSpeed).toInt().coerceIn(1, 480)
     val fadeOutMillis = duration * 2 / 5
@@ -139,20 +140,20 @@ fun StatusBarPopup(
     SwipePageTransition(
         target = viewModel,
         pageKey = viewModel.chipId,
-        travel = { 14.dp },
+        travel = { 26.dp },
         direction = { _, _ -> if (pageDirection >= 0) 1 else -1 },
         durationMillis = duration,
         // Keep a short directional glide for music after its bounds are prepared.
         // A smaller distance avoids pushing player controls against the outline.
-        enterTravel = { if (it.popupContent is PopupContentModel.Media) 8.dp else 14.dp },
+        enterTravel = { if (it.popupContent is PopupContentModel.Media) 16.dp else 26.dp },
         fadeOutMillis = fadeOutMillis,
         fadeInMillis = fadeInMillis,
         exitEasing = ExpandedPageExitEasing,
         enterEasing = ExpandedPageEnterEasing,
         retargetFromCurrent = true,
-        preserveExitDuration = incomingMusic,
+        preserveExitDuration = false,
     ) { page, motion ->
-        LunarisBarContentTheme(page.popupContent, page.chipId) {
+        ActivityBarTheme(page) {
             LunarisBarPopupWindow(
                 viewModel, page, motion, fadeOutMillis, isVisible, chipBoundsInScreen, canPage, onPage, onHidden, chipIsCompanion, stackedChips,
                 isMediaAvailable, isInterrupted, mainSlotBounds,
@@ -181,6 +182,7 @@ private fun LunarisBarPopupWindow(
     val density = LocalDensity.current
     val settings = LocalLunarisBarState.current.settings
     val notification = viewModel.popupContent.isNotificationPopup
+    val pageOpacity = LocalSwipePageOpacity.current
     val unlock =
         (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Unlock
     val connect = viewModel.popupContent.isConnectPopup
@@ -317,17 +319,17 @@ private fun LunarisBarPopupWindow(
             onHidden = onHidden,
             allowOutsideInteraction = notification,
             notificationChipId = viewModel.chipId.takeIf { notification },
-            chipId = viewModel.chipId,
-            popupContent = viewModel.popupContent,
+            chipId = page.chipId,
+            popupContent = page.popupContent,
             compactOrigin = chipIsCompanion,
             onNotificationSwipeDismiss = dismissNotification,
             onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
             pageScale = {
                 if (isVisible && !notification && !settings.isReducedMotion) {
                     val amount = if (swipeDragging) swipeCompression else swipeSettle.value
-                    // The outline and content share this transform. Permit a small
-                    // elastic overshoot without clipping the first spring rebound.
-                    1f - 0.04f * amount.coerceIn(-0.25f, 1f)
+                    // Drive both layers from the same interruptible page clock.
+                    val pinch = 1f - pageOpacity().coerceIn(0f, 1f)
+                    1f - 0.235f * pinch - 0.055f * amount.coerceIn(-0.16f, 1f) * (1f - pinch)
                 } else 1f
             },
             fastEnter = unlock,
@@ -369,8 +371,8 @@ private fun LunarisBarPopupWindow(
                         val speed = swipeSettings.animationSpeed
                         val damping = when {
                             !elastic -> Spring.DampingRatioNoBouncy
-                            bounce == 2 -> 0.46f
-                            else -> 0.55f
+                    bounce == 2 -> 0.66f
+                    else -> 0.78f
                         }
                         // A lower natural frequency makes the rebound relaxed rather
                         // than a sharp kick. One continuous spring handles both the

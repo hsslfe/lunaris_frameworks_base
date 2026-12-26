@@ -374,7 +374,7 @@ internal fun LunarisBarStackedPopupMotion(
                                 ) {
                                     lunarisBarExpandedShape(settings, chip.popupContent, chip.chipId)
                                 }
-                            LunarisBarContentTheme(chip.popupContent, chip.chipId) {
+                            ActivityBarTheme(chip) {
                                 LunarisBarSurface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = itemShape,

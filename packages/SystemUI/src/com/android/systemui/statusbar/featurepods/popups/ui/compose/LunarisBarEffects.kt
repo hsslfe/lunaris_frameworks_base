@@ -137,23 +137,33 @@ internal fun rememberBarEffects(
     val effectArtwork = music?.colors ?: artwork
     val effectPrimary = effectArtwork?.first ?: primary
     val effectAccent = music?.theme?.accent ?: colors.accent
-    val activityColor = music?.colors?.first ?: when (activity) {
-        is PopupContentModel.SystemEvent -> when (activity.kind) {
-            SystemEventKind.Charging, SystemEventKind.Call -> Color(0xFF53D889)
-            SystemEventKind.Hotspot, SystemEventKind.Bluetooth, SystemEventKind.Vpn -> Color(0xFF6AAEFF)
-            SystemEventKind.Timer -> Color(0xFFFFB45D)
-            SystemEventKind.Recording -> Color(0xFFFF6C75)
-            else -> primary
-        }
-        is PopupContentModel.ScreenRecord -> Color(0xFFFF6C75)
-        is PopupContentModel.Alarm, is PopupContentModel.Stopwatch -> Color(0xFFFFB45D)
-        else -> primary
-    }
+    val owner = LocalActivityOwner.current
+    val useActivity = flag("outline_activity_colors") || flag("glow_activity_colors") ||
+        flag("outer_glow_activity_colors") || flag("inner_glow_activity_colors")
+    val media = (activity as? PopupContentModel.Media)?.model
+    val event = activity as? PopupContentModel.SystemEvent
+    val icon = media?.artworkIcon ?: owner?.icons?.firstOrNull()?.icon
+    val shades = if (useActivity && owner != null && (media != null ||
+        event?.kind == SystemEventKind.Notification ||
+        (event?.kind == SystemEventKind.Ongoing && event.live == null))) {
+        rememberLunarisBarGlowShades(
+            enabled = true,
+            icon = (icon as? com.android.systemui.common.shared.model.Icon.Loaded)?.drawable,
+            iconKey = if (media != null) owner.statusGlowKey()
+                else owner.sourcePackageName?.let { it to owner.sourceUserId } ?: owner.chipId,
+            fallback = colors.accent,
+        )
+    } else null
+    val targetColor = if (useActivity && owner != null && owner.popupContent == activity)
+        activityGlowColor(owner, shades?.light, colors.accent) else effectPrimary
+    val activityColor by androidx.compose.animation.animateColorAsState(
+        targetColor, tween(if (settings.isReducedMotion || !useActivity) 0 else 180),
+        label = "LunarisActivityColor",
+    )
     val activityOutline = flag("outline_activity_colors")
     val automaticOutline = flag("outline_auto") || activityOutline
     val outlinePrimary = if (activityOutline) activityColor else effectPrimary
-    val outlineSecondary = if (activityOutline && effectArtwork == null)
-        lerp(activityColor, Color.White, 0.35f) else effectArtwork?.second ?: secondary
+    val outlineSecondary = if (activityOutline) activityColor else effectArtwork?.second ?: secondary
     // New per-layer keys fall back to the old shared profile, never to each other.
     fun glowFlag(layer: String, name: String) = flag("${layer}_glow_$name", flag("glow_$name"))
     fun glowNumber(layer: String, name: String, fallback: Int, max: Int) =
@@ -183,8 +193,8 @@ internal fun rememberBarEffects(
         outlineGradientType = number("outline_gradient_type", 0, 2),
         outlineAnimated = flag("outline_animated"),
         outlineSpeed = number("outline_speed", 5, 10).coerceAtLeast(1),
-        glowFollowsOutline = glowFlag("outer", "follows_outline"),
-        innerGlowFollowsOutline = glowFlag("inner", "follows_outline"),
+        glowFollowsOutline = glowFlag("outer", "follows_outline") && !glowFlag("outer", "activity_colors"),
+        innerGlowFollowsOutline = glowFlag("inner", "follows_outline") && !glowFlag("inner", "activity_colors"),
         innerGlow = flag("inner_glow") && !(expandedMusic && flag("inner_glow_disable_music")),
         outerGlow = flag("outer_glow") && !(expandedMusic && flag("outer_glow_disable_music")),
         outerGlowTarget = if (mini) number("outer_glow_target", 3, 3) else 3,

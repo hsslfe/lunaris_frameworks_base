@@ -85,6 +85,7 @@ internal fun LunarisBarMorphPopup(
     fastEnter: Boolean,
     popupContent: PopupContentModel?,
     chipId: PopupChipId,
+    pageScale: () -> Float,
     compactOrigin: Boolean,
     secondaryContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
@@ -410,20 +411,20 @@ internal fun LunarisBarMorphPopup(
             surface.placeWithLayer(0, 0) {
                 val current = scene.frame
                 transformOrigin = TransformOrigin(0f, 0f)
-                translationX = current.left
+                translationX = current.left + current.width * (1f - pageScale()) / 2f
                 translationY = current.top
-                scaleX = current.width / surface.width.coerceAtLeast(1)
-                scaleY = current.height / surface.height.coerceAtLeast(1)
+                scaleX = current.width / surface.width.coerceAtLeast(1) * pageScale()
+                scaleY = current.height / surface.height.coerceAtLeast(1) * pageScale()
                 alpha = surfaceAlpha()
             }
             card.placeWithLayer(0, 0) {
                 val current = scene.frame
                 val scale = scene.contentScale.coerceAtLeast(0.01f)
                 transformOrigin = TransformOrigin(0f, 0f)
-                translationX = current.left
+                translationX = current.left + current.width * (1f - pageScale()) / 2f
                 translationY = current.top
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale * pageScale()
+                scaleY = scale * pageScale()
                 alpha = surfaceAlpha().coerceAtLeast(0.001f)
                 this.shape = LunarisBarMorphClip(currentShape, current.size, scale)
                 clip = true

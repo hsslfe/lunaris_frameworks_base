@@ -635,13 +635,13 @@ internal fun IslandPopupMorph(
                 val swipeScale = pageScale()
                 alpha = surfaceFade.value
                 scaleX = swipeScale
-                scaleY = 1f - (1f - swipeScale) * 1.65f
+                scaleY = 1f - (1f - swipeScale) * 0.78f
             }
             card.placeWithLayer((pageFrame.center.x - card.width / 2f).roundToInt(), pageFrame.top.roundToInt()) {
                 transformOrigin = TransformOrigin(0.5f, 0f)
                 val swipeScale = pageScale()
                 scaleX = swipeScale
-                scaleY = 1f - (1f - swipeScale) * 1.65f
+                scaleY = 1f - (1f - swipeScale) * 0.78f
             }
             secondary.place(secondaryLeft.roundToInt(), (pageFrame.bottom + gap).roundToInt())
         }

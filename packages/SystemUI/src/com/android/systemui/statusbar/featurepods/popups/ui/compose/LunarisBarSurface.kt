@@ -278,14 +278,17 @@ internal fun BoxScope.PagingMediaPopupBackground(shape: Shape) {
     val pageOpacity = LocalSwipePageOpacity.current
     val surfaceColor = LocalLunarisBarColors.current.surface
     Box(
-        Modifier.matchParentSize().drawBehind {
-            // Keep a plain surface behind the incoming artwork rather than
-            // exposing a completely empty window at the page hand-off.
-            drawRect(surfaceColor, alpha = 1f - pageOpacity().coerceIn(0f, 1f))
+        Modifier.matchParentSize().graphicsLayer {
+            this.shape = shape
+            clip = true
+        }.drawBehind {
+            // Keep a solid underlay while the artwork fades through the pinch.
+            drawRect(surfaceColor)
         },
     ) {
         Box(Modifier.matchParentSize().graphicsLayer {
-            alpha = pageOpacity().coerceIn(0f, 1f)
+            val progress = pageOpacity().coerceIn(0f, 1f)
+            alpha = progress * progress * (3f - 2f * progress)
         }) {
             RedesignedMediaPopupBackground(shape)
         }

@@ -352,10 +352,10 @@ internal fun ColorOsPopupMotion(
                 val swipeScale = pageScale()
                 transformOrigin = TransformOrigin.Center
                 scaleX = cardScale * swipeScale
-                scaleY = cardScale * (1f - (1f - swipeScale) * 1.65f)
+                scaleY = cardScale * (1f - (1f - swipeScale) * 0.78f)
                 translationX = frame.center.x - destination.center.x
                 translationY = frame.center.y - destination.center.y -
-                    (1f - swipeScale) * 1.65f * cardScale * card.height / 2f
+                    (1f - swipeScale) * 0.78f * cardScale * card.height / 2f
                 this.alpha = surfaceAlpha
                 shape = revealShape
                 clip = revealFraction < 1f

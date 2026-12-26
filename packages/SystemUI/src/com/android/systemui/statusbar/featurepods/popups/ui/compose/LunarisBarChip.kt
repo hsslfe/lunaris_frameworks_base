@@ -128,7 +128,7 @@ internal fun LunarisBarChip(
     glowRole: Int = if (companion) 2 else 1,
     glowReveal: State<Float>? = shadeReveal,
 ) {
-    LunarisBarContentTheme(viewModel.popupContent, viewModel.chipId) {
+    ActivityBarTheme(viewModel) {
         LunarisBarChipContent(
             viewModel,
             pageCount,
@@ -460,29 +460,7 @@ private fun LunarisBarChipContent(
                     ?: viewModel.chipId,
             fallback = colors.accent,
         )
-    val statusGlowColor =
-        when {
-            media != null -> statusGlowShades?.light ?: colors.accent
-            info != null -> info.accent.on(Color.White)
-            recording != null || event?.kind == SystemEventKind.Recording -> Color(0xFFFF6B63)
-            event?.kind == SystemEventKind.Charging ||
-                event?.kind == SystemEventKind.Bluetooth ||
-                event?.kind == SystemEventKind.Hotspot ||
-                event?.kind == SystemEventKind.Call ||
-                event?.kind == SystemEventKind.Unlock -> Color(0xFF6EE787)
-            event?.kind == SystemEventKind.Timer ||
-                viewModel.popupContent is PopupContentModel.Stopwatch -> IosColors.Orange
-            viewModel.popupContent is PopupContentModel.Alarm -> Color(0xFFFF6B63)
-            viewModel.popupContent is PopupContentModel.Flashlight -> IosColors.Yellow
-            event?.kind == SystemEventKind.Vpn -> IosColors.Indigo
-            event?.kind == SystemEventKind.Dnd -> IosColors.Lavender
-            event?.kind == SystemEventKind.RecentApps -> IosColors.Blue
-            event?.live != null -> event.live.type.accent
-            viewModel.popupContent is PopupContentModel.LiveScore -> Color(0xFF6EE787)
-            event?.kind == SystemEventKind.Notification ||
-                event?.kind == SystemEventKind.Ongoing -> statusGlowShades?.light ?: Color.White
-            else -> Color.White
-        }
+    val statusGlowColor = activityGlowColor(viewModel, statusGlowShades?.light, colors.accent)
     val statusIconTint =
         when {
             recording != null -> IslandAccents.Recording
@@ -1194,7 +1172,45 @@ private fun Modifier.lunarisBarStatusPulse(enabled: Boolean): Modifier {
     return graphicsLayer { alpha = pulseAlpha }
 }
 
-private fun PopupChipModel.Shown.statusGlowKey(): Any =
+internal val LocalActivityOwner =
+    androidx.compose.runtime.staticCompositionLocalOf<PopupChipModel.Shown?> { null }
+
+@Composable
+internal fun ActivityBarTheme(viewModel: PopupChipModel.Shown, content: @Composable () -> Unit) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalActivityOwner provides viewModel) {
+        LunarisBarContentTheme(viewModel.popupContent, viewModel.chipId, content)
+    }
+}
+
+internal fun activityGlowColor(viewModel: PopupChipModel.Shown, light: Color?, fallback: Color): Color {
+    val event = viewModel.popupContent as? PopupContentModel.SystemEvent
+    val info = (viewModel.popupContent as? PopupContentModel.Info)?.model
+    val media = viewModel.popupContent as? PopupContentModel.Media
+    return when {
+        media != null -> light ?: fallback
+        info != null -> info.accent.on(Color.White)
+        viewModel.popupContent is PopupContentModel.ScreenRecord || event?.kind == SystemEventKind.Recording -> Color(0xFFFF6B63)
+        event?.kind == SystemEventKind.Charging ||
+            event?.kind == SystemEventKind.Bluetooth ||
+            event?.kind == SystemEventKind.Hotspot ||
+            event?.kind == SystemEventKind.Call ||
+            event?.kind == SystemEventKind.Unlock -> Color(0xFF6EE787)
+        event?.kind == SystemEventKind.Timer ||
+            viewModel.popupContent is PopupContentModel.Stopwatch -> IosColors.Orange
+        viewModel.popupContent is PopupContentModel.Alarm -> Color(0xFFFF6B63)
+        viewModel.popupContent is PopupContentModel.Flashlight -> IosColors.Yellow
+        event?.kind == SystemEventKind.Vpn -> IosColors.Indigo
+        event?.kind == SystemEventKind.Dnd -> IosColors.Lavender
+        event?.kind == SystemEventKind.RecentApps -> IosColors.Blue
+        event?.live != null -> event.live.type.accent
+        viewModel.popupContent is PopupContentModel.LiveScore -> Color(0xFF6EE787)
+        event?.kind == SystemEventKind.Notification ||
+            event?.kind == SystemEventKind.Ongoing -> light ?: Color.White
+        else -> Color.White
+    }
+}
+
+internal fun PopupChipModel.Shown.statusGlowKey(): Any =
     when (val content = popupContent) {
         is PopupContentModel.Media ->
             Triple(chipId, content.model.songName?.toString(), content.model.artistName?.toString())
