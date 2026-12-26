@@ -267,7 +267,8 @@ internal fun IndependentNowBarKeyguardChip(
                 collapsedHostReady = false
             }
         }
-        if (isKeyguardChipVisible && isKeyguardExpanded && state != null) {
+        if (isKeyguardChipVisible && isKeyguardExpanded && state != null &&
+            viewModel.keyguardExpansion.hasRequestedPanel) {
             lastExpandedState = state
         }
         val expandedVisibleState = remember { MutableTransitionState(false) }
@@ -311,7 +312,7 @@ internal fun IndependentNowBarKeyguardChip(
                 .fillMaxWidth()
                 .align(Alignment.Center),
         ) {
-            (state ?: lastExpandedState)?.let {
+            lastExpandedState?.let {
                 IndependentNowBarExpandedContent(
                     event = it.event,
                     allEvents = if (it.event is IslandEvent.Notification) {
@@ -827,7 +828,8 @@ private fun KeyguardChipBody(
             (nowBarActionSize.value + SpaceXs.value + SpaceXxs.value)
         (styledWidth.value - 48f - actionsWidthDp).coerceAtLeast(32f).dp
     } else 110.dp
-    val styledShape = if (nowBarStyle != null)
+    val styledShape = if (pager.progress != 0f) SplitPillShape(pager.progress)
+        else if (nowBarStyle != null)
         RoundedCornerShape((nowBarStyle.height * nowBarStyle.corners / 200f).dp)
         else ChipShape
     val styledColor = if (isDozing && nowBarStyle != null) Color.Black

@@ -85,7 +85,7 @@ class AxDynamicBarSettings @Inject constructor(
         _isKeyguardColorOsStyleEnabled.asStateFlow()
 
     // A single snapshot keeps the toggle and intensity consistent during user changes.
-    private val _keyguardColorOsDim = MutableStateFlow(true to DEFAULT_COLOROS_DIM_AMOUNT)
+    private val _keyguardColorOsDim = MutableStateFlow(false to DEFAULT_COLOROS_DIM_AMOUNT)
     val keyguardColorOsDim: StateFlow<Pair<Boolean, Int>> = _keyguardColorOsDim.asStateFlow()
 
     private val _keyguardBatteryChipMode = MutableStateFlow(1)
@@ -255,7 +255,7 @@ class AxDynamicBarSettings @Inject constructor(
 
     private fun refreshColorOsDim() {
         val enabled = secureSettings.getIntForUser(
-            KEY_KEYGUARD_COLOROS_DIM, 1, UserHandle.USER_CURRENT,
+            KEY_KEYGUARD_COLOROS_DIM, 0, UserHandle.USER_CURRENT,
         ) != 0
         val amount = secureSettings.getIntForUser(
             KEY_KEYGUARD_COLOROS_DIM_AMOUNT, DEFAULT_COLOROS_DIM_AMOUNT, UserHandle.USER_CURRENT,

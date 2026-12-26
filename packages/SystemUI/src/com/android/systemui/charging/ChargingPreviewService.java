@@ -32,12 +32,20 @@ public final class ChargingPreviewService extends Service {
         if (token == null || display == null) return true;
         releaseHost();
         try {
-            android.content.Context context = createDisplayContext(display);
+            android.content.Context context = new android.view.ContextThemeWrapper(
+                    createDisplayContext(display), getApplicationInfo().theme != 0
+                            ? getApplicationInfo().theme : android.R.style.Theme_DeviceDefault);
             android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics();
             mHost = new SurfaceControlViewHost(context, display, token);
-            WirelessChargingLayout layout = WirelessChargingLayout.createPixel(context,
-                    Math.max(0, Math.min(100, request.arg2)));
-            mHost.setView(layout, metrics.widthPixels, metrics.heightPixels);
+            final int level = Math.max(0, Math.min(100, request.arg2));
+            final android.widget.FrameLayout stage = new android.widget.FrameLayout(context);
+            android.view.WindowManager.LayoutParams params = new android.view.WindowManager.LayoutParams(
+                    metrics.widthPixels, metrics.heightPixels,
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            mHost.setView(stage, params);
             SurfaceControlViewHost.SurfacePackage surface = mHost.getSurfacePackage();
             if (surface == null) {
                 releaseHost();
@@ -47,6 +55,18 @@ public final class ChargingPreviewService extends Service {
                 Message response = Message.obtain();
                 response.getData().putParcelable("surface", surface);
                 request.replyTo.send(response);
+                // The production layout starts its animators in its constructor.
+                // Wait for a laid-out remote surface before starting the first frame.
+                final SurfaceControlViewHost owner = mHost;
+                stage.postOnAnimation(() -> {
+                    if (owner != mHost || !stage.isAttachedToWindow()) return;
+                    try {
+                        stage.addView(WirelessChargingLayout.createPixel(context, level));
+                    } catch (RuntimeException e) {
+                        android.util.Log.w("ChargingPreview", "Cannot render charging effect", e);
+                        releaseHost();
+                    }
+                });
             } finally {
                 surface.release();
             }

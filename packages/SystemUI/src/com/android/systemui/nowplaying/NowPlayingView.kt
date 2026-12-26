@@ -435,7 +435,30 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
         )
     }
 
+    private var coverageFade: android.animation.ValueAnimator? = null
+    private var coveredByRows = false
+    private val coverageLocation = IntArray(2)
+
+    fun updateRowCoverage(rowBottom: Float, lockTop: Float) {
+        getLocationOnScreen(coverageLocation)
+        val top = coverageLocation[1] + contentTop
+        val covered = showing && contentBottom > contentTop && top < lockTop &&
+            rowBottom >= top
+        if (covered == coveredByRows) return
+        coveredByRows = covered
+        // Keep the track visibility animator and user-selected position independent.
+        coverageFade?.cancel()
+        coverageFade = android.animation.ValueAnimator.ofFloat(
+            transitionAlpha, if (covered) 0f else 1f
+        ).apply {
+            duration = if (covered) 75L else 150L
+            addUpdateListener { transitionAlpha = it.animatedValue as Float }
+            start()
+        }
+    }
+
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (coveredByRows) return false
         if (event.action == android.view.MotionEvent.ACTION_DOWN) {
             val x = event.x
             val y = event.y
@@ -458,6 +481,10 @@ class NowPlayingView(context: Context) : FrameLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
+        coverageFade?.cancel()
+        coverageFade = null
+        coveredByRows = false
+        transitionAlpha = 1f
         super.onDetachedFromWindow()
         
         fadeAnimator?.cancel()

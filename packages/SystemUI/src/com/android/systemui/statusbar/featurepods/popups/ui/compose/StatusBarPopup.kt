@@ -20,6 +20,7 @@ import android.content.Context
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import com.android.systemui.axdynamicbar.ui.compose.SwipePageTransition
+import androidx.compose.ui.graphics.graphicsLayer
 import com.android.systemui.axdynamicbar.ui.compose.LocalSwipePageOpacity
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -129,10 +130,8 @@ fun StatusBarPopup(
             return
         }
     }
-    val incomingMusic = viewModel.popupContent is PopupContentModel.Media
-    // Keep music's extra pre-sizing window, but bring ordinary paging closer
-    // to the same relaxed rhythm without premeasuring any other card.
-    val baseDuration = if (incomingMusic) 450 else 410
+    // Keep the page clock stable when the player binds its first artwork.
+    val baseDuration = 450
     val duration = if (settings.isReducedMotion || !isVisible || viewModel.popupContent.isNotificationPopup) 0
         else (baseDuration / settings.animationSpeed).toInt().coerceIn(1, 480)
     val fadeOutMillis = duration * 2 / 5
@@ -140,12 +139,12 @@ fun StatusBarPopup(
     SwipePageTransition(
         target = viewModel,
         pageKey = viewModel.chipId,
-        travel = { 26.dp },
+        travel = { 16.dp },
         direction = { _, _ -> if (pageDirection >= 0) 1 else -1 },
         durationMillis = duration,
         // Keep a short directional glide for music after its bounds are prepared.
         // A smaller distance avoids pushing player controls against the outline.
-        enterTravel = { if (it.popupContent is PopupContentModel.Media) 16.dp else 26.dp },
+        enterTravel = { 16.dp },
         fadeOutMillis = fadeOutMillis,
         fadeInMillis = fadeInMillis,
         exitEasing = ExpandedPageExitEasing,
@@ -485,7 +484,14 @@ private fun LunarisBarPopupWindow(
                         // recreate the visible player. Only precompose a pending music page.
                         fun measurePage(model: PopupChipModel.Shown) =
                             subcompose(model.chipId) {
-                                Box(pageMotion, propagateMinConstraints = true) {
+                                Box(pageMotion.graphicsLayer {
+                                    val fraction = pageOpacity().coerceIn(0f, 1f)
+                                    // Keep controls inset until the outline reaches its full size.
+                                    val reveal = fraction * fraction * (3f - 2f * fraction)
+                                    scaleX = 0.88f + 0.12f * reveal
+                                    scaleY = scaleX
+                                    alpha = reveal
+                                }, propagateMinConstraints = true) {
                                     key(model.chipId) {
                                         CompositionLocalProvider(
                                             LocalLunarisBarMorphChipId provides model.chipId
@@ -502,9 +508,14 @@ private fun LunarisBarPopupWindow(
                             }.single().measure(constraints)
 
                         val visible = measurePage(page)
+                        // Warm the incoming player without resizing the outgoing card to
+                        // the new aspect ratio while it is still fully visible.
                         val target = if (preparingMusic) measurePage(viewModel) else visible
-                        layout(target.width, target.height) {
-                            visible.place((target.width - visible.width) / 2, 0)
+                        val blend = if (preparingMusic) 1f - pageOpacity().coerceIn(0f, 1f) else 0f
+                        val w = visible.width + ((target.width - visible.width) * blend).toInt()
+                        val h = visible.height + ((target.height - visible.height) * blend).toInt()
+                        layout(w, h) {
+                            visible.place((w - visible.width) / 2, 0)
                         }
                     }
                 }

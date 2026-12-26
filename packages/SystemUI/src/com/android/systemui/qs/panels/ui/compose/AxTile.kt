@@ -294,6 +294,7 @@ fun ContentScope.AxTile(
             squishiness = squishiness,
             modifier =
                 modifier
+                    .modularAnimation(uiState.state, whole = true)
                     .then(surfaceRevealModifier)
                     .fillMaxWidth()
                     .lunarisTilePressAnimation(
@@ -379,6 +380,7 @@ fun ContentScope.AxTile(
                     if (compact) {
                         val iconModifier =
                             Modifier.align(Alignment.Center)
+                                .modularAnimation(uiState.state, whole = false)
                                 .thenIf(contentBounceable != null) {
                                     Modifier.bounceScale {
                                         contentBounceable!!.iconBounceScale

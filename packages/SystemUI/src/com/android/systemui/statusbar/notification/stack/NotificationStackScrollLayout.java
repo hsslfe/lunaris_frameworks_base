@@ -6611,6 +6611,14 @@ public class NotificationStackScrollLayout
     public float getLockscreenNotificationAvailableHeight(float defaultHeight) {
         final float previewTopOffset = getMotoCompactPreviewTopOffset();
         if (!areLockscreenNotificationsBottomAnchored()) {
+            final LockscreenNotificationStack stack =
+                    mStackScrollAlgorithm.getLockscreenNotificationStack();
+            if (stack.isEnabled()) {
+                final float stackTop = SceneContainerFlag.isEnabled()
+                        ? mAmbientState.getStackTop() : mAmbientState.getTopPadding();
+                stack.getAvailableHeight(defaultHeight + previewTopOffset, 0f, 0f,
+                        stackTop - previewTopOffset, 0f);
+            }
             return defaultHeight + previewTopOffset;
         }
         final View root = getRootView();
@@ -7174,6 +7182,60 @@ public class NotificationStackScrollLayout
         LockscreenStackPresentation.update(0f, stack.getControlsFade());
     }
 
+    private float mDeckBottom = Float.MAX_VALUE;
+    private float mDeckTop = -1f;
+
+    private float visibleWidgetBottom(View view, float origin) {
+        if (view == null || !view.isShown() || view.getAlpha() <= 0f) return -1f;
+        view.getLocationOnScreen(mTempInt2);
+        return mTempInt2[1] + view.getHeight() * view.getScaleY() - origin;
+    }
+
+    private void updateDeckBounds() {
+        final LockscreenNotificationStack stack =
+                mStackScrollAlgorithm.getLockscreenNotificationStack();
+        final View root = getRootView();
+        final boolean active = stack.isEnabled() && mAmbientState.isOnKeyguard()
+                && mAmbientState.getFractionToShade() == 0f && !mAmbientState.isPulsing();
+        if (!active && mDeckBottom == Float.MAX_VALUE && mDeckTop < 0f) return;
+        getLocationOnScreen(mTempInt2);
+        final float origin = mTempInt2[1];
+        mDeckTop = -1f;
+        mDeckBottom = Float.MAX_VALUE;
+        float lockTop = -1f;
+        if (active) {
+            final View lock = root.findViewById(R.id.device_entry_icon_view);
+            if (lock != null && lock.getHeight() > 0) {
+                lock.getLocationOnScreen(mTempInt2);
+                lockTop = mTempInt2[1];
+                if (lockTop > origin) mDeckBottom = lockTop - origin - 8f * mDensity;
+            }
+            mDeckTop = Math.max(visibleWidgetBottom(root.findViewById(R.id.keyguard_widgets), origin),
+                    visibleWidgetBottom(root.findViewById(R.id.keyguard_app_widgets), origin));
+            mDeckTop = Math.max(mDeckTop,
+                    visibleWidgetBottom(root.findViewById(R.id.keyguard_widget_content_bottom), origin));
+            if (mDeckTop >= 0f) mDeckTop += 4f * mDensity;
+        }
+        if (stack.setVisibleBounds(mDeckTop, mDeckBottom == Float.MAX_VALUE ? -1f : mDeckBottom)) {
+            requestChildrenUpdate();
+        }
+        final View lyrics = root.findViewById(R.id.now_playing_view);
+        if (lyrics instanceof com.android.systemui.nowplaying.NowPlayingView playing) {
+            float bottom = -1f;
+            if (active && lockTop > 0f && !mColorOsRevealAnimator.isUnclipped()) {
+                for (int i = 0; i < getChildCount(); ++i) {
+                    if (getChildAt(i) instanceof ExpandableNotificationRow row &&
+                            row.getVisibility() == VISIBLE && row.getAlpha() > 0f && !row.isPinned()) {
+                        bottom = Math.max(bottom, getScaledTop(row)
+                                + row.getActualHeight() * row.getScaleY());
+                    }
+                }
+            }
+            playing.updateRowCoverage(bottom < 0f ? -1f : origin + Math.min(bottom, mDeckBottom),
+                    lockTop);
+        }
+    }
+
     private final Path mKeyguardRowClip = new Path();
     private float mKeyguardClipTop = -1f;
     private int mKeyguardClipWidth;
@@ -7185,10 +7247,16 @@ public class NotificationStackScrollLayout
                 || row.isHeadsUpAnimatingAway() || row.isExpandAnimationRunning()
                 || row.hasExpandingChild() || mLaunchingNotification || mPanelSwipeInProgress
                 || mColorOsRevealAnimator.isUnclipped() || isMotoCompactPreviewVisible()) return -1;
-        final float top = mStackScrollAlgorithm.getLockscreenNotificationStack().getRowClipTop();
+        final float top = Math.max(mDeckTop,
+                mStackScrollAlgorithm.getLockscreenNotificationStack().getRowClipTop());
         final int width = getWidth();
         final float radius = Math.min(28f * mDensity, (width - 2f * mSidePaddings) * 0.5f);
-        if (top < 0f || radius <= 0f || getScaledTop(row) >= top + radius) return -1;
+        int bottomSave = -1;
+        if (getScaledTop(row) + row.getActualHeight() * row.getScaleY() > mDeckBottom) {
+            bottomSave = canvas.save();
+            canvas.clipRect(0f, 0f, width, mDeckBottom);
+        }
+        if (top < 0f || radius <= 0f || getScaledTop(row) >= top + radius) return bottomSave;
         if (mKeyguardClipTop != top || mKeyguardClipWidth != width
                 || mKeyguardClipInset != mSidePaddings || mKeyguardClipRadius != radius) {
             mKeyguardClipTop = top;
@@ -7200,7 +7268,7 @@ public class NotificationStackScrollLayout
                     top + 2f * radius + getResources().getDisplayMetrics().heightPixels,
                     radius, radius, Path.Direction.CW);
         }
-        int saved = canvas.save();
+        int saved = bottomSave >= 0 ? bottomSave : canvas.save();
         canvas.clipPath(mKeyguardRowClip);
         return saved;
     }
@@ -8177,6 +8245,7 @@ public class NotificationStackScrollLayout
         }
         updateStackClipOut();
         publishLockscreenStackPresentation();
+        updateDeckBounds();
         dispatchDrawContent(canvas);
     }
 

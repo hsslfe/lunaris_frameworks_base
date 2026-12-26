@@ -668,7 +668,7 @@ internal fun LunarisBarPopupMotion(
                     val swipeScale = pageScale()
                     this.alpha = surfaceAlpha
                     transformOrigin = TransformOrigin(0f, 0f)
-                    val squishY = 1f - (1f - swipeScale) * 0.78f
+                    val squishY = swipeScale
                     translationX = (1f - swipeScale) * surfaceWidth / 2f
                     scaleX = swipeScale
                     scaleY = squishY
@@ -682,7 +682,7 @@ internal fun LunarisBarPopupMotion(
             }
             card.placeWithLayer(surfaceLeft.roundToInt(), y.roundToInt()) {
                 val swipeScale = pageScale()
-                val squishY = 1f - (1f - swipeScale) * 0.78f
+                val squishY = swipeScale
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = (1f - swipeScale) * surfaceWidth / 2f
                 if (original) {

@@ -6,6 +6,7 @@ import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
+import androidx.compose.ui.graphics.asComposePath
 import android.graphics.drawable.GradientDrawable
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -191,6 +192,7 @@ internal class MusicPillBlurHost(context: Context) : View(context) {
         blur.verifyDrawable(who) || super.verifyDrawable(who)
 
     private val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bodyBounds = android.graphics.RectF()
     private val bodyPath = AndroidPath()
     private val blobPath = AndroidPath()
     private var splitProgress = 0f
@@ -202,22 +204,14 @@ internal class MusicPillBlurHost(context: Context) : View(context) {
     }
 
     private fun drawSplit(canvas: Canvas) {
-        val split = abs(splitProgress)
-        val density = resources.displayMetrics.density
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val gap = density * PILL_SPLIT_GAP_DP * (1f - split) * (split * 8f).coerceAtMost(1f)
-        val blobWidth = w * 0.5f * split
-        val bodyWidth = w - blobWidth - gap
-        val forward = splitProgress > 0f
-        val bodyLeft = if (forward) 0f else w - bodyWidth
-        val blobLeft = if (forward) w - blobWidth else 0f
-        val radius = minOf(h, bodyWidth) / 2f
+        splitPillPaths(width.toFloat(), height.toFloat(), resources.displayMetrics.density,
+            splitProgress, bodyPath, blobPath)
+        val bounds = bodyBounds
+        bodyPath.computeBounds(bounds, true)
+        val bodyLeft = bounds.left
+        val bodyWidth = bounds.width()
+        val radius = minOf(bounds.height(), bodyWidth) / 2f
         val fill = overlayColor and 0x00FFFFFF or (PILL_BLOB_ALPHA shl 24)
-        bodyPath.rewind()
-        bodyPath.addRoundRect(
-            bodyLeft, 0f, bodyLeft + bodyWidth, h, radius, radius, AndroidPath.Direction.CW,
-        )
         blobPaint.color = fill
         if (
             !blur.draw(
@@ -231,23 +225,6 @@ internal class MusicPillBlurHost(context: Context) : View(context) {
             )
         ) {
             canvas.drawPath(bodyPath, blobPaint)
-        }
-        val blobRadius = minOf(h, blobWidth) / 2f
-        val blobInset = (h * 0.12f * (1f - split)).coerceAtLeast(0f)
-        blobPath.rewind()
-        blobPath.addRoundRect(
-            blobLeft, blobInset, blobLeft + blobWidth, h - blobInset,
-            blobRadius, blobRadius, AndroidPath.Direction.CW,
-        )
-        val merge = ((split - PILL_MERGE_START) / (1f - PILL_MERGE_START)).coerceIn(0f, 1f)
-        if (merge > 0f) {
-            val seam = if (forward) bodyWidth else blobWidth
-            val neck = h * 0.32f * merge
-            blobPath.addRect(
-                seam - h * 0.3f, h / 2f - neck, seam + h * 0.3f, h / 2f + neck,
-                AndroidPath.Direction.CW,
-            )
-            blobPath.op(bodyPath, AndroidPath.Op.DIFFERENCE)
         }
         canvas.drawPath(blobPath, blobPaint)
     }
@@ -316,6 +293,8 @@ private fun LegacyAxDynamicBarKeyguardChip(
     val batteryString by viewModel.batteryString.collectAsStateWithLifecycle()
     val isKeyguardDynamicBarEnabled = isKeyguardEnabled
     val batteryVisible by viewModel.legacyKeyguardBatteryVisible.collectAsStateWithLifecycle()
+    val swipe = remember(viewModel) { PillSwipeMotion(viewModel) }
+    val swipeView = LocalView.current
     val pager = rememberKeyguardPillPager()
     val revealFraction =
         AxDynamicBarColorOsController.revealFractionFlow.collectAsStateWithLifecycle()
@@ -325,7 +304,9 @@ private fun LegacyAxDynamicBarKeyguardChip(
             if (chargingChip != null) 1 else 0
     }
     val pagerEnabled = isKeyguardColorOsActive && pageCount > 1
-    LaunchedEffect(pagerEnabled) {
+    pager.showContour = pagerEnabled
+    LaunchedEffect(pagerEnabled, state?.event?.id) {
+        swipe.release()
         if (!pagerEnabled) pager.release(0f, 1f) {}
     }
 
@@ -334,10 +315,16 @@ private fun LegacyAxDynamicBarKeyguardChip(
 
     Box(modifier = modifier) {
 
+        // Retain the requested card until its exit finishes. The idle flow can already
+        // point at the next activity while Compose is still drawing the previous one.
+        var closingCard by remember { mutableStateOf<IslandEvent?>(null) }
+        if (isKeyguardExpanded && viewModel.keyguardExpansion.hasRequestedPanel &&
+            panelEvent != null) closingCard = panelEvent
         val expandedVisibleState = remember { MutableTransitionState(false) }
         expandedVisibleState.targetState = isKeyguardChipVisible && isKeyguardExpanded && panelEvent != null
         LaunchedEffect(expandedVisibleState.isIdle, expandedVisibleState.currentState) {
             if (expandedVisibleState.isIdle && !expandedVisibleState.currentState) {
+                closingCard = null
                 viewModel.keyguardExpansion.notifyCollapseSettled()
             }
         }
@@ -359,7 +346,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
                 .fillMaxWidth()
                 .align(Alignment.Center),
         ) {
-            panelEvent?.let { event ->
+            closingCard?.let { event ->
                 KeyguardExpandedContent(
                     event = event,
                     interactor = viewModel.interactor,
@@ -423,9 +410,10 @@ private fun LegacyAxDynamicBarKeyguardChip(
             if (!isKeyguardColorOsRevealed) revealSettled = true
         }
 
-        val chipEnterDelay = if (isKeyguardColorOsActive) 0 else 145
+        val chipEnterDelay = 0
         AnimatedVisibility(
-            visible = isKeyguardChipVisible && !isKeyguardExpanded && !isKeyguardColorOsRevealed,
+            visible = isKeyguardChipVisible && !isKeyguardExpanded && !isKeyguardColorOsRevealed &&
+                expandedVisibleState.isIdle && !expandedVisibleState.currentState,
             enter = fadeIn(
                 tween(
                     durationMillis = if (isKeyguardColorOsActive) 140 else 200,
@@ -476,6 +464,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
                     }
                 }
                 .keyguardPillArcs(pager) { pagerEnabled }
+                .then(if (isKeyguardColorOsActive) Modifier else Modifier.pillSwipeMotion(swipe))
                 .pointerInput(viewModel, pagerEnabled, if (pagerEnabled) null else state?.event?.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(pass = PointerEventPass.Initial)
@@ -495,8 +484,10 @@ private fun LegacyAxDynamicBarKeyguardChip(
                                 if (dragging && !canceled && !pagerEnabled) {
                                     if (!change.isConsumed) {
                                         change.consume()
-                                        if (totalDx > 0f) viewModel.cycleKeyguardPrev()
-                                        else viewModel.cycleKeyguardNext()
+                                        if (pageCount > 1) {
+                                            swipe.cycle(previous = totalDx > 0f, includeCharging = true)
+                                            swipeView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                        }
                                     }
                                 } else if (dragging && !canceled) {
                                     val consumed = change.isConsumed
@@ -521,10 +512,13 @@ private fun LegacyAxDynamicBarKeyguardChip(
                                 if (pagerEnabled) {
                                     tracker.addPointerInputChange(change)
                                     pager.drag(dx, size.width.toFloat())
+                                } else if (pageCount > 1) {
+                                    swipe.drag(dx, touchSlop)
                                 }
                                 change.consume()
                             }
                         }
+                        swipe.release()
                         if (pagerEnabled && dragging && !released) {
                             pager.release(0f, size.width.toFloat()) {}
                         }
@@ -672,7 +666,13 @@ private fun KeyguardChipBody(
     }
     val dynamicMinWidth = if (isLargePill) MusicChipMinWidth else 48.dp
 
-    Box(contentAlignment = Alignment.Center) {
+    Box(
+        modifier = if (pager.showContour) Modifier.border(
+            1.dp, accent.copy(alpha = 0.78f),
+            if (pager.progress == 0f) ChipShape else SplitPillShape(pager.progress),
+        ) else Modifier,
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
                 .matchParentSize(),
@@ -1208,7 +1208,13 @@ private fun KeyguardBatteryChip(
     val isMultiLine = info.isCharging && parts.size >= 2
     val dynamicHeight = if (isMultiLine) 48.dp else ChipHeight
 
-    Box(contentAlignment = Alignment.Center) {
+    Box(
+        modifier = if (pager.showContour) Modifier.border(
+            1.dp, accent.copy(alpha = 0.78f),
+            if (pager.progress == 0f) ChipShape else SplitPillShape(pager.progress),
+        ) else Modifier,
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1883,5 +1889,55 @@ private fun Modifier.squishAnimation(toggleCount: Int): Modifier {
     return this.graphicsLayer {
         this.scaleX = scaleX.value
         this.scaleY = scaleY.value
+    }
+}
+
+// Both the Android blur host and Compose decorations must use the same moving seam.
+private fun splitPillPaths(
+    w: Float, h: Float, density: Float, splitProgress: Float,
+    bodyPath: AndroidPath, blobPath: AndroidPath,
+) {
+    val split = abs(splitProgress)
+    val gap = density * PILL_SPLIT_GAP_DP * (1f - split) * (split * 8f).coerceAtMost(1f)
+    val blobWidth = w * 0.5f * split
+    val bodyWidth = w - blobWidth - gap
+    val forward = splitProgress > 0f
+    val bodyLeft = if (forward) 0f else w - bodyWidth
+    val blobLeft = if (forward) w - blobWidth else 0f
+    val radius = minOf(h, bodyWidth) / 2f
+    bodyPath.rewind()
+    bodyPath.addRoundRect(
+        bodyLeft, 0f, bodyLeft + bodyWidth, h, radius, radius, AndroidPath.Direction.CW,
+    )
+    val blobRadius = minOf(h, blobWidth) / 2f
+    val blobInset = (h * 0.12f * (1f - split)).coerceAtLeast(0f)
+    blobPath.rewind()
+    blobPath.addRoundRect(
+        blobLeft, blobInset, blobLeft + blobWidth, h - blobInset,
+        blobRadius, blobRadius, AndroidPath.Direction.CW,
+    )
+    val merge = ((split - PILL_MERGE_START) / (1f - PILL_MERGE_START)).coerceIn(0f, 1f)
+    if (merge > 0f) {
+        val seam = if (forward) bodyWidth else blobWidth
+        val neck = h * 0.32f * merge
+        blobPath.addRect(
+            seam - h * 0.3f, h / 2f - neck, seam + h * 0.3f, h / 2f + neck,
+            AndroidPath.Direction.CW,
+        )
+        blobPath.op(bodyPath, AndroidPath.Op.DIFFERENCE)
+    }
+}
+
+internal class SplitPillShape(private val progress: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val body = AndroidPath()
+        val blob = AndroidPath()
+        splitPillPaths(size.width, size.height, density.density, progress, body, blob)
+        body.op(blob, AndroidPath.Op.UNION)
+        return androidx.compose.ui.graphics.Outline.Generic(body.asComposePath())
     }
 }

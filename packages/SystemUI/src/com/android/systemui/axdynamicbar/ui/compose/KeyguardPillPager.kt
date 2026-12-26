@@ -62,6 +62,7 @@ internal class KeyguardPillPager(
     private val scope: CoroutineScope,
     private val effects: List<RenderEffect>,
 ) {
+    var showContour by androidx.compose.runtime.mutableStateOf(false)
     var progress by mutableFloatStateOf(0f)
         private set
 

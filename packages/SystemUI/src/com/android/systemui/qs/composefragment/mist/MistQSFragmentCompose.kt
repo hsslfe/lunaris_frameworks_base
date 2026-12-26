@@ -503,7 +503,9 @@ constructor(
                         LocalBlurEnabled provides blurEnabled,
                         LocalAxBlurEnabled provides blurEnabled,
                         LocalAxQsTileStyle provides axQsViewModel.tileStyle,
-                        LocalAxTileAnimationStyle provides axQsViewModel.tileAnimationStyle,
+                        LocalAxTileAnimationStyle provides axQsViewModel.modularTileStyle,
+                        com.android.systemui.qs.panels.ui.compose.LocalAnimateWholeTile provides
+                            (axQsViewModel.modularWholeTile == 1),
                         LocalAxTileHaptic provides axQsViewModel.tileHapticEnabled,
                         LocalAxBrightnessSliderHaptic provides
                             axQsViewModel.brightnessSliderHapticEnabled,

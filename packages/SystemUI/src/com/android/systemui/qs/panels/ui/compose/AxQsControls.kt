@@ -176,6 +176,7 @@ internal fun AxQsButtonControl(
         modifier =
             modifier
                 .fillMaxSize()
+                .then(if (interactive && !inSliderTile) Modifier.modularAnimation(state, whole = true) else Modifier)
                 .lunarisTilePressAnimation(interactionSource, interactive && available)
                 .clip(shape)
                 .lunarisQsRim(rim, shape)
@@ -215,7 +216,7 @@ internal fun AxQsButtonControl(
                 .semantics { contentDescription = description },
     ) {
         Box(
-            if (animationStyle != 0) Modifier.tileToggleAnimation(animationStyle, state) else Modifier,
+            if (animationStyle != 0 && (inSliderTile || !LocalAnimateWholeTile.current)) Modifier.tileToggleAnimation(animationStyle, state) else Modifier,
             contentAlignment = Alignment.Center,
         ) {
             icon(foreground)

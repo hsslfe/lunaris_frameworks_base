@@ -82,6 +82,7 @@ import com.android.systemui.qs.panels.shared.model.LunarisQsBluetoothTileStyle
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelSettings
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LargeTileLabels
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.tileToggleAnimation
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileColors
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileLabel
@@ -93,6 +94,14 @@ val LocalTileScale = staticCompositionLocalOf { 1f }
 val LocalAxQsTileStyle = staticCompositionLocalOf { AxQsTileStyle.PILL }
 val LocalLunarisQsBluetoothTileStyle =
     staticCompositionLocalOf { LunarisQsBluetoothTileStyle.CLASSIC }
+val LocalAnimateWholeTile = staticCompositionLocalOf { false }
+
+@androidx.compose.runtime.Composable
+internal fun Modifier.modularAnimation(state: Int, whole: Boolean): Modifier =
+    if (LocalAnimateWholeTile.current == whole)
+        tileToggleAnimation(LocalAxTileAnimationStyle.current, state)
+    else this
+
 val LocalAxTileAnimationStyle = staticCompositionLocalOf { 0 }
 val LocalAxTileHaptic = staticCompositionLocalOf { true }
 val LocalAxBrightnessSliderHaptic = staticCompositionLocalOf { true }
@@ -350,12 +359,13 @@ fun AxLargeTileContent(
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier =
-                            Modifier.size(40.dp * scale)
+                            Modifier.modularAnimation(tileState, whole = false).size(40.dp * scale)
                                 .clip(CircleShape)
                                 .background(Color.White),
                     )
                 } else {
                     SmallTileContent(
+                        modifier = Modifier.modularAnimation(tileState, whole = false),
                         iconProvider = iconProvider,
                         color = colors.icon,
                         size = { AxTileDefaults.LargeIconSize * scale },
@@ -532,10 +542,11 @@ private fun AxCenteredDeviceTileContent(
                     painter = rememberDrawablePainter(deviceArtwork),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(8.dp * scale),
+                    modifier = Modifier.modularAnimation(tileState, whole = false).fillMaxSize().padding(8.dp * scale),
                 )
             } else {
                 SmallTileContent(
+                    modifier = Modifier.modularAnimation(tileState, whole = false),
                     iconProvider = iconProvider,
                     color = colors.icon,
                     size = { 48.dp * scale },
@@ -641,10 +652,11 @@ private fun AxLargeTileIcon(
             Image(
                 painter = rememberDrawablePainter(deviceArtwork),
                 contentDescription = null,
-                modifier = Modifier.size(40.dp).clip(CircleShape),
+                modifier = Modifier.modularAnimation(tileState, whole = false).size(40.dp).clip(CircleShape),
             )
         } else {
             SmallTileContent(
+                modifier = Modifier.modularAnimation(tileState, whole = false),
                 iconProvider = iconProvider,
                 color = colors.icon,
                 size = { AxTileDefaults.LargeIconSize * scale },

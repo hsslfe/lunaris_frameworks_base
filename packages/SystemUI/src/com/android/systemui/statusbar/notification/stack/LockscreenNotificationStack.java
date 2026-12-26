@@ -54,6 +54,15 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
     private int mAnchorPosition = DEFAULT_ANCHOR_POSITION;
     private float mAnchorBottom = -1f;
     private float mListBottom = -1f;
+    private float mWidgetBottom = -1f;
+    private float mLockTop = -1f;
+
+    boolean setVisibleBounds(float widgetBottom, float lockTop) {
+        if (mWidgetBottom == widgetBottom && mLockTop == lockTop) return false;
+        mWidgetBottom = widgetBottom;
+        mLockTop = lockTop;
+        return true;
+    }
     private float mBottom;
     private float mScroll;
     private float mMaxScroll;
@@ -175,7 +184,7 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
     }
 
     float getRowClipTop() {
-        return mApplied && mAmount == 1f ? mRowClipTop : -1f;
+        return mApplied && mAmount > 0f ? Math.max(mRowClipTop, mWidgetBottom) : -1f;
     }
 
     float getControlsFade() {
@@ -448,21 +457,25 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         final float mediaBlock = mediaState != null
                 ? Math.max(listTop - naturalMediaY, mediaState.height + mListGap) : 0f;
         final float fullPeek = peekAt(count - 1);
+        final float boundary = mLockTop > 0f ? mLockTop
+                : mListBottom > listTop ? mListBottom : listTop + firstHeight + mOffsets[count - 1];
+        final float safeTop = Math.max(listTop, mWidgetBottom);
         final float deckTop;
         final float room;
         if (anchored) {
-            deckTop = Math.max(listTop, mAnchorBottom - firstHeight - fullPeek);
+            deckTop = Math.max(safeTop, Math.min(boundary, mAnchorBottom) - firstHeight - fullPeek);
             // Spend the space below the deck before scrolling the first card away.
-            room = Math.max(0f, mListBottom - deckTop - firstHeight);
+            room = Math.max(0f, boundary - deckTop - firstHeight);
         } else {
-            deckTop = listTop;
-            room = Math.max(0f, mListBottom - deckTop - firstHeight);
+            deckTop = safeTop;
+            room = Math.max(0f, boundary - deckTop - firstHeight);
         }
 
         mMaxScroll = mOffsets[count - 1];
         final float firstStep = count > 1 ? mOffsets[1] : 0f;
         // Only explicit scrolling may lift the first row past the widgets.
-        mRestScroll = Math.min(mMaxScroll, Math.max(firstStep, room));
+        mRestScroll = Math.min(mMaxScroll, room);
+        if (mRestScroll == 0f) mRestScroll = Math.min(mMaxScroll, firstStep);
         if (mPinnedToRest) {
             mScroll = mRestScroll;
         } else if (!mScrollActive) {
@@ -472,9 +485,9 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
         final float listScroll = Math.max(0f, mScroll);
         final float position = positionAt(listScroll, count);
         final float floor = deckTop + firstHeight - Math.min(0f, mScroll)
-                + Math.min(listScroll, mRestScroll);
+                + Math.min(listScroll, Math.min(room, mRestScroll));
         final boolean collapsed = !mExpanded && mScroll <= 0.5f;
-        final float topLimit = Math.max(mTopInset + mTopMargin, listTop);
+        final float topLimit = Math.max(mTopInset + mTopMargin, safeTop);
         final float baseZ = ambientState.getBaseZHeight();
         int previousHeight = 0;
         for (int i = 0; i < count; i++) {
