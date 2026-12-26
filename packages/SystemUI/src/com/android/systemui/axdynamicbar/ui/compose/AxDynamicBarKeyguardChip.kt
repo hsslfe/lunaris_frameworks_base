@@ -304,7 +304,6 @@ private fun LegacyAxDynamicBarKeyguardChip(
             if (chargingChip != null) 1 else 0
     }
     val pagerEnabled = isKeyguardColorOsActive && pageCount > 1
-    pager.showContour = pagerEnabled
     LaunchedEffect(pagerEnabled, state?.event?.id) {
         swipe.release()
         if (!pagerEnabled) pager.release(0f, 1f) {}
@@ -667,10 +666,6 @@ private fun KeyguardChipBody(
     val dynamicMinWidth = if (isLargePill) MusicChipMinWidth else 48.dp
 
     Box(
-        modifier = if (pager.showContour) Modifier.border(
-            1.dp, accent.copy(alpha = 0.78f),
-            if (pager.progress == 0f) ChipShape else SplitPillShape(pager.progress),
-        ) else Modifier,
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -1209,10 +1204,6 @@ private fun KeyguardBatteryChip(
     val dynamicHeight = if (isMultiLine) 48.dp else ChipHeight
 
     Box(
-        modifier = if (pager.showContour) Modifier.border(
-            1.dp, accent.copy(alpha = 0.78f),
-            if (pager.progress == 0f) ChipShape else SplitPillShape(pager.progress),
-        ) else Modifier,
         contentAlignment = Alignment.Center,
     ) {
         Box(
