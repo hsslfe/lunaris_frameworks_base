@@ -102,6 +102,29 @@ public class FooterView extends StackScrollerDecorView {
     private ImageButton mSideClearAllButton;
     private View mFooterButtons;
     private int mFloatingLayoutMode = LAYOUT_NORMAL;
+    private static final String CLEAR_PILL = "lunaris_modular_clear_pill";
+    private boolean mUseClearPill;
+    private final ContentObserver mClearShapeObserver =
+            new ContentObserver(new Handler(Looper.getMainLooper())) {
+                @Override public void onChange(boolean selfChange) {
+                    updateClearShape();
+                }
+            };
+
+    private void updateClearShape() {
+        boolean pill = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                CLEAR_PILL, 0, UserHandle.USER_CURRENT) != 0;
+        if (mUseClearPill == pill) return;
+        mUseClearPill = pill;
+        updateFloatingButtonDimensions();
+        requestLayout();
+    }
+
+    public int getFloatingButtonWidthPx() {
+        int size = getFloatingButtonSizePx();
+        return isBottomFloatingLayout() && mUseClearPill ? size * 2 : size;
+    }
+
     private boolean mFooterLabelVisible;
     private int mContentPaddingTop;
     private FooterViewButton mManageOrHistoryButton;
@@ -130,6 +153,43 @@ public class FooterView extends StackScrollerDecorView {
 
     private final Vibrator mVibrator;
 
+    // Animate only the glyph so the footer can independently scale its background.
+    private static final class ClearButton extends ImageButton {
+        private float angle;
+        private android.animation.ValueAnimator spin;
+
+        ClearButton(Context context) { super(context); }
+
+        void pressIcon() { rotateTo(-24f, 90); }
+        void releaseIcon(boolean clicked) { rotateTo(clicked ? 90f : 0f, 240); }
+
+        void resetIcon() {
+            if (spin != null) spin.cancel();
+            angle = 0f;
+            invalidate();
+        }
+
+        private void rotateTo(float target, long duration) {
+            if (spin != null) spin.cancel();
+            angle = (angle + 45f) % 90f - 45f;
+            spin = android.animation.ValueAnimator.ofFloat(angle, target);
+            spin.setDuration(duration);
+            spin.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
+            spin.addUpdateListener(a -> {
+                angle = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            spin.start();
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            int checkpoint = canvas.save();
+            canvas.rotate(angle, getWidth() / 2f, getHeight() / 2f);
+            super.onDraw(canvas);
+            canvas.restoreToCount(checkpoint);
+        }
+    }
+
     public FooterView(Context context, AttributeSet attrs) {
         super(context, attrs);
         mVibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
@@ -138,6 +198,9 @@ public class FooterView extends StackScrollerDecorView {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        mContext.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(CLEAR_PILL),
+                false, mClearShapeObserver, UserHandle.USER_ALL);
+        updateClearShape();
         if (MistQsMode.isEnabled()) {
             mCosTileBackgroundObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
                 @Override
@@ -154,6 +217,8 @@ public class FooterView extends StackScrollerDecorView {
 
     @Override
     protected void onDetachedFromWindow() {
+        mContext.getContentResolver().unregisterContentObserver(mClearShapeObserver);
+        if (mSideClearAllButton != null) ((ClearButton) mSideClearAllButton).resetIcon();
         if (mCosTileBackgroundObserver != null) {
             mContext.getContentResolver().unregisterContentObserver(mCosTileBackgroundObserver);
             mCosTileBackgroundObserver = null;
@@ -240,8 +305,9 @@ public class FooterView extends StackScrollerDecorView {
         boolean floating = isFloatingClearAllLayout();
         int buttonSize = getFloatingButtonSizePx();
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mSideClearAllButton.getLayoutParams();
-        if (lp != null && (lp.width != buttonSize || lp.height != buttonSize)) {
-            lp.width = buttonSize;
+        int width = getFloatingButtonWidthPx();
+        if (lp != null && (lp.width != width || lp.height != buttonSize)) {
+            lp.width = width;
             lp.height = buttonSize;
             mSideClearAllButton.setLayoutParams(lp);
         }
@@ -483,7 +549,7 @@ public class FooterView extends StackScrollerDecorView {
         mClearAllButton = (FooterViewButton) findSecondaryView();
         mFooterButtons = (View) mClearAllButton.getParent();
         mContentPaddingTop = mContent.getPaddingTop();
-        mSideClearAllButton = new ImageButton(mContext);
+        mSideClearAllButton = new ClearButton(mContext);
         mSideClearAllButton.setImageResource(R.drawable.ic_close);
         mSideClearAllButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         mSideClearAllButton.setContentDescription(
@@ -493,7 +559,7 @@ public class FooterView extends StackScrollerDecorView {
         mSideClearAllButton.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), view.getHeight() / 2f);
             }
         });
         mSideClearAllButton.setClipToOutline(true);
@@ -504,11 +570,13 @@ public class FooterView extends StackScrollerDecorView {
             if (!v.isClickable()) return false;
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
+                ((ClearButton) v).pressIcon();
                 v.animate().scaleX(FLOATING_PRESSED_SCALE).scaleY(FLOATING_PRESSED_SCALE)
                         .setDuration(FLOATING_PRESS_DOWN_MS)
                         .setInterpolator(Interpolators.FAST_OUT_SLOW_IN)
                         .start();
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                ((ClearButton) v).releaseIcon(action == MotionEvent.ACTION_UP);
                 v.animate().scaleX(1f).scaleY(1f)
                         .setDuration(FLOATING_PRESS_UP_MS)
                         .setInterpolator(Interpolators.FAST_OUT_SLOW_IN)

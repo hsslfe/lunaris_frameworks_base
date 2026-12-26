@@ -1427,7 +1427,7 @@ public class NotificationStackScrollLayout
             }
             int widthSpec;
             if (child == mFooterView && mFooterView.isFloatingClearAllLayout()) {
-                int floatingSize = compactLandscape ? mSideClearAllSize : mBottomClearAllSize;
+                int floatingSize = mFooterView.getFloatingButtonWidthPx();
                 widthSpec = MeasureSpec.makeMeasureSpec(floatingSize, MeasureSpec.EXACTLY);
             } else {
                 widthSpec = childWidthSpec;
