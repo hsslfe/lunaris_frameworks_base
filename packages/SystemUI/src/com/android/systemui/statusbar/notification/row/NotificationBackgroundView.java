@@ -446,7 +446,13 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     private boolean shouldDrawFallbackBackground(boolean drewAxBlur) {
-        return !drewAxBlur && (!mAxBlurEnabled || !mAxBlurRenderer.isCrossWindowBlurActive());
+        if (drewAxBlur) return false;
+        // A clipped deck row can miss its blur surface while window blur is still active.
+        // Keep the notification's own drawable and tint until that surface draws again.
+        return !mAxBlurEnabled || !mAxBlurRenderer.isCrossWindowBlurActive()
+                || (getParent() instanceof ExpandableNotificationRow row
+                        && row.isOnKeyguard() && row.getViewState().lockscreenStackScaleApplied
+                        && mTransientBlurFraction >= 1f);
     }
 
     @Override

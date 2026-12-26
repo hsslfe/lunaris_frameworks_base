@@ -8580,9 +8580,12 @@ public class NotificationStackScrollLayout
                     && steps++ <= SeparateShadeNotificationStack.MAX_PEEK_CARDS) {
                 if (cur.getVisibility() == VISIBLE && cur.getAlpha() > 0f) {
                     final float curTop = getScaledTop(cur);
-                    final float curHeight = cur.getActualHeight() * cur.getScaleY();
+                    // Match the painted edge, including clips left by the shelf during handoff.
+                    final int clipped = stack instanceof LockscreenNotificationStack
+                            ? Math.max(cur.getClipBottomAmount(), cur.getBottomOverlap()) : 0;
+                    final float curHeight = (cur.getActualHeight() - clipped) * cur.getScaleY();
                     final float curBottom = curTop + curHeight;
-                    if (rowY < curBottom) {
+                    if (curHeight > 0f && rowY < curBottom) {
                         final float curScaleX = cur.getScaleX();
                         final float curWidth = cur.getWidth() * curScaleX;
                         final float curCenterX = cur.getLeft() + cur.getTranslationX()
@@ -8635,7 +8638,7 @@ public class NotificationStackScrollLayout
     }
 
     private static float getScaledTop(View view) {
-        return view.getY() + view.getHeight() * 0.5f * (1f - view.getScaleY());
+        return view.getY() + view.getPivotY() * (1f - view.getScaleY());
     }
 
     private boolean drawChildInSeparateShadeContainer(Canvas canvas, View child, long drawingTime) {

@@ -857,7 +857,8 @@ public class NotificationShelf extends ActivatableNotificationView {
                     transitionAmount = inShelfAmount;
                 }
                 // We don't want to modify the color if the notification is hun'd
-                if (isLastChild && canModifyColorOfNotifications()) {
+                if (isLastChild && canModifyColorOfNotifications()
+                        && !isLockscreenDeckRow(expandableRow)) {
                     if (colorOfViewBeforeLast == NO_COLOR) {
                         colorOfViewBeforeLast = ownColorUntinted;
                     }
@@ -1113,6 +1114,11 @@ public class NotificationShelf extends ActivatableNotificationView {
         }
     }
 
+    private static boolean isLockscreenDeckRow(ExpandableView view) {
+        return view instanceof ExpandableNotificationRow row && row.isOnKeyguard()
+                && row.getViewState().lockscreenStackScaleApplied;
+    }
+
     /**
      * Update the clipping of this view.
      *
@@ -1130,7 +1136,8 @@ public class NotificationShelf extends ActivatableNotificationView {
             shouldClipOwnTop = view.showingPulsing();
         }
         if (!isPinned) {
-            if (viewEnd > notificationClipEnd && !shouldClipOwnTop) {
+            if (viewEnd > notificationClipEnd && !shouldClipOwnTop
+                    && !isLockscreenDeckRow(view)) {
                 int clipBottomAmount =
                         mEnableNotificationClipping ? (int) (viewEnd - notificationClipEnd) : 0;
                 view.setClipBottomAmount(clipBottomAmount);
