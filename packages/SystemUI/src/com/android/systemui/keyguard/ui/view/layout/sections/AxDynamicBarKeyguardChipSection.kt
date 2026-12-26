@@ -5,6 +5,8 @@ import android.transition.TransitionManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import androidx.compose.runtime.mutableStateOf
+import com.android.internal.view.OneShotPreDrawListener
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.lifecycle.Lifecycle
@@ -105,6 +107,7 @@ constructor(
     private var panelOriginalTranslationZ: Float? = null
     private var dismissOriginalTranslationZ: Float? = null
     private var expandedExitPending = false
+    private val panelHostActive = mutableStateOf(false)
     private var notificationStackOccluded = false
 
     override fun addViews(constraintLayout: ConstraintLayout) {
@@ -140,7 +143,12 @@ constructor(
         indicationController.setSuppressNowBarIndications(pillVisible)
         indicationController.setNowBarOwnsCustomText(viewModel.shouldAdaptCustomLockscreenText.value)
 
-        composeView.setContent { PlatformTheme { AxDynamicBarKeyguardChip(viewModel = viewModel) } }
+        panelHostActive.value = viewModel.isKeyguardExpanded.value || expandedExitPending
+        composeView.setContent {
+            PlatformTheme {
+                AxDynamicBarKeyguardChip(viewModel = viewModel, panelHostActive = panelHostActive)
+            }
+        }
 
         bindHandle =
             composeView.repeatWhenAttached {
@@ -268,6 +276,7 @@ constructor(
         scrim.animate().cancel()
         scrim.isClickable = expanded
         if (expanded) {
+            panelHostActive.value = true
             expandedExitPending = true
             updateNotificationStackOcclusion(constraintLayout)
             WallpaperDepthUtils.get()?.setDynamicBarExpanded(true)
@@ -284,6 +293,7 @@ constructor(
         TransitionManager.endTransitions(constraintLayout)
         if (!expanded && (!expandedExitPending || !viewModel.keyguardExpansion.canShow.value)) {
             expandedExitPending = false
+            if (panelHostActive.value) applyCollapsedLp(composeView, lowUdfps)
             WallpaperDepthUtils.get()?.setDynamicBarExpanded(false)
             setHiddenViewsVisibility(constraintLayout, View.VISIBLE)
         }
@@ -540,6 +550,17 @@ constructor(
             lp.endToEnd = UNSET
         }
         composeView.layoutParams = lp
+        if (panelHostActive.value) {
+            // A finished Compose exit can precede the native constraint pass.
+            // A new expansion owns the host if it interrupted this layout.
+            // An empty wrap-content host can keep zero bounds and receive no
+            // layout-change callback. Pre-draw still runs after constraints resolve.
+            OneShotPreDrawListener.add(composeView) {
+                if (!expandedExitPending && !viewModel.isKeyguardExpanded.value &&
+                    composeView.layoutParams.height == ViewGroup.LayoutParams.WRAP_CONTENT
+                ) panelHostActive.value = false
+            }
+        }
     }
 
     override fun removeViews(constraintLayout: ConstraintLayout) {

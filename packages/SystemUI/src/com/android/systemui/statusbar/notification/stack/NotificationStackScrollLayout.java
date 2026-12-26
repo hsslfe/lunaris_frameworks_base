@@ -7242,6 +7242,7 @@ public class NotificationStackScrollLayout
         LockscreenStackPresentation.update(clockFade, stack.getControlsFade());
     }
 
+    private float mLiveRowTop = -1f;
     private float mDeckBottom = Float.MAX_VALUE;
     private float mDeckTop = -1f;
 
@@ -7258,11 +7259,39 @@ public class NotificationStackScrollLayout
         final boolean active = stack.isEnabled() && !stack.isBottomAnchored()
                 && mAmbientState.isOnKeyguard()
                 && mAmbientState.getFractionToShade() == 0f && !mAmbientState.isPulsing();
-        if (!active && mDeckBottom == Float.MAX_VALUE && mDeckTop < 0f) return;
+        // Clip in parent coordinates on the drawing frame. The algorithm's target
+        // position can already be ahead of a moving media card or clock.
+        mLiveRowTop = -1f;
+        final boolean clipRows = (SceneContainerFlag.isEnabled()
+                ? mAmbientState.isShowingStackOnLockscreen() : mAmbientState.isOnKeyguard())
+                && !mAmbientState.isPulsing() && !mAmbientState.isPulseExpanding()
+                && mAmbientState.getDozeAmount() == 0f
+                && (mAmbientState.getFractionToShade() == 0f || isLockscreenStackDragging())
+                && !isMotoCompactPreviewVisible();
+        if (!active && !clipRows && mDeckBottom == Float.MAX_VALUE && mDeckTop < 0f) return;
         getLocationOnScreen(mTempInt2);
         final float origin = mTempInt2[1];
         mDeckTop = -1f;
         mDeckBottom = Float.MAX_VALUE;
+        if (clipRows) {
+            if (!stack.isBottomAnchored() || stack.isExpanded() || isLockscreenStackDragging()) {
+                mLiveRowTop = SceneContainerFlag.isEnabled()
+                        ? mAmbientState.getStackTop() : mAmbientState.getStackY();
+                for (int id : KEYGUARD_ROW_BOUNDARIES) {
+                    final float edge = visibleWidgetBottom(root.findViewById(id), origin);
+                    if (edge >= 0f) mLiveRowTop = Math.max(mLiveRowTop, edge + 4f * mDensity);
+                }
+            }
+            for (int i = 0; i < getChildCount(); i++) {
+                if (!(getChildAt(i) instanceof MediaContainerView media)
+                        || media.getVisibility() != VISIBLE || media.getAlpha() <= 0f
+                        || media.getChildCount() == 0 || media.getActualHeight() <= 0) continue;
+                final float scale = media.getScaleY();
+                final float edge = media.getY() + media.getPivotY() * (1f - scale)
+                        + (media.getActualHeight() - media.getClipBottomAmount()) * scale;
+                mLiveRowTop = Math.max(mLiveRowTop, edge + mPaddingBetweenElements);
+            }
+        }
         float lockTop = -1f;
         if (active) {
             final View lock = root.findViewById(R.id.device_entry_icon_view);
@@ -7297,6 +7326,16 @@ public class NotificationStackScrollLayout
         }
     }
 
+    private static final int[] KEYGUARD_ROW_BOUNDARIES = {
+        R.id.clock_ls, R.id.dynamic_clock_ls, R.id.lockscreen_clock_view,
+        com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds.INSTANCE
+                .getLOCKSCREEN_CLOCK_VIEW_SMALL(),
+        com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds.INSTANCE
+                .getLOCKSCREEN_CLOCK_VIEW_LARGE(),
+        R.id.keyguard_info_widgets, R.id.keyguard_independent_info_widgets,
+        R.id.keyguard_widgets, R.id.keyguard_app_widgets, R.id.keyguard_widget_content_bottom
+    };
+
     private final Path mKeyguardRowClip = new Path();
     private float mKeyguardClipTop = -1f;
     private int mKeyguardClipWidth;
@@ -7306,10 +7345,11 @@ public class NotificationStackScrollLayout
     private int clipKeyguardRow(Canvas canvas, View child) {
         if (!(child instanceof ExpandableNotificationRow row) || row.isPinned()
                 || row.isHeadsUpAnimatingAway() || row.isExpandAnimationRunning()
-                || row.hasExpandingChild() || mLaunchingNotification || mPanelSwipeInProgress
-                || mColorOsRevealAnimator.isUnclipped() || isMotoCompactPreviewVisible()) return -1;
-        final float top = Math.max(mDeckTop,
-                mStackScrollAlgorithm.getLockscreenNotificationStack().getRowClipTop());
+                || row.hasExpandingChild() || mLaunchingNotification || isMotoCompactPreviewVisible()
+                || ((mPanelSwipeInProgress || mColorOsRevealAnimator.isRunning())
+                        && !isLockscreenStackDragging())) return -1;
+        final float top = Math.max(mLiveRowTop, Math.max(mDeckTop,
+                mStackScrollAlgorithm.getLockscreenNotificationStack().getRowClipTop()));
         final int width = getWidth();
         final float radius = Math.min(28f * mDensity, (width - 2f * mSidePaddings) * 0.5f);
         int bottomSave = -1;

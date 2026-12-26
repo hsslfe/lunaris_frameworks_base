@@ -369,7 +369,9 @@ internal fun IndependentNowBarKeyguardChip(
             if (activityCollapsed || (colorOsCollapsed && isKeyguardColorOsActive)) {
                 // Start once the returning pill is visible, using the same
                 // impact and spring as the ColorOS notification collapse.
-                delay(if (isKeyguardColorOsActive) 155L else 110L)
+                val relaxed = isKeyguardColorOsActive || nowBarStyle.colorOsPager
+                val pressMillis = if (relaxed) 105 else 75
+                delay(if (isKeyguardColorOsActive) 175L else 110L)
                 if (viewModel.keyguardExpansion.isExpanded.value ||
                     !viewModel.isKeyguardChipVisible.value ||
                     viewModel.isBouncerShowing.value ||
@@ -379,32 +381,32 @@ internal fun IndependentNowBarKeyguardChip(
                 coroutineScope {
                     launch {
                         impactScaleX.animateTo(
-                            targetValue = 1.09f,
-                            animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
+                            targetValue = if (relaxed) 1.115f else 1.09f,
+                            animationSpec = tween(durationMillis = pressMillis, easing = FastOutSlowInEasing),
                         )
                         impactScaleX.animateTo(
                             targetValue = 1f,
-                            animationSpec = spring(dampingRatio = 0.44f, stiffness = 420f),
+                            animationSpec = spring(dampingRatio = 0.44f, stiffness = if (relaxed) 245f else 420f),
                         )
                     }
                     launch {
                         impactScaleY.animateTo(
-                            targetValue = 0.87f,
-                            animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
+                            targetValue = if (relaxed) 0.82f else 0.87f,
+                            animationSpec = tween(durationMillis = pressMillis, easing = FastOutSlowInEasing),
                         )
                         impactScaleY.animateTo(
                             targetValue = 1f,
-                            animationSpec = spring(dampingRatio = 0.44f, stiffness = 420f),
+                            animationSpec = spring(dampingRatio = 0.44f, stiffness = if (relaxed) 245f else 420f),
                         )
                     }
                     launch {
                         impactOffsetYDp.animateTo(
                             targetValue = 3f,
-                            animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
+                            animationSpec = tween(durationMillis = pressMillis, easing = FastOutSlowInEasing),
                         )
                         impactOffsetYDp.animateTo(
                             targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.46f, stiffness = 400f),
+                            animationSpec = spring(dampingRatio = 0.46f, stiffness = if (relaxed) 245f else 400f),
                         )
                     }
                 }
@@ -841,7 +843,7 @@ private fun KeyguardChipBody(
     val split = abs(pager.progress)
     val rimAlpha by animateFloatAsState(
         targetValue = if (split > 0.015f) 0f else 1f,
-        animationSpec = tween(if (split > 0.015f) 95 else 175),
+        animationSpec = tween(if (split > 0.015f) 95 else 220),
         label = "Now Bar swipe rim",
     )
     val outerShape = if (nowBarStyle != null)
@@ -922,8 +924,8 @@ private fun KeyguardChipBody(
                 // Interrupting the swipe cannot leave a separate spring running.
                 val landing = if (nowBarStyle?.colorOsPager == true && split <= 0.015f &&
                     !isDozing) 4f * rimAlpha * (1f - rimAlpha) else 0f
-                scaleX = 1f + 0.028f * landing
-                scaleY = 1f - 0.052f * landing
+                scaleX = 1f + 0.044f * landing
+                scaleY = 1f - 0.078f * landing
             }
             .keyguardPillArcs(pager) { nowBarStyle?.more == 3 && eventCount > 1 && !isDozing }
             .then(if (contour != null) Modifier.barOuterGlow(contour, outerShape, contourRotation)

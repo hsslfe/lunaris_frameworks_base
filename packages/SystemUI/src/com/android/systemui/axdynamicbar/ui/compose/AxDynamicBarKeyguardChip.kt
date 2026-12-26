@@ -260,19 +260,21 @@ private fun rememberChargingParts(batteryString: String): List<String> {
 fun AxDynamicBarKeyguardChip(
     viewModel: AxDynamicBarChipViewModel,
     modifier: Modifier = Modifier,
+    panelHostActive: androidx.compose.runtime.State<Boolean>? = null,
 ) {
     val style by viewModel.nowBarAppearance.collectAsStateWithLifecycle()
     if (style.enabled) {
         IndependentNowBarKeyguardChip(viewModel, modifier)
     } else {
-        LegacyAxDynamicBarKeyguardChip(viewModel, modifier)
+        LegacyAxDynamicBarKeyguardChip(viewModel, modifier, panelHostActive)
     }
 }
 
 @Composable
 private fun LegacyAxDynamicBarKeyguardChip(
     viewModel: AxDynamicBarChipViewModel,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
+    panelHostActive: androidx.compose.runtime.State<Boolean>?,
 ) {
     val sourceState by viewModel.chipState.collectAsStateWithLifecycle()
     val state = sourceState?.takeIf { it.keyguardContext }
@@ -320,9 +322,12 @@ private fun LegacyAxDynamicBarKeyguardChip(
         if (isKeyguardExpanded && viewModel.keyguardExpansion.hasRequestedPanel &&
             panelEvent != null) closingCard = panelEvent
         val expandedVisibleState = remember { MutableTransitionState(false) }
-        expandedVisibleState.targetState = isKeyguardChipVisible && isKeyguardExpanded && panelEvent != null
-        LaunchedEffect(expandedVisibleState.isIdle, expandedVisibleState.currentState) {
-            if (expandedVisibleState.isIdle && !expandedVisibleState.currentState) {
+        expandedVisibleState.targetState = isKeyguardChipVisible && isKeyguardExpanded &&
+            (panelEvent != null || closingCard != null)
+        LaunchedEffect(isKeyguardExpanded, panelHostActive?.value,
+            expandedVisibleState.isIdle, expandedVisibleState.currentState) {
+            if (!isKeyguardExpanded && expandedVisibleState.isIdle &&
+                !expandedVisibleState.currentState && panelHostActive?.value != false) {
                 closingCard = null
                 viewModel.keyguardExpansion.notifyCollapseSettled()
             }
@@ -409,7 +414,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
 
         // The side arcs draw outside AnimatedVisibility's content layer. Dispose
         // their parent and the blur host together before the expanded frame.
-        if (isKeyguardExpanded || isKeyguardColorOsRevealed ||
+        if (panelHostActive?.value == true || isKeyguardExpanded || isKeyguardColorOsRevealed ||
             !expandedVisibleState.isIdle || expandedVisibleState.currentState) return@Box
 
         val chipEnterDelay = 0
@@ -438,6 +443,12 @@ private fun LegacyAxDynamicBarKeyguardChip(
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .drawWithContent {
+                    // Cover the frame between the tap and disposal of the native blur view.
+                    if (panelHostActive?.value != true && !viewModel.isKeyguardExpanded.value) {
+                        drawContent()
+                    }
+                }
                 .padding(horizontal = 12.dp, vertical = 2.dp)
                 .onGloballyPositioned { coords ->
                     if (!isKeyguardColorOsRevealed) {
