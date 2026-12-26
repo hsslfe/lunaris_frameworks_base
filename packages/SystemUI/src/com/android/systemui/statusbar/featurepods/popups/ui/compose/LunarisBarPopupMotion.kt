@@ -273,7 +273,7 @@ internal fun LunarisBarPopupMotion(
                     }
             // Paging already supplies an interpolated destination. A second
             // spring here would leave the outline trailing the player.
-            if (isVisible && !notification && pageOpacity() < 1f) {
+            if (isVisible && !notification && pageOpacity() != 1f) {
                 geometry.width.snapTo(destination.width)
                 geometry.height.snapTo(destination.height)
                 geometry.centerX.snapTo(destination.center.x)
@@ -648,9 +648,11 @@ internal fun LunarisBarPopupMotion(
                     maxHeight = (maxHeight - card.height - gap).coerceAtLeast(0),
                 )
             )
-        // Keep the newer Original and notification geometry paths intact.
-        val fullyOpen = !original && !notification && isVisible &&
-            widthProgress.value == 1f && heightProgress.value == 1f
+        // While paging, use this measure pass for both layers, including Original.
+        // The launch geometry is updated asynchronously and can be a frame behind.
+        val paging = isVisible && !notification && pageOpacity() != 1f
+        val fullyOpen = paging || (!original && !notification && isVisible &&
+            widthProgress.value == 1f && heightProgress.value == 1f)
         val surfaceWidth = if (fullyOpen) card.width.toFloat() else w
         val surfaceHeight = if (fullyOpen) card.height.toFloat() else h
         val surfaceLeft = if (fullyOpen) {
@@ -688,7 +690,7 @@ internal fun LunarisBarPopupMotion(
                     translationX = (1f - swipeScale) * surfaceWidth / 2f
                     scaleX = swipeScale
                     scaleY = squishY
-                    if (original) {
+                    if (original && !paging) {
                         translationX += x - x.roundToInt()
                         translationY = y - y.roundToInt()
                         scaleX *= w / background.width.coerceAtLeast(1)
@@ -701,11 +703,11 @@ internal fun LunarisBarPopupMotion(
                 val squishY = swipeScale
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = (1f - swipeScale) * surfaceWidth / 2f
-                if (original) {
+                if (original && !paging) {
                     translationX += x - x.roundToInt()
                     translationY = y - y.roundToInt()
                 }
-                this.alpha = contentAlpha
+                this.alpha = if (paging) 1f else contentAlpha
                 if (notification && !original) {
                     this.shape =
                         object : Shape {

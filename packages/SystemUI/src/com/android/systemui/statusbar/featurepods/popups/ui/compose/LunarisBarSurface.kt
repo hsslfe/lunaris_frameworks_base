@@ -226,12 +226,9 @@ internal fun LunarisBarSurface(
         mini && chipGlow != null -> barWindowOuterGlow(chipGlow, effects, shape, outlineRotation)
         else -> Modifier.barOuterGlow(effects, shape, outlineRotation)
     }
-    val swipePhase = LocalSwipePageOpacity.current
+    // Keep one continuous fill and rim while the old and new content swap.
     Surface(
-        modifier = modifier.then(if (mini) Modifier else Modifier.graphicsLayer {
-            alpha = swipePhase().coerceIn(0f, 1f)
-            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-        }).then(glowModifier),
+        modifier = modifier.then(glowModifier),
         shape = shape,
         color =
             if (customBackground || background != null || blur) Color.Transparent
@@ -265,10 +262,7 @@ internal fun LunarisBarSurface(
                     blurAlpha = blurAlpha,
                 )
             }
-            CompositionLocalProvider(
-                LocalContentColor provides foreground,
-                LocalInsidePagingSurface provides !mini,
-            ) { content() }
+            CompositionLocalProvider(LocalContentColor provides foreground) { content() }
             if (effectsActive && (effects.outlineStyle != 0 || effects.innerGlow)) {
                 BarEffectOutline(
                     effects.copy(innerGlow = effects.innerGlow && (!resting || effectOpacity > 0f)),
@@ -279,22 +273,22 @@ internal fun LunarisBarSurface(
     }
 }
 
-// Some motion styles put the player inside the surface. Others use sibling layers.
-internal val LocalInsidePagingSurface = androidx.compose.runtime.staticCompositionLocalOf { false }
-
-/** Surface opacity already includes the page transition. */
+/** The gradient shares the moving surface bounds; keep its base opaque at handoff. */
 @Composable
 internal fun BoxScope.PagingMediaPopupBackground(shape: Shape) {
     val surfaceColor = LocalLunarisBarColors.current.surface
+    val phase = LocalSwipePageOpacity.current
     Box(
         Modifier.matchParentSize().graphicsLayer {
             this.shape = shape
             clip = true
         }.drawBehind {
             // Keep a solid underlay while the artwork fades through the pinch.
-            drawRect(surfaceColor)
+            drawRect(surfaceColor.copy(alpha = 1f))
         },
     ) {
-        RedesignedMediaPopupBackground(shape)
+        Box(Modifier.matchParentSize().graphicsLayer {
+            alpha = glideFade(phase())
+        }) { RedesignedMediaPopupBackground(shape) }
     }
 }

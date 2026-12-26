@@ -180,7 +180,7 @@ internal fun LunarisBarMorphPopup(
         if (!isVisible) opened = false
         if (!opened) scene.travelling = true
         val target = if (isVisible) destination else origin
-        if (opened && isVisible && pageOpacity() < 1f) {
+        if (opened && isVisible && pageOpacity() != 1f) {
             geometry.width.snapTo(target.width)
             geometry.height.snapTo(target.height)
             geometry.centerX.snapTo(target.center.x)
@@ -321,7 +321,8 @@ internal fun LunarisBarMorphPopup(
             Box(if (contentShown) Modifier else Modifier.clearAndSetSemantics {}) {
                 Box(
                     Modifier.graphicsLayer {
-                        val progress = if (popupContent is PopupContentModel.Media && isVisible)
+                        val progress = if (opened && isVisible && pageOpacity() != 1f) 1f
+                        else if (popupContent is PopupContentModel.Media && isVisible)
                             lunarisBarMorphEase(minOf(scene.widthFraction, scene.heightFraction))
                         else reveal.value
                         val radius = blurRadius * (1f - progress)
@@ -404,7 +405,14 @@ internal fun LunarisBarMorphPopup(
                 )
             )
         secondarySize = IntSize(secondary.width, secondary.height)
-        val frame = scene.frame
+        // Resolve both the outline and the card from the current measurement.
+        val paging = opened && isVisible && pageOpacity() != 1f
+        val pageFrame = if (paging) {
+            val left = lunarisBarPopupLeft(origin.center.x, card.width.toFloat(),
+                constraints.maxWidth.toFloat(), margin.toFloat())
+            Rect(left, targetTop.toFloat(), left + card.width, targetTop.toFloat() + card.height)
+        } else null
+        val frame = pageFrame ?: scene.frame
         val surface =
             measurables[0].measure(
                 Constraints.fixed(
@@ -420,7 +428,7 @@ internal fun LunarisBarMorphPopup(
             }
         layout(constraints.maxWidth, constraints.maxHeight) {
             surface.placeWithLayer(0, 0) {
-                val current = scene.frame
+                val current = pageFrame ?: scene.frame
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = current.left + current.width * (1f - pageScale()) / 2f
                 translationY = current.top
@@ -429,8 +437,8 @@ internal fun LunarisBarMorphPopup(
                 alpha = surfaceAlpha()
             }
             card.placeWithLayer(0, 0) {
-                val current = scene.frame
-                val scale = scene.contentScale.coerceAtLeast(0.01f)
+                val current = pageFrame ?: scene.frame
+                val scale = if (paging) 1f else scene.contentScale.coerceAtLeast(0.01f)
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = current.left + current.width * (1f - pageScale()) / 2f
                 translationY = current.top

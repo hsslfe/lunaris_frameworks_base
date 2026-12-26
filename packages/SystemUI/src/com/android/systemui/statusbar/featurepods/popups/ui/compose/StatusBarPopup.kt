@@ -22,7 +22,7 @@ import android.view.WindowManager
 import com.android.systemui.axdynamicbar.ui.compose.SwipePageTransition
 import com.android.systemui.axdynamicbar.ui.compose.LocalSwipePageOpacity
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -76,10 +76,25 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.isConnectPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import kotlinx.coroutines.launch
 
-// Rest-to-rest curves keep both the fade and its associated slide free of abrupt
-// starts or stops. The shared pager's compact callers keep their existing curves.
-private val ExpandedPageExitEasing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)
-private val ExpandedPageEnterEasing = CubicBezierEasing(0.30f, 0f, 0.40f, 1f)
+// Soft Glide: a smooth release into a damped spring. Both layers sample this
+// same phase, including the small overshoot. Only opacity saturates at one.
+internal fun glideFade(progress: Float): Float {
+    val x = ((progress - 0.022f) / 0.94f).coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
+}
+
+private val ExpandedPageExitEasing = Easing { it * it * (3f - 2f * it) }
+private val ExpandedPageEnterEasing = Easing { fraction ->
+    if (fraction == 0f || fraction == 1f) fraction else {
+        val t = fraction * (0.045 + 8.4 / 14.2)
+        val u = 14.2 * (t - 0.045 * (1.0 - kotlin.math.exp(-t / 0.045)))
+        val q = kotlin.math.sqrt(1.0 - 0.88 * 0.88)
+        (1.0 - kotlin.math.exp(-0.88 * u) *
+            (kotlin.math.cos(q * u) + 0.88 / q * kotlin.math.sin(q * u))).toFloat()
+    }
+}
+
+private fun glideScale(phase: Float) = 1f - (1f - 413f / 526f) * (1f - phase)
 
 /** Displays an island card that grows from, and returns to, the tapped capsule. */
 @Composable
@@ -129,8 +144,8 @@ fun StatusBarPopup(
     val density = LocalDensity.current.density
     val pageSizes = remember(density) { mutableMapOf<PopupChipId, IntSize>() }
     val instant = settings.isReducedMotion || !isVisible || viewModel.popupContent.isNotificationPopup
-    val fadeOutMillis = if (instant) 0 else (185 / settings.animationSpeed).toInt().coerceIn(1, 300)
-    val fadeInMillis = if (instant) 0 else (330 / settings.animationSpeed).toInt().coerceIn(1, 650)
+    val fadeOutMillis = if (instant) 0 else (255 / settings.animationSpeed).toInt().coerceIn(1, 600)
+    val fadeInMillis = if (instant) 0 else (637 / settings.animationSpeed).toInt().coerceIn(1, 1300)
     val duration = fadeOutMillis + fadeInMillis
     SwipePageTransition(
         target = viewModel,
@@ -146,20 +161,18 @@ fun StatusBarPopup(
         preserveExitDuration = false,
         measuredDuration = { model, entering ->
             pageSizes[model.chipId]?.let { size ->
-                // Distance travelled by the lower corner from the compressed capsule.
-                val dx = size.width * 0.195f / density
-                val dy = (size.height / density - 54f * 0.61f).coerceAtLeast(0f)
-                val distance = kotlin.math.sqrt(dx * dx + dy * dy)
-                val durationMs = if (entering) 185f + distance * 1.12f
-                    else 115f + distance * 0.6f
-                (durationMs.coerceIn(145f, 610f) / settings.animationSpeed)
-                    .toInt().coerceIn(1, 900)
+                // Match the short and tall reference cards without classifying activities.
+                val aspect = size.height.toFloat() / size.width.coerceAtLeast(1)
+                val height = ((aspect * 526f - 102f) / 288f).coerceIn(0f, 1f)
+                val speed = (1.13f - 0.13f * height) * settings.animationSpeed
+                val millis = if (entering) 45f + 8400f / 14.2f else 255f
+                (millis / speed).toInt().coerceIn(1, 1300)
             }
         },
     ) { page, _ ->
         ActivityBarTheme(page) {
             LunarisBarPopupWindow(
-                viewModel, page, pageSizes, fadeOutMillis, isVisible, chipBoundsInScreen, canPage, onPage, onHidden, chipIsCompanion, stackedChips,
+                viewModel, page, pageSizes, pageDirection, fadeOutMillis, isVisible, chipBoundsInScreen, canPage, onPage, onHidden, chipIsCompanion, stackedChips,
                 isMediaAvailable, isInterrupted, mainSlotBounds,
             )
         }
@@ -171,6 +184,7 @@ private fun LunarisBarPopupWindow(
     viewModel: PopupChipModel.Shown,
     page: PopupChipModel.Shown,
     pageSizes: MutableMap<PopupChipId, IntSize>,
+    pageDirection: Int,
     fadeOutMillis: Int,
     isVisible: Boolean,
     chipBoundsInScreen: Rect?,
@@ -315,201 +329,212 @@ private fun LunarisBarPopupWindow(
             currentHidePopup()
             currentDismissNotification?.invoke()
         }
-        LunarisBarPopupMotion(
-            isVisible = isVisible,
-            chipBoundsInScreen = chipBoundsInScreen,
-            topInsetPx = topInsetPx,
-            onDismissRequest = { currentHidePopup() },
-            onHidden = onHidden,
-            allowOutsideInteraction = notification,
-            notificationChipId = viewModel.chipId.takeIf { notification },
-            chipId = page.chipId,
-            popupContent = page.popupContent,
-            compactOrigin = chipIsCompanion,
-            onNotificationSwipeDismiss = dismissNotification,
-            onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
-            pageScale = {
-                if (isVisible && !notification && !settings.isReducedMotion) {
-                    val amount = if (swipeDragging) swipeCompression else swipeSettle.value
-                    // Drive both layers from the same interruptible page clock.
-                    val pinch = 1f - pageOpacity().coerceIn(0f, 1f)
-                    1f - 0.39f * pinch - 0.055f * amount.coerceIn(-0.16f, 1f) * (1f - pinch)
-                } else 1f
-            },
-            fastEnter = unlock,
-            useRedesignedMediaBackground =
-                !settings.isStackedCompact &&
-                    !LocalLunarisBarState.current.useMorphMotion &&
-                    LocalLunarisBarState.current.alternativeMedia &&
-                    (page.popupContent as? PopupContentModel.Media)?.useRedesignedMedia ==
-                        true,
-            secondaryContent = {
-                if (!settings.isStackedCompact) {
-                    val media = page.popupContent as? PopupContentModel.Media
-                    if (
-                        media != null &&
-                            (!media.model.lyrics.isNullOrBlank() ||
-                                !media.model.syncedLyrics.isNullOrBlank())
-                    ) {
-                        Box(Modifier.graphicsLayer {
-                            val progress = pageOpacity().coerceIn(0f, 1f)
-                            alpha = progress
-                            scaleX = 0.61f + 0.39f * progress
-                            scaleY = scaleX
-                        }) {
-                            LyricsCard(model = media.model, useRedesignedMedia = false)
+        // Carry the whole surface through the small lateral handoff. Both legs
+        // meet at zero displacement, so direction changes cannot split the rim.
+        Box(Modifier.graphicsLayer {
+            val progress = pageOpacity().coerceIn(0f, 1f)
+            val sign = if (pageDirection >= 0) 1f else -1f
+            val leg = if (page.chipId == viewModel.chipId) 0.8f else -1f
+            translationX = sign * leg * 4.dp.toPx() * 4f * progress * (1f - progress)
+        }, propagateMinConstraints = true) {
+            LunarisBarPopupMotion(
+                isVisible = isVisible,
+                chipBoundsInScreen = chipBoundsInScreen,
+                topInsetPx = topInsetPx,
+                onDismissRequest = { currentHidePopup() },
+                onHidden = onHidden,
+                allowOutsideInteraction = notification,
+                notificationChipId = viewModel.chipId.takeIf { notification },
+                chipId = page.chipId,
+                popupContent = page.popupContent,
+                compactOrigin = chipIsCompanion,
+                onNotificationSwipeDismiss = dismissNotification,
+                onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
+                pageScale = {
+                    if (isVisible && !notification && !settings.isReducedMotion) {
+                        val amount = if (swipeDragging) swipeCompression else swipeSettle.value
+                        // Drive both layers from the same interruptible page clock.
+                        val phase = pageOpacity()
+                        glideScale(phase) - 0.055f * amount.coerceIn(-0.16f, 1f) * phase
+                    } else 1f
+                },
+                fastEnter = unlock,
+                useRedesignedMediaBackground =
+                    !settings.isStackedCompact &&
+                        !LocalLunarisBarState.current.useMorphMotion &&
+                        LocalLunarisBarState.current.alternativeMedia &&
+                        (page.popupContent as? PopupContentModel.Media)?.useRedesignedMedia ==
+                            true,
+                secondaryContent = {
+                    if (!settings.isStackedCompact) {
+                        val media = page.popupContent as? PopupContentModel.Media
+                        if (
+                            media != null &&
+                                (!media.model.lyrics.isNullOrBlank() ||
+                                    !media.model.syncedLyrics.isNullOrBlank())
+                        ) {
+                            Box(Modifier.graphicsLayer {
+                                val progress = pageOpacity()
+                                alpha = glideFade(progress)
+                                scaleX = glideScale(progress)
+                                scaleY = scaleX
+                            }) {
+                                LyricsCard(model = media.model, useRedesignedMedia = false)
+                            }
                         }
                     }
+                },
+            ) {
+                val pagerScope = rememberCoroutineScope()
+                var pageAccumulator by remember { mutableFloatStateOf(0f) }
+                val dismissLabel = stringResource(R.string.lunaris_bar_swipe_dismiss)
+                val pageThresholdPx = with(density) { 56.dp.toPx() }
+                val currentOnPage by rememberUpdatedState(onPage)
+
+                fun settleSwipeSquish(committed: Boolean) {
+                    if (!swipeDragging) return
+                    val compression = swipeCompression
+                    swipeSettleJob?.cancel()
+                    swipeSettleJob =
+                        pagerScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                            swipeSettle.snapTo(compression)
+                            swipeDragging = false
+                            val bounce = swipeSettings.bounce
+                            val elastic = committed && bounce != 0
+                            val speed = swipeSettings.animationSpeed
+                            val damping = when {
+                                !elastic -> Spring.DampingRatioNoBouncy
+                        bounce == 2 -> 0.66f
+                        else -> 0.78f
+                            }
+                            // A lower natural frequency makes the rebound relaxed rather
+                            // than a sharp kick. One continuous spring handles both the
+                            // release and settling, with no timed second scale animation.
+                            swipeSettle.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = damping,
+                                    stiffness = (if (elastic) 120f else 180f) * speed * speed,
+                                    visibilityThreshold = 0.008f,
+                                ),
+                            )
+                        }
                 }
-            },
-        ) {
-            val pagerScope = rememberCoroutineScope()
-            var pageAccumulator by remember { mutableFloatStateOf(0f) }
-            val dismissLabel = stringResource(R.string.lunaris_bar_swipe_dismiss)
-            val pageThresholdPx = with(density) { 56.dp.toPx() }
-            val currentOnPage by rememberUpdatedState(onPage)
 
-            fun settleSwipeSquish(committed: Boolean) {
-                if (!swipeDragging) return
-                val compression = swipeCompression
-                swipeSettleJob?.cancel()
-                swipeSettleJob =
-                    pagerScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                        swipeSettle.snapTo(compression)
-                        swipeDragging = false
-                        val bounce = swipeSettings.bounce
-                        val elastic = committed && bounce != 0
-                        val speed = swipeSettings.animationSpeed
-                        val damping = when {
-                            !elastic -> Spring.DampingRatioNoBouncy
-                    bounce == 2 -> 0.66f
-                    else -> 0.78f
-                        }
-                        // A lower natural frequency makes the rebound relaxed rather
-                        // than a sharp kick. One continuous spring handles both the
-                        // release and settling, with no timed second scale animation.
-                        swipeSettle.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(
-                                dampingRatio = damping,
-                                stiffness = (if (elastic) 120f else 180f) * speed * speed,
-                                visibilityThreshold = 0.008f,
-                            ),
-                        )
-                    }
-            }
-
-            Box(modifier = Modifier.wrapContentSize()) {
-                Box(
-                    modifier =
-                        Modifier.then(
-                                if (!notification && canPage) {
-                                    Modifier.pointerInput(
-                                        notification,
-                                        canPage,
-                                        settings.isReducedMotion,
-                                    ) {
-                                        var initialCompression = 0f
-                                        detectHorizontalDragGestures(
-                                            onDragStart = {
-                                                pageAccumulator = 0f
-                                                if (!notification && !settings.isReducedMotion) {
-                                                    // Sample the currently displayed scale before
-                                                    // interrupting a pending or running release.
-                                                    initialCompression =
-                                                        if (swipeDragging) swipeCompression
-                                                        else swipeSettle.value
-                                                    swipeSettleJob?.cancel()
-                                                    swipeCompression = initialCompression
-                                                    swipeDragging = true
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                val direction =
-                                                    when {
-                                                        pageAccumulator <= -pageThresholdPx -> 1
-                                                        pageAccumulator >= pageThresholdPx -> -1
-                                                        else -> 0
-                                                    }
-                                                pageAccumulator = 0f
-                                                settleSwipeSquish(committed = direction != 0)
-                                                if (direction != 0) currentOnPage(direction)
-                                            },
-                                            onDragCancel = {
-                                                pageAccumulator = 0f
-                                                settleSwipeSquish(committed = false)
-                                            },
-                                            onHorizontalDrag = { change, dragAmount ->
-                                                pageAccumulator += dragAmount
-                                                if (swipeDragging) {
-                                                    val distance = kotlin.math.abs(pageAccumulator)
-                                                    val fraction = distance / (distance + pageThresholdPx)
-                                                    swipeCompression = initialCompression +
-                                                        (1f - initialCompression) * fraction
-                                                }
-                                                change.consume()
-                                            },
-                                        )
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .then(
-                                if (notification)
-                                    Modifier.semantics {
-                                        stateDescription = dismissLabel
-                                        dismiss {
-                                            dismissNotification()
-                                            true
-                                        }
-                                    }
-                                else Modifier
-                            )
-                ) {
-                    // Measure the incoming player offscreen. A single phase controls
-                    // the visible card and its outline, even if the gesture reverses.
-                    val preparingMusic =
-                        isVisible && fadeOutMillis > 0 && viewModel.chipId != page.chipId &&
-                            viewModel.popupContent is PopupContentModel.Media
-                    val insideSurface = LocalInsidePagingSurface.current
-                    SubcomposeLayout(Modifier.graphicsLayer { clip = pageOpacity() < 1f }) { constraints ->
-                        fun measurePage(model: PopupChipModel.Shown) =
-                            subcompose(model.chipId) {
-                                Box(propagateMinConstraints = true) {
-                                    key(model.chipId) {
-                                        CompositionLocalProvider(
-                                            LocalLunarisBarMorphChipId provides model.chipId
+                Box(modifier = Modifier.wrapContentSize()) {
+                    Box(
+                        modifier =
+                            Modifier.then(
+                                    if (!notification && canPage) {
+                                        Modifier.pointerInput(
+                                            notification,
+                                            canPage,
+                                            settings.isReducedMotion,
                                         ) {
-                                            // An outgoing page must dismiss the current popup owner.
-                                            IslandPopupContent(model, { currentHidePopup() }) { expanded ->
-                                                if (model.chipId == currentChipId)
-                                                    notificationReplyExpanded = expanded
-                                                model.onNotificationPopupReplyChanged(expanded)
+                                            var initialCompression = 0f
+                                            detectHorizontalDragGestures(
+                                                onDragStart = {
+                                                    pageAccumulator = 0f
+                                                    if (!notification && !settings.isReducedMotion) {
+                                                        // Sample the currently displayed scale before
+                                                        // interrupting a pending or running release.
+                                                        initialCompression =
+                                                            if (swipeDragging) swipeCompression
+                                                            else swipeSettle.value
+                                                        swipeSettleJob?.cancel()
+                                                        swipeCompression = initialCompression
+                                                        swipeDragging = true
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    val direction =
+                                                        when {
+                                                            pageAccumulator <= -pageThresholdPx -> 1
+                                                            pageAccumulator >= pageThresholdPx -> -1
+                                                            else -> 0
+                                                        }
+                                                    pageAccumulator = 0f
+                                                    settleSwipeSquish(committed = direction != 0)
+                                                    if (direction != 0) currentOnPage(direction)
+                                                },
+                                                onDragCancel = {
+                                                    pageAccumulator = 0f
+                                                    settleSwipeSquish(committed = false)
+                                                },
+                                                onHorizontalDrag = { change, dragAmount ->
+                                                    pageAccumulator += dragAmount
+                                                    if (swipeDragging) {
+                                                        val distance = kotlin.math.abs(pageAccumulator)
+                                                        val fraction = distance / (distance + pageThresholdPx)
+                                                        swipeCompression = initialCompression +
+                                                            (1f - initialCompression) * fraction
+                                                    }
+                                                    change.consume()
+                                                },
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .then(
+                                    if (notification)
+                                        Modifier.semantics {
+                                            stateDescription = dismissLabel
+                                            dismiss {
+                                                dismissNotification()
+                                                true
+                                            }
+                                        }
+                                    else Modifier
+                                )
+                    ) {
+                        // Measure the incoming player offscreen. A single phase controls
+                        // the visible card and its outline, even if the gesture reverses.
+                        val preparingMusic =
+                            isVisible && fadeOutMillis > 0 && viewModel.chipId != page.chipId &&
+                                viewModel.popupContent is PopupContentModel.Media
+                        SubcomposeLayout { constraints ->
+                            fun measurePage(model: PopupChipModel.Shown) =
+                                subcompose(model.chipId) {
+                                    Box(propagateMinConstraints = true) {
+                                        key(model.chipId) {
+                                            CompositionLocalProvider(
+                                                LocalLunarisBarMorphChipId provides model.chipId
+                                            ) {
+                                                // An outgoing page must dismiss the current popup owner.
+                                                IslandPopupContent(model, { currentHidePopup() }) { expanded ->
+                                                    if (model.chipId == currentChipId)
+                                                        notificationReplyExpanded = expanded
+                                                    model.onNotificationPopupReplyChanged(expanded)
+                                                }
                                             }
                                         }
                                     }
+                                }.single().measure(constraints).also {
+                                    if (it.width > 0 && it.height > 0) {
+                                        pageSizes[model.chipId] = IntSize(it.width, it.height)
+                                    }
                                 }
-                            }.single().measure(constraints).also {
-                                if (it.width > 0 && it.height > 0) {
-                                    pageSizes[model.chipId] = IntSize(it.width, it.height)
-                                }
-                            }
 
-                        val visible = measurePage(page)
-                        if (preparingMusic) measurePage(viewModel)
-                        val phase = pageOpacity().coerceIn(0f, 1f)
-                        val fullHeight = visible.height
-                        // Both pages meet at the same height while transparent.
-                        val capsule = 54.dp.roundToPx()
-                        val h = (capsule + ((fullHeight - capsule) * phase).toInt())
-                            .coerceIn(constraints.minHeight, constraints.maxHeight)
-                        // The outer transform scales both the surface and the player.
-                        // Reveal the full-size artwork through the same moving viewport
-                        // instead of scaling its contents a second time.
-                        layout(visible.width, h) {
-                            visible.placeWithLayer(0, (h - fullHeight) / 2) {
-                                alpha = if (insideSurface) 1f else phase
+                            val visible = measurePage(page)
+                            if (preparingMusic) measurePage(viewModel)
+                            val phase = pageOpacity()
+                            val fullHeight = visible.height
+                            // Remove the outer scale from the requested viewport height.
+                            // The inner layer only fits the remaining aspect-ratio change.
+                            val capsule = minOf(fullHeight.toFloat(), visible.width * (86f / 526f))
+                            val visualHeight = capsule + (fullHeight - capsule) * phase
+                            val h = if (phase == 1f) fullHeight else
+                                (visualHeight / glideScale(phase) + 0.5f).toInt()
+                                    .coerceIn(constraints.minHeight, constraints.maxHeight)
+                            val fit = minOf(1f, h.toFloat() / fullHeight.coerceAtLeast(1))
+                            layout(visible.width, h) {
+                                visible.placeWithLayer(0, (h - fullHeight) / 2) {
+                                    scaleX = fit
+                                    scaleY = fit
+                                    alpha = glideFade(phase)
+                                }
                             }
                         }
                     }
