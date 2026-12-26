@@ -36,7 +36,7 @@ import android.widget.TextView;
 import com.android.app.animation.Interpolators;
 import com.android.lunaris.waterripple.WaterRippleView;
 import com.android.settingslib.Utils;
-import com.android.systemui.res.R;
+import com.android.systemui.charging.res.R;
 import com.android.systemui.shared.recents.utilities.Utilities;
 import com.android.systemui.surfaceeffects.ripple.RippleShader;
 import com.android.systemui.surfaceeffects.ripple.RippleShader.RippleShape;
@@ -47,7 +47,10 @@ import java.text.NumberFormat;
 /**
  * @hide
  */
-final class WirelessChargingLayout extends FrameLayout {
+public final class WirelessChargingLayout extends FrameLayout {
+    static final int UNKNOWN_BATTERY_LEVEL = -1;
+    static final long WINDOW_DURATION = 1500L;
+    private android.view.Window mPreviewWindow;
     private static final long CIRCLE_RIPPLE_ANIMATION_DURATION = 2200;
     private static final long ROUNDED_BOX_RIPPLE_ANIMATION_DURATION = 3000;
     // Water lasts 95% as long as Circle; its window gets a short cleanup margin.
@@ -96,8 +99,20 @@ final class WirelessChargingLayout extends FrameLayout {
     }
 
     static WirelessChargingLayout createPixel(Context context, int level) {
-        return new WirelessChargingLayout(context, WirelessChargingAnimation.UNKNOWN_BATTERY_LEVEL,
+        return new WirelessChargingLayout(context, UNKNOWN_BATTERY_LEVEL,
                 level, false, getRippleShapeFromSettings(context));
+    }
+
+    /** Use the Settings window for Water's snapshot and keep blur inside the phone. */
+    public static WirelessChargingLayout createPreview(android.app.Activity activity, int level) {
+        return new WirelessChargingLayout(activity, level);
+    }
+
+    private WirelessChargingLayout(android.app.Activity context, int level) {
+        super(context);
+        mPreviewWindow = context.getWindow();
+        init(context, null, UNKNOWN_BATTERY_LEVEL, level, false,
+                getRippleShapeFromSettings(context));
     }
 
     private static RippleShape getRippleShapeFromSettings(Context context) {
@@ -136,7 +151,7 @@ final class WirelessChargingLayout extends FrameLayout {
             return mRingGlowView.getDuration() + 150;
         }
         return mUseWaterRipple ? WATER_RIPPLE_ANIMATION_DURATION + 100
-                : WirelessChargingAnimation.DURATION;
+                : WINDOW_DURATION;
     }
 
     private int getDynamicRippleColor(Context context, int batteryLevel) {
@@ -166,7 +181,7 @@ final class WirelessChargingLayout extends FrameLayout {
     private void init(Context context, AttributeSet attrs, int transmittingBatteryLevel,
             int batteryLevel, boolean isDozing, RippleShape rippleShape) {
         final boolean showTransmittingBatteryLevel =
-                (transmittingBatteryLevel != WirelessChargingAnimation.UNKNOWN_BATTERY_LEVEL);
+                (transmittingBatteryLevel != UNKNOWN_BATTERY_LEVEL);
 
         int shapeValue = Settings.System.getIntForUser(
                 context.getContentResolver(),
@@ -176,7 +191,7 @@ final class WirelessChargingLayout extends FrameLayout {
         
         mUseGlow = shapeValue == RIPPLE_SHAPE_GLOW;
         if (mUseGlow) {
-            addView(new ChargingGlowView(context, !Utilities.isLargeScreen(context)),
+            addView(new ChargingGlowView(context, mPreviewWindow == null && !Utilities.isLargeScreen(context)),
                     new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
             return;
         }
@@ -193,9 +208,9 @@ final class WirelessChargingLayout extends FrameLayout {
         rippleShape = getRippleShapeFromSettings(context);
 
         // set style based on background
-        int style = R.style.ChargingAnim_WallpaperBackground;
-        if (isDozing) {
-            style = R.style.ChargingAnim_DarkBackground;
+        int style = R.style.LunarisChargingWallpaper;
+        if (isDozing || mPreviewWindow != null) {
+            style = R.style.LunarisChargingDark;
         }
 
         inflate(new ContextThemeWrapper(context, style), R.layout.wireless_charging_layout, this);
@@ -203,7 +218,7 @@ final class WirelessChargingLayout extends FrameLayout {
         final TextView percentage = findViewById(R.id.wireless_charging_percentage);
         final ImageView chargingIcon = findViewById(R.id.wireless_charging_icon);
 
-        if (batteryLevel != WirelessChargingAnimation.UNKNOWN_BATTERY_LEVEL) {
+        if (batteryLevel != UNKNOWN_BATTERY_LEVEL) {
             int dynamicColor;
 
             if (isDynamicColorEnabled(context)) {
@@ -234,7 +249,7 @@ final class WirelessChargingLayout extends FrameLayout {
                 TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, batteryPadding,
                         getResources().getDisplayMetrics()));
 
-        if (batteryLevel != WirelessChargingAnimation.UNKNOWN_BATTERY_LEVEL) {
+        if (batteryLevel != UNKNOWN_BATTERY_LEVEL) {
             percentage.setText(NumberFormat.getPercentInstance().format(batteryLevel / 100f));
             percentage.setAlpha(0);
             chargingIcon.setPadding(sidePadding, 0, 0, 0);
@@ -491,7 +506,11 @@ final class WirelessChargingLayout extends FrameLayout {
             return;
         }
         int[] location = new int[2];
-        effect.getLocationOnScreen(location);
+        if (mPreviewWindow != null) {
+            effect.setPreviewWindow(mPreviewWindow);
+        } else {
+            effect.getLocationOnScreen(location);
+        }
         // The charging window has a fixed lifetime. Do not let a slow animator
         // scale postpone Water's fade until after WindowManager removes it.
         long duration = Math.max(1,

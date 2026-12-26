@@ -49,6 +49,13 @@ class MediaContainerView(context: Context, attrs: AttributeSet?) : ExpandableVie
             context.resources.getDimensionPixelSize(R.dimen.media_notification_corner_radius).toFloat()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (h != oldh && h > 0) {
+            (parent as? NotificationStackScrollLayout)?.onLockscreenPlayerMeasured()
+        }
+    }
+
     public override fun updateClipping() {
         if (clipHeight != actualHeight) {
             clipHeight = actualHeight

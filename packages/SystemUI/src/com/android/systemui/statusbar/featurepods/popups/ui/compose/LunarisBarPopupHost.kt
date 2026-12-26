@@ -50,9 +50,7 @@ internal fun rememberLunarisBarPopupDetached(
             (view.rootView.layoutParams as? WindowManager.LayoutParams)?.type ==
                 WindowManager.LayoutParams.TYPE_STATUS_BAR
         }
-    val detached = remember(view) { booleanArrayOf(detachOnOpen) }
-    if (isMediaShown) detached[0] = true
-    return isStatusBarHost && detached[0]
+    return isStatusBarHost && remember(view) { detachOnOpen || isMediaShown }
 }
 
 @Composable

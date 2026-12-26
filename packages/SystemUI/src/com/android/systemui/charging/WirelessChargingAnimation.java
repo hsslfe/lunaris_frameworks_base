@@ -38,8 +38,8 @@ import com.android.systemui.utils.windowmanager.WindowManagerProvider;
  * @hide
  */
 public class WirelessChargingAnimation {
-    public static final int UNKNOWN_BATTERY_LEVEL = -1;
-    public static final long DURATION = 1500;
+    public static final int UNKNOWN_BATTERY_LEVEL = WirelessChargingLayout.UNKNOWN_BATTERY_LEVEL;
+    public static final long DURATION = WirelessChargingLayout.WINDOW_DURATION;
     private static final String TAG = "WirelessChargingView";
     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
 

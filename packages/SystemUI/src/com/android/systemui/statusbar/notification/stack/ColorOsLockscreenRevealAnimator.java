@@ -159,7 +159,20 @@ final class ColorOsLockscreenRevealAnimator {
     }
 
     boolean hasRevealableContent() {
-        if (!mHost.isAttachedToWindow() || !mHost.isShown()) return false;
+        if (!mHost.isAttachedToWindow()) return false;
+        // The collapsed clock can leave a media-only stack with zero row slots.
+        // Use the bound player's own eligibility to begin the reveal. Drawing still
+        // requires fresh visible bounds in prepareFrame().
+        for (int i = 0; !mRevealed && i < mHost.getChildCount(); i++) {
+            if (mHost.getChildAt(i) instanceof MediaContainerView media
+                    && media.getViewState() instanceof MediaContainerView.MediaContainerViewState state
+                    && state.getShouldBeVisible() && media.getChildCount() > 0
+                    && media.getChildAt(0).getMeasuredHeight() > 0
+                    && media.getVisibility() != View.GONE) {
+                return true;
+            }
+        }
+        if (!mHost.isShown()) return false;
         for (int i = 0; i < mHost.getChildCount(); i++) {
             if (mHost.getChildAt(i) instanceof ExpandableView child
                     && isDrawableChild(child) && mHost.isInteractiveRevealedChild(child)) {

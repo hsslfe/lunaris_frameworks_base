@@ -404,6 +404,10 @@ constructor(
         postToMain { requestReveal() }
     }
 
+    // Called on the main thread by the stack gesture handler. StateFlow delivery
+    // can trail the gesture, so consume an accepted request even while measuring.
+    fun requestStackReveal(): Boolean = requestReveal()
+
     private fun requestReveal(): Boolean {
         if (!canPresentReveal() || _isRevealed.value || pendingRevealDeadline != 0L) {
             return false
@@ -436,7 +440,9 @@ constructor(
     }
 
     private fun onNativeContentChanged(source: RevealContentSource, available: Boolean) {
-        if (source !== revealContentSource || !_isRevealed.value) return
+        if (source !== revealContentSource) return
+        if (available && pendingRevealDeadline != 0L) tryCommitReveal()
+        if (!_isRevealed.value) return
         if (available) {
             mainHandler.removeCallbacks(verifyEmptyReveal)
             emptyCheckScheduled = false

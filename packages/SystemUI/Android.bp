@@ -515,6 +515,25 @@ filegroup {
     visibility: ["//visibility:private"],
 }
 
+// Compile the same five charging effects into the preview and the lock screen.
+filegroup {
+    name: "lunaris-charging-renderer-srcs",
+    srcs: [
+        "src/com/android/systemui/charging/WirelessChargingLayout.java",
+        "src/com/android/systemui/charging/ChargingGlowView.kt",
+        "src/com/android/systemui/charging/ChargingRingGlowView.kt",
+    ],
+    visibility: ["//packages/apps/Settings"],
+}
+
+android_library {
+    name: "LunarisChargingResources",
+    manifest: "charging/AndroidManifest.xml",
+    resource_dirs: ["charging/res"],
+    use_resource_processor: true,
+    visibility: ["//frameworks/base/packages/SystemUI", "//packages/apps/Settings"],
+}
+
 filegroup {
     name: "SystemUI-core-srcs",
     srcs: [
@@ -545,6 +564,7 @@ android_library {
         "axquicklook-client",
         "ax_compose",
         "lunaris_water_ripple",
+        "LunarisChargingResources",
         "LunarisClockMaker",
         "LunarisLockscreenWidgets",
         "LunarisExtraInfoWidgets",

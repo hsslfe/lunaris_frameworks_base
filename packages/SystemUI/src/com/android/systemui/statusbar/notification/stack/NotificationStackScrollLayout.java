@@ -6585,6 +6585,17 @@ public class NotificationStackScrollLayout
         }
     }
 
+    void onLockscreenPlayerMeasured() {
+        if (!onKeyguard()) return;
+        // The player can bind after the first stack pass, with no notification event.
+        requestChildrenUpdate();
+        post(() -> {
+            if (!isAttachedToWindow() || !onKeyguard()) return;
+            notifyHeightChangeListener(mShelf);
+            reportColorOsRevealContent(mColorOsRevealAnimator.hasRevealableContent());
+        });
+    }
+
     public void setLockscreenNotificationsBottomAnchored(boolean bottomAnchored) {
         if (mStackScrollAlgorithm.getLockscreenNotificationStack()
                 .setBottomAnchored(bottomAnchored)) {
@@ -6850,6 +6861,12 @@ public class NotificationStackScrollLayout
             finishMotoCompactSelection();
         }
         mColorOsRevealAnimator.updateState(active, revealed, hideNotificationsOnly);
+        if (active && revealed) {
+            // Recompute space after releasing clock suppression even with zero rows.
+            requestLayout();
+            requestChildrenUpdate();
+            notifyHeightChangeListener(mShelf);
+        }
         if (active && !revealed && mStackScrollAlgorithm != null) {
             setLockscreenNotificationStackExpanded(false);
         }
@@ -7123,8 +7140,7 @@ public class NotificationStackScrollLayout
         if (controller == null) {
             return false;
         }
-        controller.reveal();
-        if (!controller.isRevealed().getValue()) {
+        if (!controller.requestStackReveal()) {
             return false;
         }
         performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);

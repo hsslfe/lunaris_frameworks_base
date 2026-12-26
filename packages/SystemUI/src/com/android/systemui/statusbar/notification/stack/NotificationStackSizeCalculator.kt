@@ -271,7 +271,9 @@ constructor(
         }
 
         // Could be < 0 if the space available is less than the shelf size. Returns 0 in this case.
-        maxNotifications = max(0, maxNotifications)
+        val playerOnly = isMediaShowingInStack && onLockscreen() &&
+            stack.showableChildren().singleOrNull() is MediaContainerView
+        maxNotifications = max(if (playerOnly) 1 else 0, maxNotifications)
         log {
             val sequence = if (SPEW) " stackHeightSequence=${stackHeightSequence.toList()}" else ""
             "--- computeMaxKeyguardNotifications(" +

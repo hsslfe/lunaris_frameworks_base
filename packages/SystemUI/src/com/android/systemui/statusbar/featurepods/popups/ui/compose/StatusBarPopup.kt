@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -78,7 +79,7 @@ import kotlinx.coroutines.launch
 // Rest-to-rest curves keep both the fade and its associated slide free of abrupt
 // starts or stops. The shared pager's compact callers keep their existing curves.
 private val ExpandedPageExitEasing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)
-private val ExpandedPageEnterEasing = CubicBezierEasing(0.2f, 0f, 0.2f, 1f)
+private val ExpandedPageEnterEasing = CubicBezierEasing(0.32f, 0f, 0.32f, 1f)
 
 /** Displays an island card that grows from, and returns to, the tapped capsule. */
 @Composable
@@ -125,12 +126,17 @@ fun StatusBarPopup(
             return
         }
     }
-    // Keep the page clock stable when the player binds its first artwork.
-    val baseDuration = 450
-    val duration = if (settings.isReducedMotion || !isVisible || viewModel.popupContent.isNotificationPopup) 0
-        else (baseDuration / settings.animationSpeed).toInt().coerceIn(1, 480)
-    val fadeOutMillis = duration * 2 / 5
-    val fadeInMillis = duration - fadeOutMillis
+    // Keep the exit consistent. Give the taller player and widget pages more time
+    // to grow without restarting the transition when metadata changes.
+    val enterMillis = when (viewModel.popupContent) {
+        is PopupContentModel.Media -> 405
+        is PopupContentModel.Utility -> 380
+        else -> 315
+    }
+    val instant = settings.isReducedMotion || !isVisible || viewModel.popupContent.isNotificationPopup
+    val fadeOutMillis = if (instant) 0 else (185 / settings.animationSpeed).toInt().coerceIn(1, 300)
+    val fadeInMillis = if (instant) 0 else (enterMillis / settings.animationSpeed).toInt().coerceIn(1, 650)
+    val duration = fadeOutMillis + fadeInMillis
     SwipePageTransition(
         target = viewModel,
         pageKey = viewModel.chipId,
@@ -175,7 +181,7 @@ private fun LunarisBarPopupWindow(
     val pageOpacity = LocalSwipePageOpacity.current
     val unlock =
         (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Unlock
-    val connect = viewModel.popupContent.isConnectPopup
+    val connect = page.popupContent.isConnectPopup
     val passive = notification || connect
     val stackedMode =
         settings.isStackedCompact && !passive && !unlock && stackedChips.isNotEmpty()
@@ -196,8 +202,8 @@ private fun LunarisBarPopupWindow(
     var swipeSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val detached =
         rememberLunarisBarPopupDetached(
-            detachOnOpen =
-                isMediaAvailable && viewModel.popupContent !is PopupContentModel.SystemEvent,
+            // Switching window hosts on the first media swipe replays the opening animation.
+            detachOnOpen = !passive && (canPage || isMediaAvailable),
             isMediaShown = viewModel.chipId == PopupChipId.MediaControl,
         )
     LunarisBarPopupHost(
@@ -262,8 +268,8 @@ private fun LunarisBarPopupWindow(
             }
         }
         if (connect) {
-            val connectChip = remember { arrayOf(viewModel) }
-            if (viewModel.autoPopupRequest != null) connectChip[0] = viewModel
+            val connectChip = remember { arrayOf(page) }
+            if (page.autoPopupRequest != null) connectChip[0] = page
             key(connectChip[0].autoPopupRequest) {
                 LunarisBarConnectPopup(
                     content = connectChip[0].popupContent as PopupContentModel.SystemEvent,
@@ -337,7 +343,14 @@ private fun LunarisBarPopupWindow(
                             (!media.model.lyrics.isNullOrBlank() ||
                                 !media.model.syncedLyrics.isNullOrBlank())
                     ) {
-                        LyricsCard(model = media.model, useRedesignedMedia = false)
+                        Box(Modifier.graphicsLayer {
+                            val progress = pageOpacity().coerceIn(0f, 1f)
+                            alpha = progress
+                            scaleX = 0.61f + 0.39f * progress
+                            scaleY = scaleX
+                        }) {
+                            LyricsCard(model = media.model, useRedesignedMedia = false)
+                        }
                     }
                 }
             },

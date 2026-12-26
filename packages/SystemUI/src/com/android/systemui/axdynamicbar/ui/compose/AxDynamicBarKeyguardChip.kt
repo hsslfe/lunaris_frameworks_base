@@ -304,6 +304,10 @@ private fun LegacyAxDynamicBarKeyguardChip(
             if (chargingChip != null) 1 else 0
     }
     val pagerEnabled = isKeyguardColorOsActive && pageCount > 1
+    // Retire the AndroidView blur host in the same frame as the native media reveal.
+    val hidePillImmediately = isKeyguardExpanded ||
+        (isKeyguardColorOsRevealed && !isChargingSelected &&
+            state.legacyKeyguardEvent(isKeyguardDynamicBarEnabled, isKeyguardMusicPillEnabled) is IslandEvent.Media)
     LaunchedEffect(pagerEnabled, state?.event?.id) {
         swipe.release()
         if (!pagerEnabled) pager.release(0f, 1f) {}
@@ -427,7 +431,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
                         tween(durationMillis = 200, delayMillis = chipEnterDelay)
                     },
                 ),
-            exit = if (isKeyguardExpanded && !isKeyguardColorOsActive) {
+            exit = if (hidePillImmediately) {
                 androidx.compose.animation.ExitTransition.None
             } else if (isKeyguardColorOsActive) {
                 fadeOut(tween(durationMillis = 90)) +
@@ -456,7 +460,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
                     scaleX = impactScaleX.value
                     scaleY = impactScaleY.value
                     translationY = impactOffsetYDp.value.dp.toPx()
-                    alpha = if (isKeyguardExpanded && !isKeyguardColorOsActive) 0f else if (isKeyguardColorOsActive && !revealSettled) {
+                    alpha = if (hidePillImmediately) 0f else if (isKeyguardColorOsActive && !revealSettled) {
                         pillRevealAlpha(revealFraction.value)
                     } else {
                         1f

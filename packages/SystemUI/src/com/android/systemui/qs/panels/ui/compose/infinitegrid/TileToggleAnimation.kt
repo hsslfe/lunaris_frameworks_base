@@ -156,7 +156,7 @@ private fun Modifier.tileWave(
     }
     return drawWithCache {
         // Expand the tile's actual contour by the same distance on each edge.
-        val bleed = minOf(2.dp.toPx(), size.minDimension * 0.04f)
+        val bleed = 10.dp.toPx()
         val bounds = Size(size.width + 2f * bleed, size.height + 2f * bleed)
         val outline = shape.createOutline(bounds, layoutDirection, this)
         onDrawWithContent {
