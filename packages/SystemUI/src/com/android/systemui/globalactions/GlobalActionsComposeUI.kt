@@ -232,6 +232,22 @@ private fun isPowerMenuBlurEnabled(context: Context): Boolean {
 }
 
 @Composable
+private fun rememberStaticMenuEffects(): com.android.internal.graphics.drawable.AxBlurCustomization.State? {
+    val context = LocalContext.current
+    val customization = remember(context) {
+        com.android.internal.graphics.drawable.AxBlurCustomization.getInstance(context)
+    }
+    var state by remember(customization) { mutableStateOf(customization.state) }
+    DisposableEffect(customization) {
+        val listener = Runnable { state = customization.state }
+        customization.addListener(listener)
+        listener.run()
+        onDispose { customization.removeListener(listener) }
+    }
+    return state.takeIf { it.effectsWithoutBlur && it.windowBlurDisabled }
+}
+
+@Composable
 private fun rememberWindowBlursEnabled(blurUtils: BlurUtils): Boolean {
     val context = LocalContext.current
     var enabled by remember {
@@ -1333,12 +1349,15 @@ private fun PillActionRow(
 }
 
 @Composable
-private fun menuCardColor(blurEnabled: Boolean): Color =
-    if (blurEnabled) {
-        MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.58f)
-    } else {
-        MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.92f)
+private fun menuCardColor(blurEnabled: Boolean): Color {
+    val effects = rememberStaticMenuEffects()
+    val base = MaterialTheme.colorScheme.surfaceDim
+    if (effects != null && effects.tintEnabled) {
+        return Color(effects.resolveTint(LocalContext.current, 0))
+            .compositeOver(base.copy(alpha = 0.58f))
     }
+    return base.copy(alpha = if (blurEnabled) 0.58f else 0.92f)
+}
 
 @Composable
 private fun menuCardBorder() =

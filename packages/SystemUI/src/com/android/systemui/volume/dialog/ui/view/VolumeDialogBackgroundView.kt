@@ -58,7 +58,7 @@ class VolumeDialogBackgroundView @JvmOverloads constructor(
         true
     }
 
-    fun isBlurActive(): Boolean = blurRenderer.isCrossWindowBlurActive()
+    fun isBlurActive(): Boolean = blurRenderer.isCrossWindowBlurActive() || blurRenderer.hasStaticEffects()
 
     fun setRingerBackgroundView(view: View?) {
         if (ringerBackgroundView === view) return
@@ -127,7 +127,7 @@ class VolumeDialogBackgroundView @JvmOverloads constructor(
         val parentGroup = parent as? ViewGroup ?: return
         if (!hasBaseBounds) return
 
-        val blurActive = blurRenderer.isCrossWindowBlurActive()
+        val blurActive = isBlurActive()
         if (blurActive && ringer.isShown && ringer.width > 0 && ringer.height > 0) {
             val ringerBg = ringer.background
             if (ringerBg != null && ringerBg.alpha != 0) {
