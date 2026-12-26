@@ -304,10 +304,6 @@ private fun LegacyAxDynamicBarKeyguardChip(
             if (chargingChip != null) 1 else 0
     }
     val pagerEnabled = isKeyguardColorOsActive && pageCount > 1
-    // Retire the AndroidView blur host in the same frame as the native media reveal.
-    val hidePillImmediately = isKeyguardExpanded ||
-        (isKeyguardColorOsRevealed && !isChargingSelected &&
-            state.legacyKeyguardEvent(isKeyguardDynamicBarEnabled, isKeyguardMusicPillEnabled) is IslandEvent.Media)
     LaunchedEffect(pagerEnabled, state?.event?.id) {
         swipe.release()
         if (!pagerEnabled) pager.release(0f, 1f) {}
@@ -333,14 +329,12 @@ private fun LegacyAxDynamicBarKeyguardChip(
         }
         AnimatedVisibility(
             visibleState = expandedVisibleState,
-            enter = if (isKeyguardColorOsActive) fadeIn(motionScheme.defaultEffectsSpec())
-                else fadeIn(tween(135)) + scaleIn(
+            enter = fadeIn(tween(135)) + scaleIn(
                     initialScale = 0.82f,
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
                     animationSpec = spring(dampingRatio = 0.69f, stiffness = 420f),
                 ),
-            exit = if (isKeyguardColorOsActive) fadeOut(tween(250))
-                else fadeOut(tween(145)) + scaleOut(
+            exit = fadeOut(tween(145)) + scaleOut(
                     targetScale = 0.88f,
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
                     animationSpec = tween(165),
@@ -413,10 +407,14 @@ private fun LegacyAxDynamicBarKeyguardChip(
             if (!isKeyguardColorOsRevealed) revealSettled = true
         }
 
+        // The side arcs draw outside AnimatedVisibility's content layer. Dispose
+        // their parent and the blur host together before the expanded frame.
+        if (isKeyguardExpanded || isKeyguardColorOsRevealed ||
+            !expandedVisibleState.isIdle || expandedVisibleState.currentState) return@Box
+
         val chipEnterDelay = 0
         AnimatedVisibility(
-            visible = isKeyguardChipVisible && !isKeyguardExpanded && !isKeyguardColorOsRevealed &&
-                expandedVisibleState.isIdle && !expandedVisibleState.currentState,
+            visible = isKeyguardChipVisible,
             enter = fadeIn(
                 tween(
                     durationMillis = if (isKeyguardColorOsActive) 140 else 200,
@@ -431,9 +429,7 @@ private fun LegacyAxDynamicBarKeyguardChip(
                         tween(durationMillis = 200, delayMillis = chipEnterDelay)
                     },
                 ),
-            exit = if (hidePillImmediately) {
-                androidx.compose.animation.ExitTransition.None
-            } else if (isKeyguardColorOsActive) {
+            exit = if (isKeyguardColorOsActive) {
                 fadeOut(tween(durationMillis = 90)) +
                     scaleOut(targetScale = 0.94f, animationSpec = tween(durationMillis = 110))
             } else {
@@ -460,13 +456,16 @@ private fun LegacyAxDynamicBarKeyguardChip(
                     scaleX = impactScaleX.value
                     scaleY = impactScaleY.value
                     translationY = impactOffsetYDp.value.dp.toPx()
-                    alpha = if (hidePillImmediately) 0f else if (isKeyguardColorOsActive && !revealSettled) {
+                    alpha = if (isKeyguardColorOsActive && !revealSettled) {
                         pillRevealAlpha(revealFraction.value)
                     } else {
                         1f
                     }
                 }
-                .keyguardPillArcs(pager) { pagerEnabled }
+                .keyguardPillArcs(pager) {
+                    pagerEnabled && isKeyguardChipVisible && revealSettled &&
+                        revealFraction.value <= 0.01f
+                }
                 .then(if (isKeyguardColorOsActive) Modifier else Modifier.pillSwipeMotion(swipe))
                 .pointerInput(viewModel, pagerEnabled, if (pagerEnabled) null else state?.event?.id) {
                     awaitEachGesture {

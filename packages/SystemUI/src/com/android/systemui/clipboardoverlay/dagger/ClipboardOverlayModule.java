@@ -63,11 +63,10 @@ public interface ClipboardOverlayModule {
         if (display == null) {
             display = displayManager.getDisplay(Display.DEFAULT_DISPLAY);
         }
-        if (clipboardOverlayMultiuser()) {
-            return userTracker.getUserContext().createWindowContext(display, TYPE_SCREENSHOT, null);
-        } else {
-            return context.createWindowContext(display, TYPE_SCREENSHOT, null);
-        }
+        Context owner = clipboardOverlayMultiuser() ? userTracker.getUserContext() : context;
+        Context windowContext = owner.createWindowContext(display, TYPE_SCREENSHOT, null);
+        windowContext.getTheme().applyStyle(com.android.systemui.res.R.style.CaptureWindowDecor, true);
+        return windowContext;
     }
 
     /**

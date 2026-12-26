@@ -917,6 +917,14 @@ private fun KeyguardChipBody(
     // clip its background, artwork and touch target.
     Box(
         modifier = Modifier.pillPressMotion(isPillPressed)
+            .graphicsLayer {
+                // One compression and release driven by the returning rim itself.
+                // Interrupting the swipe cannot leave a separate spring running.
+                val landing = if (nowBarStyle?.colorOsPager == true && split <= 0.015f &&
+                    !isDozing) 4f * rimAlpha * (1f - rimAlpha) else 0f
+                scaleX = 1f + 0.028f * landing
+                scaleY = 1f - 0.052f * landing
+            }
             .keyguardPillArcs(pager) { nowBarStyle?.more == 3 && eventCount > 1 && !isDozing }
             .then(if (contour != null) Modifier.barOuterGlow(contour, outerShape, contourRotation)
                 else Modifier),

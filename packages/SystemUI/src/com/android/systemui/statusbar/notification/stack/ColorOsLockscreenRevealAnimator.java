@@ -53,10 +53,10 @@ final class ColorOsLockscreenRevealAnimator {
     private static final float DEFAULT_PILL_HEIGHT_DP = 58f;
     private static final float ALPHA_RAMP_WINDOW = 0.14f;
     private static final float VISIBILITY_THRESHOLD = 0.001f;
-    private static final float REVEAL_TRAVEL_STIFFNESS = 300f;
-    private static final float REVEAL_TRAVEL_DAMPING = 0.80f;
+    private static final float REVEAL_TRAVEL_STIFFNESS = 360f;
+    private static final float REVEAL_TRAVEL_DAMPING = 0.71f;
     private static final float REVEAL_SHAPE_STIFFNESS = 360f;
-    private static final float REVEAL_SHAPE_DAMPING = 0.92f;
+    private static final float REVEAL_SHAPE_DAMPING = 0.78f;
     private static final float COLLAPSE_TRAVEL_STIFFNESS = 380f;
     private static final float COLLAPSE_TRAVEL_DAMPING = 0.94f;
     private static final float COLLAPSE_SHAPE_STIFFNESS = 420f;

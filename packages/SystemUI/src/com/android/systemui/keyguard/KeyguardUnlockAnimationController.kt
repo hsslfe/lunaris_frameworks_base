@@ -741,15 +741,16 @@ constructor(
 
         // The foreground task can change between Launcher preparation and Shell delivery.
         // Only override the prediction for an unambiguous, opaque app destination.
-        val app = targets.singleOrNull()
         val returningToApp =
-            !requestedShowSurfaceBehindKeyguard &&
-                !KeyguardWmStateRefactor.isEnabled &&
-                app != null &&
-                app.mode == RemoteAnimationTarget.MODE_OPENING &&
-                !app.isTranslucent &&
-                app.taskInfo?.topActivityType == WindowConfiguration.ACTIVITY_TYPE_STANDARD &&
-                app.windowConfiguration?.windowingMode == WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+            !KeyguardWmStateRefactor.isEnabled &&
+                targets.isNotEmpty() &&
+                targets.all { app ->
+                    app.mode == RemoteAnimationTarget.MODE_OPENING &&
+                        !app.isTranslucent &&
+                        app.taskInfo?.topActivityType == WindowConfiguration.ACTIVITY_TYPE_STANDARD &&
+                        app.windowConfiguration?.windowingMode ==
+                            WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+                }
         if (returningToApp && willUnlockWithInWindowLauncherAnimations) {
             willUnlockWithInWindowLauncherAnimations = false
             willUnlockWithSmartspaceTransition = false
@@ -757,8 +758,13 @@ constructor(
             HomeClockProvider.finishUnlock(true)
             // notifyFinishedKeyguardExitAnimation restores the prepared workspace on success.
         }
-        deferHomeWallpaperUntilAppVisible =
-            returningToApp && openingWallpapers.size == 1 && closingWallpapers.size == 1
+        deferHomeWallpaperUntilAppVisible = returningToApp
+        // Shell may supply only one wallpaper, or several during a wallpaper change.
+        // Keep the lock wallpaper visible until the opaque app covers the screen.
+        if (returningToApp) {
+            setWallpaperAppearAmount(0f, openingWallpapers)
+            setWallpaperAppearAmount(1f, closingWallpapers)
+        }
 
         surfaceBehindRemoteAnimationTargets = targets
         openingWallpaperTargets = openingWallpapers
@@ -879,6 +885,7 @@ constructor(
             // around behind that.
             biometricUnlockControllerLazy.get().isWakeAndUnlock -> {
                 Log.d(TAG, "playCannedUnlockAnimation, isWakeAndUnlock")
+                if (deferHomeWallpaperUntilAppVisible) surfaceBehindAlpha = 1f
                 setSurfaceBehindAppearAmount(1f)
                 keyguardViewMediator
                     .get()

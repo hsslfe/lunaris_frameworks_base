@@ -39,10 +39,12 @@ internal fun <T> SwipePageTransition(
     enterEasing: Easing = LinearOutSlowInEasing,
     retargetFromCurrent: Boolean = false,
     preserveExitDuration: Boolean = false,
+    measuredDuration: ((T, Boolean) -> Int?)? = null,
     onSettled: (Any) -> Unit = {},
     content: @Composable (T, Modifier) -> Unit,
 ) {
     val currentOnSettled by rememberUpdatedState(onSettled)
+    val durationFor by rememberUpdatedState(measuredDuration)
     val next = key(pageKey) { rememberUpdatedState(target) }
     var shown by remember { mutableStateOf(next) }
     var shownKey by remember { mutableStateOf(pageKey) }
@@ -68,20 +70,33 @@ internal fun <T> SwipePageTransition(
                 side = -forward
                 distance = travel(shown.value)
             }
+            val exitMillis = durationFor?.invoke(shown.value, false) ?: fadeOutMillis
             val remainingExit =
                 if (retargetFromCurrent && !preserveExitDuration)
-                    (fadeOutMillis * opacity.value).roundToInt().coerceAtLeast(0)
-                else fadeOutMillis
+                    (exitMillis * opacity.value).roundToInt().coerceAtLeast(0)
+                else exitMillis
             opacity.animateTo(0f, tween(remainingExit, easing = exitEasing))
             shown = next
             shownKey = pageKey
             side = forward
             distance = enterTravel(next.value)
         }
+        // Sample once per leg. A first visit can require a layout pass after the swap.
+        // Never hold the pager waiting for a detached window or an unmeasured page.
+        var entryMillis = durationFor?.invoke(next.value, true)
+        if (durationFor != null && opacity.value == 0f) {
+            repeat(2) {
+                if (entryMillis == null) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    entryMillis = durationFor?.invoke(next.value, true)
+                }
+            }
+        }
+        val enterMillis = entryMillis ?: fadeInMillis
         val remainingEnter =
             if (retargetFromCurrent)
-                (fadeInMillis * (1f - opacity.value)).roundToInt().coerceAtLeast(0)
-            else fadeInMillis
+                (enterMillis * (1f - opacity.value)).roundToInt().coerceAtLeast(0)
+            else enterMillis
         opacity.animateTo(1f, tween(remainingEnter, easing = enterEasing))
         currentOnSettled(pageKey)
     }

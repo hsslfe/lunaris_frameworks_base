@@ -64,7 +64,8 @@ public class FloatingWindowUtil {
      * Constructs a transparent floating window
      */
     public static PhoneWindow getFloatingWindow(Context context) {
-        PhoneWindow window = new PhoneWindow(context);
+        PhoneWindow window = new PhoneWindow(new android.view.ContextThemeWrapper(
+                context, com.android.systemui.res.R.style.CaptureWindowDecor));
         window.requestFeature(Window.FEATURE_NO_TITLE);
         window.requestFeature(Window.FEATURE_ACTIVITY_TRANSITIONS);
         window.setBackgroundDrawableResource(android.R.color.transparent);

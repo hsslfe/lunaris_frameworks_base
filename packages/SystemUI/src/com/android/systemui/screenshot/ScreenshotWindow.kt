@@ -54,6 +54,11 @@ protected constructor(
         context
             .createDisplayContext(display)
             .createWindowContext(WindowManager.LayoutParams.TYPE_SCREENSHOT, null)
+            .apply {
+                // PhoneWindow inflates screen_simple before the capture UI can set content.
+                // Resolve its foreground on the actual per-display context.
+                theme.applyStyle(com.android.systemui.res.R.style.CaptureWindowDecor, true)
+            }
     private val windowManager = windowContext.getSystemService(WindowManager::class.java)
     private val params =
         WindowManager.LayoutParams(

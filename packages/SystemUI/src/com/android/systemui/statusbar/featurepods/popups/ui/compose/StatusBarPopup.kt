@@ -79,7 +79,7 @@ import kotlinx.coroutines.launch
 // Rest-to-rest curves keep both the fade and its associated slide free of abrupt
 // starts or stops. The shared pager's compact callers keep their existing curves.
 private val ExpandedPageExitEasing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)
-private val ExpandedPageEnterEasing = CubicBezierEasing(0.32f, 0f, 0.32f, 1f)
+private val ExpandedPageEnterEasing = CubicBezierEasing(0.30f, 0f, 0.40f, 1f)
 
 /** Displays an island card that grows from, and returns to, the tapped capsule. */
 @Composable
@@ -126,16 +126,11 @@ fun StatusBarPopup(
             return
         }
     }
-    // Keep the exit consistent. Give the taller player and widget pages more time
-    // to grow without restarting the transition when metadata changes.
-    val enterMillis = when (viewModel.popupContent) {
-        is PopupContentModel.Media -> 405
-        is PopupContentModel.Utility -> 380
-        else -> 315
-    }
+    val density = LocalDensity.current.density
+    val pageSizes = remember(density) { mutableMapOf<PopupChipId, IntSize>() }
     val instant = settings.isReducedMotion || !isVisible || viewModel.popupContent.isNotificationPopup
     val fadeOutMillis = if (instant) 0 else (185 / settings.animationSpeed).toInt().coerceIn(1, 300)
-    val fadeInMillis = if (instant) 0 else (enterMillis / settings.animationSpeed).toInt().coerceIn(1, 650)
+    val fadeInMillis = if (instant) 0 else (330 / settings.animationSpeed).toInt().coerceIn(1, 650)
     val duration = fadeOutMillis + fadeInMillis
     SwipePageTransition(
         target = viewModel,
@@ -149,10 +144,22 @@ fun StatusBarPopup(
         enterEasing = ExpandedPageEnterEasing,
         retargetFromCurrent = true,
         preserveExitDuration = false,
+        measuredDuration = { model, entering ->
+            pageSizes[model.chipId]?.let { size ->
+                // Distance travelled by the lower corner from the compressed capsule.
+                val dx = size.width * 0.195f / density
+                val dy = (size.height / density - 54f * 0.61f).coerceAtLeast(0f)
+                val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                val durationMs = if (entering) 185f + distance * 1.12f
+                    else 115f + distance * 0.6f
+                (durationMs.coerceIn(145f, 610f) / settings.animationSpeed)
+                    .toInt().coerceIn(1, 900)
+            }
+        },
     ) { page, _ ->
         ActivityBarTheme(page) {
             LunarisBarPopupWindow(
-                viewModel, page, fadeOutMillis, isVisible, chipBoundsInScreen, canPage, onPage, onHidden, chipIsCompanion, stackedChips,
+                viewModel, page, pageSizes, fadeOutMillis, isVisible, chipBoundsInScreen, canPage, onPage, onHidden, chipIsCompanion, stackedChips,
                 isMediaAvailable, isInterrupted, mainSlotBounds,
             )
         }
@@ -163,6 +170,7 @@ fun StatusBarPopup(
 private fun LunarisBarPopupWindow(
     viewModel: PopupChipModel.Shown,
     page: PopupChipModel.Shown,
+    pageSizes: MutableMap<PopupChipId, IntSize>,
     fadeOutMillis: Int,
     isVisible: Boolean,
     chipBoundsInScreen: Rect?,
@@ -464,7 +472,8 @@ private fun LunarisBarPopupWindow(
                     val preparingMusic =
                         isVisible && fadeOutMillis > 0 && viewModel.chipId != page.chipId &&
                             viewModel.popupContent is PopupContentModel.Media
-                    SubcomposeLayout { constraints ->
+                    val insideSurface = LocalInsidePagingSurface.current
+                    SubcomposeLayout(Modifier.graphicsLayer { clip = pageOpacity() < 1f }) { constraints ->
                         fun measurePage(model: PopupChipModel.Shown) =
                             subcompose(model.chipId) {
                                 Box(propagateMinConstraints = true) {
@@ -481,7 +490,11 @@ private fun LunarisBarPopupWindow(
                                         }
                                     }
                                 }
-                            }.single().measure(constraints)
+                            }.single().measure(constraints).also {
+                                if (it.width > 0 && it.height > 0) {
+                                    pageSizes[model.chipId] = IntSize(it.width, it.height)
+                                }
+                            }
 
                         val visible = measurePage(page)
                         if (preparingMusic) measurePage(viewModel)
@@ -491,12 +504,12 @@ private fun LunarisBarPopupWindow(
                         val capsule = 54.dp.roundToPx()
                         val h = (capsule + ((fullHeight - capsule) * phase).toInt())
                             .coerceIn(constraints.minHeight, constraints.maxHeight)
-                        val fit = minOf(1f, h.toFloat() / fullHeight.coerceAtLeast(1))
+                        // The outer transform scales both the surface and the player.
+                        // Reveal the full-size artwork through the same moving viewport
+                        // instead of scaling its contents a second time.
                         layout(visible.width, h) {
                             visible.placeWithLayer(0, (h - fullHeight) / 2) {
-                                alpha = phase
-                                scaleX = fit
-                                scaleY = fit
+                                alpha = if (insideSurface) 1f else phase
                             }
                         }
                     }

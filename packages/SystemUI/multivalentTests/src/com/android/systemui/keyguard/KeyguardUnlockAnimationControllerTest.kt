@@ -508,6 +508,30 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
 
     @Test
     @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    fun opaqueApps_withoutClosingWallpaper_holdHomeWallpaperDuringSwipe() {
+        val apps = arrayOf(remoteTarget1, remoteTarget2)
+        apps.forEach { app ->
+            app.taskInfo!!.topActivityType = WindowConfiguration.ACTIVITY_TYPE_STANDARD
+            whenever(app.windowConfiguration.windowingMode)
+                .thenReturn(WindowConfiguration.WINDOWING_MODE_FULLSCREEN)
+        }
+        val controller = keyguardUnlockAnimationController
+        controller.willUnlockWithInWindowLauncherAnimations = true
+        controller.notifyStartSurfaceBehindRemoteAnimation(
+            apps, wallpaperTargets, emptyArray(), 0L, true
+        )
+        assertFalse(controller.willUnlockWithInWindowLauncherAnimations)
+        clearInvocations(surfaceTransactionApplier)
+        controller.setSurfaceBehindAppearAmount(0.6f)
+        val captor = ArgThatCaptor<SyncRtSurfaceTransactionApplier.SurfaceParams>()
+        verify(surfaceTransactionApplier).scheduleApply(captor.capture { it.surface == surfaceControl1 })
+        verify(surfaceTransactionApplier).scheduleApply(captor.capture { it.surface == surfaceControl2 })
+        verifyNoMoreInteractions(surfaceTransactionApplier)
+        controller.notifyFinishedKeyguardExitAnimation(true)
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
     fun homeTarget_keepsPreparedLauncherAnimation() {
         remoteTarget1.taskInfo!!.topActivityType = WindowConfiguration.ACTIVITY_TYPE_HOME
         val controller = keyguardUnlockAnimationController

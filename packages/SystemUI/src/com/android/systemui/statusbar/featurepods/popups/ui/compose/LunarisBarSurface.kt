@@ -226,8 +226,12 @@ internal fun LunarisBarSurface(
         mini && chipGlow != null -> barWindowOuterGlow(chipGlow, effects, shape, outlineRotation)
         else -> Modifier.barOuterGlow(effects, shape, outlineRotation)
     }
+    val swipePhase = LocalSwipePageOpacity.current
     Surface(
-        modifier = modifier.then(glowModifier),
+        modifier = modifier.then(if (mini) Modifier else Modifier.graphicsLayer {
+            alpha = swipePhase().coerceIn(0f, 1f)
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        }).then(glowModifier),
         shape = shape,
         color =
             if (customBackground || background != null || blur) Color.Transparent
@@ -261,7 +265,10 @@ internal fun LunarisBarSurface(
                     blurAlpha = blurAlpha,
                 )
             }
-            CompositionLocalProvider(LocalContentColor provides foreground) { content() }
+            CompositionLocalProvider(
+                LocalContentColor provides foreground,
+                LocalInsidePagingSurface provides !mini,
+            ) { content() }
             if (effectsActive && (effects.outlineStyle != 0 || effects.innerGlow)) {
                 BarEffectOutline(
                     effects.copy(innerGlow = effects.innerGlow && (!resting || effectOpacity > 0f)),
@@ -272,10 +279,12 @@ internal fun LunarisBarSurface(
     }
 }
 
-/** Fade the media gradient with its page, independently of the stationary outline. */
+// Some motion styles put the player inside the surface. Others use sibling layers.
+internal val LocalInsidePagingSurface = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Surface opacity already includes the page transition. */
 @Composable
 internal fun BoxScope.PagingMediaPopupBackground(shape: Shape) {
-    val pageOpacity = LocalSwipePageOpacity.current
     val surfaceColor = LocalLunarisBarColors.current.surface
     Box(
         Modifier.matchParentSize().graphicsLayer {
@@ -286,11 +295,6 @@ internal fun BoxScope.PagingMediaPopupBackground(shape: Shape) {
             drawRect(surfaceColor)
         },
     ) {
-        Box(Modifier.matchParentSize().graphicsLayer {
-            val progress = pageOpacity().coerceIn(0f, 1f)
-            alpha = progress
-        }) {
-            RedesignedMediaPopupBackground(shape)
-        }
+        RedesignedMediaPopupBackground(shape)
     }
 }
