@@ -240,7 +240,18 @@ class WiredChargingRippleController @Inject constructor(
         dismissStyle()
         if (style == RrChargingStyles.NONE) return
         if (style.isEmpty() || style == RrChargingStyles.PIXEL) {
-            if (style.isEmpty() && context.resources.getBoolean(R.bool.config_useCustomChargingAnim)) {
+            if (style == RrChargingStyles.PIXEL) {
+                val ripple = WirelessChargingLayout.createPixel(context, batteryLevel)
+                windowLayoutParams.packageName = context.opPackageName
+                try {
+                    windowManager.addView(ripple, windowLayoutParams)
+                    active = ripple
+                    handler.postDelayed(dismiss, ripple.getWindowDuration())
+                    uiEventLogger.log(WiredChargingRippleEvent.CHARGING_RIPPLE_PLAYED)
+                } catch (e: WindowManager.BadTokenException) {
+                    Log.w("WiredCharging", "Cannot attach Pixel charging ripple", e)
+                }
+            } else if (context.resources.getBoolean(R.bool.config_useCustomChargingAnim)) {
                 startCustomRipple()
             } else {
                 startAospRipple()

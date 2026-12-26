@@ -95,7 +95,12 @@ final class WirelessChargingLayout extends FrameLayout {
         init(c, attrs, -1, -1, isDozing, rippleShape);
     }
 
-    private RippleShape getRippleShapeFromSettings(Context context) {
+    static WirelessChargingLayout createPixel(Context context, int level) {
+        return new WirelessChargingLayout(context, WirelessChargingAnimation.UNKNOWN_BATTERY_LEVEL,
+                level, false, getRippleShapeFromSettings(context));
+    }
+
+    private static RippleShape getRippleShapeFromSettings(Context context) {
         int shapeValue = Settings.System.getIntForUser(
                 context.getContentResolver(),
                 Settings.System.WIRELESS_CHARGING_RIPPLE_SHAPE,
