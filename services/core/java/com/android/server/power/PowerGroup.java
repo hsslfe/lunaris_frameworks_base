@@ -185,10 +185,14 @@ public class PowerGroup {
 
     // During the doze handoff a ready display can still be showing the previous
     // interactive frame. Wait for a settled off or ambient display request.
-    boolean isPowerButtonSleepPendingLocked() {
+    boolean isPowerButtonSleepLocked() {
         return mGroupId == Display.DEFAULT_DISPLAY_GROUP
                 && mLastSleepReason == PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON
-                && !isInteractive(mWakefulness)
+                && !isInteractive(mWakefulness);
+    }
+
+    boolean isPowerButtonSleepPendingLocked() {
+        return isPowerButtonSleepLocked()
                 && (!mReady || isBrightOrDimLocked()
                         || (mDisplayPowerRequest.policy == DisplayPowerRequest.POLICY_DOZE
                                 && mDisplayPowerRequest.dozeScreenState == Display.STATE_ON));

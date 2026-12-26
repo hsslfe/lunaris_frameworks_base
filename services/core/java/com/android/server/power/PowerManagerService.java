@@ -2466,6 +2466,15 @@ public final class PowerManagerService extends SystemService
     @GuardedBy("mLock")
     private PendingScreenWake mPendingScreenWake;
 
+    // A ready display can still be waiting for the doze lock and sleep notification.
+    // Use the same barrier at enqueue, dispatch and delivery, including repeat presses.
+    @GuardedBy("mLock")
+    private boolean awaitingScreenOffLocked(PowerGroup group) {
+        return group.isPowerButtonSleepPendingLocked()
+                || (group.isPowerButtonSleepLocked() && mWakefulnessChanging
+                        && !PowerManagerInternal.isInteractive(getGlobalWakefulnessLocked()));
+    }
+
     private final class PendingScreenWake {
         final PowerGroup group;
         final long sleepTime;
@@ -2485,7 +2494,7 @@ public final class PowerManagerService extends SystemService
             synchronized (mLock) {
                 if (mPendingScreenWake != this) return;
                 posted = false;
-                if (!timedOut && group.isPowerButtonSleepPendingLocked()) return;
+                if (!timedOut && awaitingScreenOffLocked(group)) return;
                 mPendingScreenWake = null;
                 mHandler.removeCallbacks(timeout);
                 mHandler.removeCallbacks(onReady);
@@ -2519,7 +2528,7 @@ public final class PowerManagerService extends SystemService
         }
         if ((reason == PowerManager.WAKE_REASON_POWER_BUTTON
                 || reason == PowerManager.WAKE_REASON_BIOMETRIC)
-                && powerGroup.isPowerButtonSleepPendingLocked()
+                && awaitingScreenOffLocked(powerGroup)
                 && mClock.uptimeMillis() - powerGroup.getLastSleepTimeLocked()
                         < SCREEN_OFF_WAKE_WATCHDOG_MS) {
             if (eventTime < powerGroup.getLastSleepTimeLocked()) return;
@@ -2945,8 +2954,7 @@ public final class PowerManagerService extends SystemService
             // Phase 5: Send notifications, if needed.
             finishWakefulnessChangeIfNeededLocked();
             final PendingScreenWake pending = mPendingScreenWake;
-            if (pending != null && !pending.posted
-                    && !pending.group.isPowerButtonSleepPendingLocked()) {
+            if (pending != null && !pending.posted && !awaitingScreenOffLocked(pending.group)) {
                 pending.posted = true;
                 mHandler.postAtTime(pending.onReady, mClock.uptimeMillis());
             }

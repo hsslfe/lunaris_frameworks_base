@@ -1639,6 +1639,26 @@ public class PowerManagerServiceTest {
     }
 
     @Test
+    public void powerButtonWake_rapidPressesBeforeDisplayReadyDeliverOnce() {
+        DisplayManagerInternal.DisplayPowerCallbacks callback = startPowerButtonSleep(false);
+        for (int i = 0; i < 6; i++) {
+            mService.getBinderServiceInstance().wakeUp(mClock.now(),
+                    PowerManager.WAKE_REASON_POWER_BUTTON, "power", "pkg.name");
+            advanceTime(12);
+            assertThat(mService.getGlobalWakefulnessLocked()).isEqualTo(WAKEFULNESS_ASLEEP);
+        }
+        when(mDisplayManagerInternalMock.requestPowerState(anyInt(), any(), anyBoolean()))
+                .thenReturn(true);
+        callback.onStateChanged();
+        callback.onStateChanged();
+        mTestLooper.dispatchAll();
+        assertThat(mService.getGlobalWakefulnessLocked()).isEqualTo(WAKEFULNESS_AWAKE);
+        forceSleep();
+        advanceTime(2100);
+        assertThat(mService.getGlobalWakefulnessLocked()).isEqualTo(WAKEFULNESS_ASLEEP);
+    }
+
+    @Test
     public void powerButtonWake_waitsForDisplayAndDoesNotReplay() {
         DisplayManagerInternal.DisplayPowerCallbacks callback = startPowerButtonSleep(false);
         mService.getBinderServiceInstance().wakeUp(mClock.now(),
