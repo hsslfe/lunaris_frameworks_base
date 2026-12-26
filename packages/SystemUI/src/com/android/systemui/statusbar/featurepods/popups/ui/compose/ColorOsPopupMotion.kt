@@ -212,7 +212,8 @@ internal fun ColorOsPopupMotion(
     val frame = Rect(frameLeft, frameTop, frameLeft + frameWidth, frameTop + frameHeight)
     val currentFrame by rememberUpdatedState(frame)
     val currentSecondary by rememberUpdatedState(secondaryBounds)
-    val bodyAlpha = alpha.value * (1f - veil.value)
+    val openingMusic = swipe == null && popupContent is PopupContentModel.Media && isVisible
+    val bodyAlpha = alpha.value * if (openingMusic) revealFraction else (1f - veil.value)
     val blurNotification = swipe != null && settings.isCapsuleBlur
     val currentBodyAlpha by rememberUpdatedState(bodyAlpha)
     val canInteract = isVisible && bodyAlpha >= 0.5f
@@ -267,7 +268,7 @@ internal fun ColorOsPopupMotion(
             Box(
                 Modifier.drawWithContent {
                         drawContent()
-                        if (!blurNotification && veil.value > 0f) {
+                        if (!blurNotification && !openingMusic && veil.value > 0f) {
                             drawOutline(
                                 popupShape.createOutline(size, layoutDirection, this),
                                 Color.Black,
@@ -292,8 +293,10 @@ internal fun ColorOsPopupMotion(
                         LocalIslandPopupContentOnly provides true,
                         LocalIslandPopupRevealMillis provides Float.POSITIVE_INFINITY,
                     ) {
-                        if (blurNotification) {
-                            Box(Modifier.graphicsLayer { this.alpha = 1f - veil.value }) {
+                        if (blurNotification || openingMusic) {
+                            Box(Modifier.graphicsLayer {
+                                this.alpha = if (openingMusic) revealFraction else 1f - veil.value
+                            }) {
                                 content()
                             }
                         } else {
@@ -352,10 +355,10 @@ internal fun ColorOsPopupMotion(
                 val swipeScale = pageScale()
                 transformOrigin = TransformOrigin.Center
                 scaleX = cardScale * swipeScale
-                scaleY = cardScale * (1f - (1f - swipeScale) * 0.78f)
+                scaleY = cardScale * swipeScale
                 translationX = frame.center.x - destination.center.x
                 translationY = frame.center.y - destination.center.y -
-                    (1f - swipeScale) * 0.78f * cardScale * card.height / 2f
+                    (1f - swipeScale) * cardScale * card.height / 2f
                 this.alpha = surfaceAlpha
                 shape = revealShape
                 clip = revealFraction < 1f

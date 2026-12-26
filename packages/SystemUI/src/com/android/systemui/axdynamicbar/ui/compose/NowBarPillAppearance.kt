@@ -219,6 +219,7 @@ internal fun nowBarMediaDecoration(
     shape: Shape,
     foreground: Color,
     accent: Color,
+    rimAlpha: Float = 1f,
 ): Modifier {
     val drawEdge = settings.edgeGradient && settings.edgeIntensity > 0
     val drawProgress = settings.mediaProgress != 0 && settings.progressOpacity > 0 && event.duration > 0
@@ -287,8 +288,8 @@ internal fun nowBarMediaDecoration(
         val edgeStroke = settings.edgeWidth.dp.toPx() / 10f
         val progressStroke = settings.progressWidth.dp.toPx() / 10f
         val blur = settings.edgeBlurRadius.dp.toPx()
-        val intensity = settings.edgeIntensity / 100f
-        val progressAlpha = settings.progressOpacity / 100f
+        val intensity = settings.edgeIntensity / 100f * rimAlpha
+        val progressAlpha = settings.progressOpacity / 100f * rimAlpha
         val radius = (settings.height * settings.corners / 200f).dp.toPx()
             .coerceAtMost(minOf(size.width, size.height) / 2f)
         val angle = Math.toRadians(settings.edgeAngle.toDouble())

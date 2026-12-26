@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import com.android.systemui.axdynamicbar.ui.compose.LocalSwipePageOpacity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
@@ -137,6 +138,7 @@ internal fun LunarisBarPopupMotion(
         return
     }
     val settings = state.settings
+    val pageOpacity = LocalSwipePageOpacity.current
     val original = state.useOriginalMotion
     val originalPopup = LocalLunarisBarOriginalPopupState.current
     if (
@@ -269,6 +271,17 @@ internal fun LunarisBarPopupMotion(
                             originalGeometry = it
                         }
                     }
+            // Paging already supplies an interpolated destination. A second
+            // spring here would leave the outline trailing the player.
+            if (isVisible && !notification && pageOpacity() < 1f) {
+                geometry.width.snapTo(destination.width)
+                geometry.height.snapTo(destination.height)
+                geometry.centerX.snapTo(destination.center.x)
+                geometry.top.snapTo(destination.top)
+                geometry.radius.snapTo(targetRadius)
+                alpha.snapTo(1f)
+                return@LaunchedEffect
+            }
             val widthSpec =
                 lunarisBarOriginalSpring(
                     settings,
@@ -474,7 +487,10 @@ internal fun LunarisBarPopupMotion(
     val widthFraction = widthExpansion * (1f - dragCollapse)
     val heightFraction = heightExpansion * (1f - dragCollapse)
     val contentAlpha =
-        if (notification || original) {
+        if (popupContent is PopupContentModel.Media && isVisible && !settings.isReducedMotion) {
+            val growth = minOf(widthFraction, heightFraction).coerceIn(0f, 1f)
+            if (ready) growth * growth * (3f - 2f * growth) else 0f
+        } else if (notification || original) {
             alpha.value * ((minOf(widthFraction, heightFraction) - 0.48f) / 0.4f).coerceIn(0f, 1f)
         } else alpha.value
     val surfaceAlpha =

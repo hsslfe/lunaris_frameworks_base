@@ -420,7 +420,7 @@ internal fun IndependentNowBarKeyguardChip(
             val pager = rememberKeyguardPillPager()
             val paging = nowBarStyle.colorOsPager && (state?.allEvents?.size ?: 0) > 1
             LaunchedEffect(paging) {
-                if (!paging) pager.release(0f, 1f) {}
+                if (!paging) pager.cancelDrag()
             }
         var swipeLandingPage by remember { mutableStateOf<Any?>(null) }
         val swipeLandingScaleX = remember { Animatable(1f) }
@@ -457,6 +457,13 @@ internal fun IndependentNowBarKeyguardChip(
             }
         }
         val pillVisibility = remember { MutableTransitionState(false) }
+        val squish by animateFloatAsState(
+            targetValue = if (paging) (abs(pager.progress) * 1.8f).coerceAtMost(1f) else 0f,
+            animationSpec = androidx.compose.animation.core.spring(
+                dampingRatio = 0.62f, stiffness = 540f,
+            ),
+            label = "Now Bar swipe settle",
+        )
         pillVisibility.targetState = !isKeyguardColorOsRevealed &&
             ((hasNowBarActivity && isKeyguardChipVisible) || idleVisible)
         AnimatedVisibility(
@@ -494,6 +501,7 @@ internal fun IndependentNowBarKeyguardChip(
                         val start = down.position
                         val tracker = if (paging) androidx.compose.ui.input.pointer.util.VelocityTracker() else null
                         tracker?.addPosition(down.uptimeMillis, down.position)
+                        var dragOrigin: Float? = null
                         var released = false
                         val canSwipeUp = viewModel.colorOsController.canRevealFromNowBar()
                         val parent = if (canSwipeUp) touchView.parent else null
@@ -550,13 +558,14 @@ internal fun IndependentNowBarKeyguardChip(
                                     totalDx = dx
                                     if (tracker != null) {
                                         tracker.addPosition(change.uptimeMillis, change.position)
-                                        pager.drag(dx, size.width.toFloat())
+                                        if (dragOrigin == null) dragOrigin = pager.progress
+                                        pager.drag(dx, size.width.toFloat(), dragOrigin ?: 0f)
                                     } else swipe.drag(dx, touchSlop)
                                     change.consume()
                                 }
                             }
                         } finally {
-                            if (paging && dragging && !released) pager.release(0f, size.width.toFloat()) {}
+                            if (paging && dragging && !released) pager.cancelDrag()
                             if (!paging) swipe.release()
                             parent?.requestDisallowInterceptTouchEvent(false)
                         }
@@ -564,8 +573,9 @@ internal fun IndependentNowBarKeyguardChip(
                 }
                 .graphicsLayer {
                     transformOrigin = TransformOrigin.Center
-                    scaleX = swipeLandingScaleX.value
-                    scaleY = swipeLandingScaleY.value
+                    val drag = if (paging) abs(pager.progress) else 0f
+                    scaleX = swipeLandingScaleX.value * (1f - 0.032f * drag - 0.025f * squish)
+                    scaleY = swipeLandingScaleY.value * (1f + 0.015f * drag + 0.024f * squish)
                 }
                 .then(if (paging) Modifier else Modifier.pillSwipeMotion(swipe)),
         ) {
@@ -828,10 +838,16 @@ private fun KeyguardChipBody(
             (nowBarActionSize.value + SpaceXs.value + SpaceXxs.value)
         (styledWidth.value - 48f - actionsWidthDp).coerceAtLeast(32f).dp
     } else 110.dp
-    val styledShape = if (pager.progress != 0f) SplitPillShape(pager.progress)
-        else if (nowBarStyle != null)
+    val split = abs(pager.progress)
+    val rimAlpha by animateFloatAsState(
+        targetValue = if (split > 0.015f) 0f else 1f,
+        animationSpec = tween(if (split > 0.015f) 95 else 175),
+        label = "Now Bar swipe rim",
+    )
+    val outerShape = if (nowBarStyle != null)
         RoundedCornerShape((nowBarStyle.height * nowBarStyle.corners / 200f).dp)
         else ChipShape
+    val styledShape = if (split > 0f) SplitPillShape(pager.progress) else outerShape
     val styledColor = if (isDozing && nowBarStyle != null) Color.Black
         else when (nowBarStyle?.color) {
         0 -> (event as? IslandEvent.Media)?.mediaColor?.takeIf { it != 0 }?.let(::Color) ?: accent
@@ -850,7 +866,14 @@ private fun KeyguardChipBody(
     val contourProfile = effects?.let {
         if (isMedia || event is IslandEvent.NowPlaying) it.musicContour else it.otherContour
     }
-    val contour = contourProfile?.let { nowBarContourEffects(it, accent) }
+    val contour = contourProfile?.let { profile ->
+        val base = nowBarContourEffects(profile, accent)
+        base.copy(
+            outlineOpacity = base.outlineOpacity * rimAlpha,
+            glowStrength = base.glowStrength * rimAlpha,
+            innerGlowStrength = base.innerGlowStrength * rimAlpha,
+        )
+    }
     val contourRotation = if (contour != null)
         com.android.systemui.statusbar.featurepods.popups.ui.compose.rememberBarOutlineRotation(
             contour, contour.outlineWidth,
@@ -864,6 +887,7 @@ private fun KeyguardChipBody(
         null -> chipStrokeColor()
         else -> styledContentColor.copy(alpha = 0.3f)
     }
+    val fadedStroke = styledStroke.copy(alpha = styledStroke.alpha * rimAlpha)
     val styledStrokeWidth = if (nowBarStyle?.outline == 0) 0.dp
         else if (nowBarStyle != null) 1.dp else 0.3.dp
     val styledShadow = if (isDozing) 0.dp else when (nowBarStyle?.shadow) {
@@ -894,7 +918,7 @@ private fun KeyguardChipBody(
     Box(
         modifier = Modifier.pillPressMotion(isPillPressed)
             .keyguardPillArcs(pager) { nowBarStyle?.more == 3 && eventCount > 1 && !isDozing }
-            .then(if (contour != null) Modifier.barOuterGlow(contour, styledShape, contourRotation)
+            .then(if (contour != null) Modifier.barOuterGlow(contour, outerShape, contourRotation)
                 else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -919,21 +943,21 @@ private fun KeyguardChipBody(
             modifier = Modifier
                 .height(styledHeight)
                 .then(chipWidthModifier)
-                .shadow(styledShadow, styledShape)
+                .shadow(styledShadow * rimAlpha, outerShape)
                 .border(BorderStroke(if (customEdge || customOutline) 0.dp else styledStrokeWidth,
-                    if (customEdge || customOutline) Color.Transparent else styledStroke), styledShape)
+                    if (customEdge || customOutline) Color.Transparent else fadedStroke), outerShape)
                 .clip(styledShape)
                 // Decoration remains clipped to the shape. The full classic
                 // pill, including blur and border, is animated at its parent.
                 .background(if (nowBarStyle == null) Color.Transparent else
                     styledColor.copy(alpha = nowBarStyle.opacity / 100f *
                         (if (nowBarStyle.material == 1) 0.24f else 1f)))
-                .then(if (contour != null) Modifier.nowBarContourOverlay(contour, styledShape, contourRotation)
+                .then(if (contour != null) Modifier.nowBarContourOverlay(contour, outerShape, contourRotation)
                     else Modifier)
                 .then(if (event is IslandEvent.Media && effects != null &&
                     (customEdge || customProgress)) nowBarMediaDecoration(
                     event, if (customOutline) effects.copy(edgeGradient = false) else effects,
-                    styledShape, styledContentColor, accent,
+                    outerShape, styledContentColor, accent, rimAlpha,
                 ) else Modifier)
                 .animateContentSize(motionScheme.defaultSpatialSpec())
                 .then(

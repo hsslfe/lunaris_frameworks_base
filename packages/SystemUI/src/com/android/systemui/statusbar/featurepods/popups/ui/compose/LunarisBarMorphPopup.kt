@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import com.android.systemui.axdynamicbar.ui.compose.LocalSwipePageOpacity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -101,6 +102,7 @@ internal fun LunarisBarMorphPopup(
     val gap = with(density) { 8.dp.roundToPx() }
     val fallback = with(density) { 32.dp.toPx() }
     val blurRadius = with(density) { 12.dp.toPx() }
+    val pageOpacity = LocalSwipePageOpacity.current
     val reveal = remember { Animatable(0f) }
     var opened by remember { mutableStateOf(false) }
     var secondarySize by remember { mutableStateOf(IntSize.Zero) }
@@ -178,6 +180,13 @@ internal fun LunarisBarMorphPopup(
         if (!isVisible) opened = false
         if (!opened) scene.travelling = true
         val target = if (isVisible) destination else origin
+        if (opened && isVisible && pageOpacity() < 1f) {
+            geometry.width.snapTo(target.width)
+            geometry.height.snapTo(target.height)
+            geometry.centerX.snapTo(target.center.x)
+            geometry.top.snapTo(target.top)
+            return@LaunchedEffect
+        }
         fun spec(stiffness: Float, damping: Float) =
             when {
                 !isVisible -> lunarisBarOriginalSpring(settings, 560f, 1f, 0.5f)
@@ -312,7 +321,9 @@ internal fun LunarisBarMorphPopup(
             Box(if (contentShown) Modifier else Modifier.clearAndSetSemantics {}) {
                 Box(
                     Modifier.graphicsLayer {
-                        val progress = reveal.value
+                        val progress = if (popupContent is PopupContentModel.Media && isVisible)
+                            lunarisBarMorphEase(minOf(scene.widthFraction, scene.heightFraction))
+                        else reveal.value
                         val radius = blurRadius * (1f - progress)
                         alpha = progress.coerceAtLeast(0.001f)
                         renderEffect =

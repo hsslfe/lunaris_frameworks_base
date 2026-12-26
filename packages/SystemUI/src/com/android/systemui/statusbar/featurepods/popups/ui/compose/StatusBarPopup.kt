@@ -20,15 +20,11 @@ import android.content.Context
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import com.android.systemui.axdynamicbar.ui.compose.SwipePageTransition
-import androidx.compose.ui.graphics.graphicsLayer
 import com.android.systemui.axdynamicbar.ui.compose.LocalSwipePageOpacity
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -139,22 +134,19 @@ fun StatusBarPopup(
     SwipePageTransition(
         target = viewModel,
         pageKey = viewModel.chipId,
-        travel = { 16.dp },
+        travel = { 0.dp },
         direction = { _, _ -> if (pageDirection >= 0) 1 else -1 },
         durationMillis = duration,
-        // Keep a short directional glide for music after its bounds are prepared.
-        // A smaller distance avoids pushing player controls against the outline.
-        enterTravel = { 16.dp },
         fadeOutMillis = fadeOutMillis,
         fadeInMillis = fadeInMillis,
         exitEasing = ExpandedPageExitEasing,
         enterEasing = ExpandedPageEnterEasing,
         retargetFromCurrent = true,
         preserveExitDuration = false,
-    ) { page, motion ->
+    ) { page, _ ->
         ActivityBarTheme(page) {
             LunarisBarPopupWindow(
-                viewModel, page, motion, fadeOutMillis, isVisible, chipBoundsInScreen, canPage, onPage, onHidden, chipIsCompanion, stackedChips,
+                viewModel, page, fadeOutMillis, isVisible, chipBoundsInScreen, canPage, onPage, onHidden, chipIsCompanion, stackedChips,
                 isMediaAvailable, isInterrupted, mainSlotBounds,
             )
         }
@@ -165,7 +157,6 @@ fun StatusBarPopup(
 private fun LunarisBarPopupWindow(
     viewModel: PopupChipModel.Shown,
     page: PopupChipModel.Shown,
-    pageMotion: Modifier,
     fadeOutMillis: Int,
     isVisible: Boolean,
     chipBoundsInScreen: Rect?,
@@ -328,7 +319,7 @@ private fun LunarisBarPopupWindow(
                     val amount = if (swipeDragging) swipeCompression else swipeSettle.value
                     // Drive both layers from the same interruptible page clock.
                     val pinch = 1f - pageOpacity().coerceIn(0f, 1f)
-                    1f - 0.235f * pinch - 0.055f * amount.coerceIn(-0.16f, 1f) * (1f - pinch)
+                    1f - 0.39f * pinch - 0.055f * amount.coerceIn(-0.16f, 1f) * (1f - pinch)
                 } else 1f
             },
             fastEnter = unlock,
@@ -455,43 +446,15 @@ private fun LunarisBarPopupWindow(
                                 else Modifier
                             )
                 ) {
-                    // Only an incoming player needs its final bounds before the page swap.
-                    // Regular pages must keep the original visible-page spring resize.
+                    // Measure the incoming player offscreen. A single phase controls
+                    // the visible card and its outline, even if the gesture reverses.
                     val preparingMusic =
-                        isVisible && !settings.isReducedMotion && fadeOutMillis > 0 &&
-                            viewModel.chipId != page.chipId &&
+                        isVisible && fadeOutMillis > 0 && viewModel.chipId != page.chipId &&
                             viewModel.popupContent is PopupContentModel.Media
-                    SubcomposeLayout(
-                        modifier = Modifier.animateContentSize(
-                            animationSpec = when {
-                                settings.isReducedMotion -> tween(0)
-                                preparingMusic -> tween(
-                                    // Allow a frame for the measured size to reach the surface
-                                    // before the incoming player starts becoming visible.
-                                    durationMillis = (fadeOutMillis - 16).coerceAtLeast(1),
-                                    easing = FastOutSlowInEasing,
-                                )
-                                else -> spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = 240f * settings.animationSpeed * settings.animationSpeed,
-                                    visibilityThreshold = IntSize(1, 1),
-                                )
-                            },
-                            alignment = Alignment.TopCenter,
-                        ),
-                    ) { constraints ->
-                        // Keep the same slot host across pages so a rapid reversal does not
-                        // recreate the visible player. Only precompose a pending music page.
+                    SubcomposeLayout { constraints ->
                         fun measurePage(model: PopupChipModel.Shown) =
                             subcompose(model.chipId) {
-                                Box(pageMotion.graphicsLayer {
-                                    val fraction = pageOpacity().coerceIn(0f, 1f)
-                                    // Keep controls inset until the outline reaches its full size.
-                                    val reveal = fraction * fraction * (3f - 2f * fraction)
-                                    scaleX = 0.88f + 0.12f * reveal
-                                    scaleY = scaleX
-                                    alpha = reveal
-                                }, propagateMinConstraints = true) {
+                                Box(propagateMinConstraints = true) {
                                     key(model.chipId) {
                                         CompositionLocalProvider(
                                             LocalLunarisBarMorphChipId provides model.chipId
@@ -508,14 +471,20 @@ private fun LunarisBarPopupWindow(
                             }.single().measure(constraints)
 
                         val visible = measurePage(page)
-                        // Warm the incoming player without resizing the outgoing card to
-                        // the new aspect ratio while it is still fully visible.
-                        val target = if (preparingMusic) measurePage(viewModel) else visible
-                        val blend = if (preparingMusic) 1f - pageOpacity().coerceIn(0f, 1f) else 0f
-                        val w = visible.width + ((target.width - visible.width) * blend).toInt()
-                        val h = visible.height + ((target.height - visible.height) * blend).toInt()
-                        layout(w, h) {
-                            visible.place((w - visible.width) / 2, 0)
+                        if (preparingMusic) measurePage(viewModel)
+                        val phase = pageOpacity().coerceIn(0f, 1f)
+                        val fullHeight = visible.height
+                        // Both pages meet at the same height while transparent.
+                        val capsule = 54.dp.roundToPx()
+                        val h = (capsule + ((fullHeight - capsule) * phase).toInt())
+                            .coerceIn(constraints.minHeight, constraints.maxHeight)
+                        val fit = minOf(1f, h.toFloat() / fullHeight.coerceAtLeast(1))
+                        layout(visible.width, h) {
+                            visible.placeWithLayer(0, (h - fullHeight) / 2) {
+                                alpha = phase
+                                scaleX = fit
+                                scaleY = fit
+                            }
                         }
                     }
                 }

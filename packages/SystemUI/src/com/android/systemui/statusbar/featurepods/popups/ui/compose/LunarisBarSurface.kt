@@ -288,7 +288,7 @@ internal fun BoxScope.PagingMediaPopupBackground(shape: Shape) {
     ) {
         Box(Modifier.matchParentSize().graphicsLayer {
             val progress = pageOpacity().coerceIn(0f, 1f)
-            alpha = progress * progress * (3f - 2f * progress)
+            alpha = progress
         }) {
             RedesignedMediaPopupBackground(shape)
         }

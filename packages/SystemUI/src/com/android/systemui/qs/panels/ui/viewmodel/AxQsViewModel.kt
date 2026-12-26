@@ -200,12 +200,6 @@ constructor(
             initialValue = repository.modularTileStyle.value,
             source = repository.modularTileStyle,
         )
-    val modularWholeTile by
-        hydrator.hydratedStateOf(
-            traceName = "modularWholeTile",
-            initialValue = repository.modularWholeTile.value,
-            source = repository.modularWholeTile,
-        )
     val tileHapticEnabled by
         hydrator.hydratedStateOf(
             traceName = "tileHapticEnabled",

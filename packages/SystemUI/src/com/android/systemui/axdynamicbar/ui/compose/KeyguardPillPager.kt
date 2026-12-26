@@ -68,9 +68,20 @@ internal class KeyguardPillPager(
 
     private var job: Job? = null
 
-    fun drag(offset: Float, width: Float) {
+    fun cancelDrag() {
         job?.cancel()
-        progress = (-offset / (width * DRAG_RANGE).coerceAtLeast(1f)).coerceIn(-1f, 1f)
+        val start = progress
+        if (start == 0f) return
+        job = scope.launch {
+            animate(start, 0f, animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)) {
+                value, _ -> progress = value.coerceIn(-1f, 1f)
+            }
+        }
+    }
+
+    fun drag(offset: Float, width: Float, initial: Float = 0f) {
+        job?.cancel()
+        progress = (initial - offset / (width * DRAG_RANGE).coerceAtLeast(1f)).coerceIn(-1f, 1f)
     }
 
     fun release(velocity: Float, width: Float, onCommit: (forward: Boolean) -> Unit) {

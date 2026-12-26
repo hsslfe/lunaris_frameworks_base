@@ -632,9 +632,6 @@ constructor(
 
     val modularTileStyle = intSetting("modular_qs_tile_animation", 9)
         .stateIn(applicationScope, SharingStarted.Eagerly, 9)
-    val modularWholeTile = intSetting("modular_qs_animation_target", 0)
-        .stateIn(applicationScope, SharingStarted.Eagerly, 0)
-
     val tileAnimationStyle: StateFlow<Int> =
         selectedUserId
             .flatMapLatest { userId ->
