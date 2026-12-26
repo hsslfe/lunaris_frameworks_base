@@ -114,7 +114,6 @@ internal fun ContentScope.LunarisQsTileFolder(
     val iconOnlyActiveColor by rememberUpdatedState(LocalLunarisQsIconOnlyActiveColor.current)
     val tileScale by rememberUpdatedState(LocalTileScale.current)
     val tileHaptic by rememberUpdatedState(LocalAxTileHaptic.current)
-    val wholeTile by rememberUpdatedState(LocalAnimateWholeTile.current)
     val tileAnimationStyle by rememberUpdatedState(LocalAxTileAnimationStyle.current)
     val fullColorDualTargetTiles by rememberUpdatedState(LocalAxFullColorDualTargetTiles.current)
     val bySpec = remember(tiles) { tiles.associateBy { it.spec.spec } }
@@ -155,7 +154,6 @@ internal fun ContentScope.LunarisQsTileFolder(
                                 LocalTileScale provides tileScale,
                                 LocalAxTileHaptic provides tileHaptic,
                                 LocalAxTileAnimationStyle provides tileAnimationStyle,
-                                LocalAnimateWholeTile provides wholeTile,
                                 LocalAxFullColorDualTargetTiles provides fullColorDualTargetTiles,
                             ) {
                                 this@LunarisQsTileFolder.LunarisFolderScreen(
@@ -450,6 +448,7 @@ private fun LunarisFolderSmallTile(tile: TileViewModel) {
     Box(
         Modifier.fillMaxSize()
             .clearAndSetSemantics {}
+            .modularAnimation(state.state, shape)
             .clip(shape)
             .lunarisQsActiveColorReveal(
                 brush = activeBrush,

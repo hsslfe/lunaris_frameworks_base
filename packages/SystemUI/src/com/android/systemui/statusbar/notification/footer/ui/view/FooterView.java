@@ -94,9 +94,6 @@ public class FooterView extends StackScrollerDecorView {
     public static final int LAYOUT_FLOATING_BOTTOM = 2;
 
     private static final float FLOATING_HIDDEN_SCALE = 0.85f;
-    private static final float FLOATING_PRESSED_SCALE = 0.92f;
-    private static final long FLOATING_PRESS_DOWN_MS = 90L;
-    private static final long FLOATING_PRESS_UP_MS = 180L;
 
     private FooterViewButton mClearAllButton;
     private ImageButton mSideClearAllButton;
@@ -156,30 +153,62 @@ public class FooterView extends StackScrollerDecorView {
     // Animate only the glyph so the footer can independently scale its background.
     private static final class ClearButton extends ImageButton {
         private float angle;
+        private float compression;
         private android.animation.ValueAnimator spin;
 
         ClearButton(Context context) { super(context); }
 
-        void pressIcon() { rotateTo(-24f, 90); }
-        void releaseIcon(boolean clicked) { rotateTo(clicked ? 90f : 0f, 240); }
+        void pressIcon() { animateIcon(-24f, true, false); }
+        void releaseIcon(boolean clicked) { animateIcon(clicked ? 90f : 0f, false, clicked); }
 
         void resetIcon() {
             if (spin != null) spin.cancel();
-            angle = 0f;
+            angle = compression = 0f;
             invalidate();
         }
 
-        private void rotateTo(float target, long duration) {
+        private void animateIcon(float target, boolean down, boolean clicked) {
             if (spin != null) spin.cancel();
-            angle = (angle + 45f) % 90f - 45f;
-            spin = android.animation.ValueAnimator.ofFloat(angle, target);
-            spin.setDuration(duration);
-            spin.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
+            final float fromAngle = (angle + 45f) % 90f - 45f;
+            final float start = compression;
+            spin = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            spin.setDuration(down ? 90L : clicked ? 320L : 155L);
+            spin.setInterpolator(new android.view.animation.LinearInterpolator());
             spin.addUpdateListener(a -> {
-                angle = (float) a.getAnimatedValue();
+                float t = a.getAnimatedFraction();
+                float eased = Interpolators.FAST_OUT_SLOW_IN.getInterpolation(t);
+                angle = fromAngle + (target - fromAngle) * eased;
+                if (down) {
+                    compression = start + (1f - start) * eased;
+                } else if (!clicked) {
+                    compression = start * (1f - eased);
+                } else {
+                    // A very short tap still reaches the press pose before it rebounds.
+                    float peak = Math.max(start, 0.82f);
+                    if (t < 0.16f) {
+                        compression = start + (peak - start) * ease(t / 0.16f);
+                    } else if (t < 0.60f) {
+                        compression = peak - (peak + 0.22f) * ease((t - 0.16f) / 0.44f);
+                    } else {
+                        compression = -0.22f * (1f - ease((t - 0.60f) / 0.40f));
+                    }
+                }
                 invalidate();
             });
             spin.start();
+        }
+
+        private static float ease(float t) {
+            return t * t * (3f - 2f * t);
+        }
+
+        // Keep press feedback independent of the footer's visibility animator.
+        @Override public void draw(android.graphics.Canvas canvas) {
+            int checkpoint = canvas.save();
+            canvas.scale(1f - 0.05f * compression, 1f - 0.115f * compression,
+                    getWidth() / 2f, getHeight() / 2f);
+            super.draw(canvas);
+            canvas.restoreToCount(checkpoint);
         }
 
         @Override protected void onDraw(android.graphics.Canvas canvas) {
@@ -269,6 +298,7 @@ public class FooterView extends StackScrollerDecorView {
         mSecondaryView = isFloating ? mSideClearAllButton : mClearAllButton;
         mFooterButtons.setVisibility(isFloating ? GONE : VISIBLE);
         if (!isFloating) {
+            ((ClearButton) mSideClearAllButton).resetIcon();
             mSideClearAllButton.animate().cancel();
             mSideClearAllButton.setScaleX(1f);
             mSideClearAllButton.setScaleY(1f);
@@ -571,16 +601,8 @@ public class FooterView extends StackScrollerDecorView {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 ((ClearButton) v).pressIcon();
-                v.animate().scaleX(FLOATING_PRESSED_SCALE).scaleY(FLOATING_PRESSED_SCALE)
-                        .setDuration(FLOATING_PRESS_DOWN_MS)
-                        .setInterpolator(Interpolators.FAST_OUT_SLOW_IN)
-                        .start();
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 ((ClearButton) v).releaseIcon(action == MotionEvent.ACTION_UP);
-                v.animate().scaleX(1f).scaleY(1f)
-                        .setDuration(FLOATING_PRESS_UP_MS)
-                        .setInterpolator(Interpolators.FAST_OUT_SLOW_IN)
-                        .start();
             }
             return false;
         });
@@ -773,6 +795,10 @@ public class FooterView extends StackScrollerDecorView {
         final ColorStateList buttonIconTint = ColorStateList.valueOf(buttonTextColor);
         mClearAllButton.setBackground(clearAllBg);
         mClearAllButton.setTextColor(buttonTextColor);
+        if (sideClearAllBg instanceof RippleDrawable ripple) {
+            ripple.mutate();
+            ripple.setColor(ColorStateList.valueOf(Color.TRANSPARENT));
+        }
         mSideClearAllButton.setBackground(sideClearAllBg);
         mSideClearAllButton.setImageTintList(buttonIconTint);
         if (NotifRedesignFooter.isEnabled()) {

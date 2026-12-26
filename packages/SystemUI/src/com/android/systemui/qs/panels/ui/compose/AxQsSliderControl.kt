@@ -998,7 +998,9 @@ internal fun AxQsBrightnessControl(
         interceptParentScroll = interactive,
         mirrorInOverlay = mirrorInOverlay,
         entranceProgress = entranceProgress,
-        modifier = modifier,
+        modifier = modifier.controlAnimation(
+            viewModel.autoMode, interactive && longPressEnabled,
+        ),
     ) { sliderHeight, verticalSlider ->
         AxBrightnessSlider(
             viewModel = viewModel,
@@ -1215,10 +1217,16 @@ internal fun AxQsVolumeControl(
     useTileBackgroundGradient: Boolean = true,
 ) {
     val state by viewModel.slider.collectAsStateWithLifecycle()
+    val ringer = LocalRingerSliderViewModel.current
+    val mode by ringer.ringerModeChanges.collectAsStateWithLifecycle(initialValue = ringer.currentMode)
     AxQsSliderControl(
         vertical = vertical,
         interceptParentScroll = interactive,
-        modifier = modifier,
+        modifier = modifier.controlAnimation(
+            state.value <= state.valueRange.start,
+            interactive && longPressEnabled && state.isEnabled,
+            actionKey = mode,
+        ),
     ) { sliderHeight, rotated ->
         AxVolumeSliderContent(
             state = state,

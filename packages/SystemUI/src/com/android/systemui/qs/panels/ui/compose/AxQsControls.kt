@@ -53,7 +53,6 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.qs.panels.shared.model.AxQsControl
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.panels.shared.model.LunarisQsSliderStyle
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.tileToggleAnimation
 import com.android.systemui.qs.panels.ui.media.AxMediaPanel
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.AxQsViewModel
@@ -136,7 +135,6 @@ internal fun AxQsButtonControl(
     val shape = rim.surfaceShape(if (inSliderTile) animateAxQsInsetTileShape(active) else CircleShape)
     val view = LocalView.current
     val hapticEnabled = interactive && LocalAxTileHaptic.current
-    val animationStyle = if (interactive) LocalAxTileAnimationStyle.current else 0
     val state =
         when {
             !available -> STATE_UNAVAILABLE
@@ -176,7 +174,7 @@ internal fun AxQsButtonControl(
         modifier =
             modifier
                 .fillMaxSize()
-                .then(if (interactive && !inSliderTile) Modifier.modularAnimation(state, whole = true) else Modifier)
+                .then(if (interactive && !inSliderTile) Modifier.modularAnimation(state, shape) else Modifier)
                 .lunarisTilePressAnimation(interactionSource, interactive && available)
                 .clip(shape)
                 .lunarisQsRim(rim, shape)
@@ -215,12 +213,7 @@ internal fun AxQsButtonControl(
                 )
                 .semantics { contentDescription = description },
     ) {
-        Box(
-            if (animationStyle != 0 && (inSliderTile || !LocalAnimateWholeTile.current)) Modifier.tileToggleAnimation(animationStyle, state) else Modifier,
-            contentAlignment = Alignment.Center,
-        ) {
-            icon(foreground)
-        }
+        icon(foreground)
     }
 }
 

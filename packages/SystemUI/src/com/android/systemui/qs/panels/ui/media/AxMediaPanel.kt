@@ -48,6 +48,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.MaterialTheme
+import com.android.systemui.qs.panels.ui.compose.controlAnimation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -182,6 +183,19 @@ fun AxMediaPanel(
 
     if (!hasVisibleMedia) return
 
+    val shape =
+        mediaCardShape(
+            span,
+            surface,
+            mediaStyle,
+            mediaWideStyle,
+            isPlaying = currentSession?.state == MediaSessionState.Playing,
+        )
+    val animatedCard = modifier.controlAnimation(
+        active = currentSession?.state == MediaSessionState.Playing,
+        interactive = interactive && surface == AxMediaSurface.CONTROL && currentSession != null,
+        shape = shape,
+    )
     val factory = mediaViewModelFactory
     if (factory == null || (sessionCount == 0 && showPlaceholder)) {
         AxMediaCard(
@@ -198,19 +212,11 @@ fun AxMediaPanel(
             surface = surface,
             motionArtVisible = motionArtVisible,
             motionArtAllowedToPlay = motionArtPlaying,
-            modifier = modifier,
+            modifier = animatedCard,
         )
         return
     }
 
-    val shape =
-        mediaCardShape(
-            span,
-            surface,
-            mediaStyle,
-            mediaWideStyle,
-            isPlaying = currentSession?.state == MediaSessionState.Playing,
-        )
     val carouselRim = lunarisQsRim(surface != AxMediaSurface.LOCKSCREEN)
     val gesturesEnabled = interactive && !viewModel.hasVisibleGuts()
     val carouselScrollingEnabled =
@@ -240,7 +246,7 @@ fun AxMediaPanel(
                     onDismissed = onDismissed,
                 )
         } else {
-            modifier.fillMaxSize()
+            animatedCard.fillMaxSize()
         }
     val context = LocalContext.current
     val mediaViewModel: MediaViewModel =

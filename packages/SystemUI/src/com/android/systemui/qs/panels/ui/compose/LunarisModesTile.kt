@@ -86,7 +86,9 @@ internal fun LunarisModesTile(
     val tileBgBrush = rememberLunarisQsTileBackgroundGradient().backgroundBrush()
     Column(
         modifier =
-            modifier.lunarisTilePressAnimation(interactionSource, enabled)
+            modifier
+                .controlAnimation(dnd.enabled, enabled, shape, shortcuts.map { it.enabled })
+                .lunarisTilePressAnimation(interactionSource, enabled)
                 .clip(shape)
                 .lunarisQsRim(rim, shape)
                 .then(

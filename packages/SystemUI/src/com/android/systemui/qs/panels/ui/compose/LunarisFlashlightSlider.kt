@@ -63,7 +63,11 @@ internal fun LunarisFlashlightSlider(
 ) {
     val viewModel = LocalLunarisFlashlightSliderViewModel.current
     val state by viewModel.state.collectAsStateWithLifecycle()
-    AxQsSliderControl(vertical = vertical, interceptParentScroll = false, modifier = modifier) {
+    AxQsSliderControl(
+        vertical = vertical,
+        interceptParentScroll = false,
+        modifier = modifier.controlAnimation(state.enabled, interactive && state.available),
+    ) {
         sliderHeight,
         rotated ->
         val interactionSource = remember { MutableInteractionSource() }

@@ -82,7 +82,7 @@ import com.android.systemui.qs.panels.ui.compose.LocalTileScale
 import com.android.systemui.qs.panels.ui.compose.animateAxQsTileShape
 import com.android.systemui.qs.panels.ui.compose.animateLunarisQsActiveReveal
 import com.android.systemui.qs.panels.ui.compose.axQsTileIconSize
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSTileAnimationStyle
+import com.android.systemui.qs.panels.ui.compose.LocalAxTileAnimationStyle
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileHaptic
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.tileToggleAnimation
 import com.android.systemui.qs.panels.ui.compose.lunarisQsActiveColorReveal
@@ -117,7 +117,7 @@ fun RingerSliderTileContent(
     val displayedMode = currentRingerMode.takeUnless { isDndEnabled }
     var previousMode by remember(viewModel) { mutableStateOf(displayedMode) }
     var toggleAnimState by remember(viewModel) { mutableIntStateOf(STATE_INACTIVE) }
-    val animationStyle = rememberQSTileAnimationStyle()
+    val animationStyle = if (interactable) LocalAxTileAnimationStyle.current else 0
     val hapticEnabled = rememberTileHaptic()
     val view = LocalView.current
     val coroutineScope = rememberCoroutineScope()
@@ -284,6 +284,7 @@ fun RingerSliderTileContent(
         BoxWithConstraints(
             modifier =
                 modifier
+                    .tileToggleAnimation(animationStyle, toggleAnimState, tileShape)
                     .lunarisTilePressAnimation(
                         interactionSource,
                         interactable && (!isDndEnabled || isDndAvailable),
@@ -306,8 +307,7 @@ fun RingerSliderTileContent(
                 contentDescription = null,
                 tint = foreground,
                 modifier =
-                    Modifier.tileToggleAnimation(animationStyle, toggleAnimState)
-                        .size(iconSize * scale),
+                    Modifier.size(iconSize * scale),
             )
         }
         return
@@ -338,6 +338,7 @@ fun RingerSliderTileContent(
     BoxWithConstraints(
         modifier =
             modifier
+                .tileToggleAnimation(animationStyle, toggleAnimState, tileShape)
                 .clip(tileShape)
                 .lunarisQsRim(rim, tileShape)
                 .lunarisQsActiveColorReveal(
@@ -396,7 +397,6 @@ fun RingerSliderTileContent(
                                 .roundToPx()
                         if (vertical) IntOffset(0, offset) else IntOffset(offset, 0)
                     }
-                    .tileToggleAnimation(animationStyle, toggleAnimState)
                     .size(slotSize)
                     .lunarisQsInsetBackground(
                         brush = activeBrush ?: SolidColor(activeBg),

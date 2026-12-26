@@ -252,6 +252,7 @@ fun ContentScope.Tile(
 
         val shapeMode = if (useMinimalStyle) 0 else rememberTileShapeMode()
         val animationStyle = rememberQSTileAnimationStyle()
+        val action = remember(tile) { androidx.compose.runtime.mutableIntStateOf(0) }
         val wantCircle = !useMinimalStyle && shapeMode == 4 && iconOnly
         val tileShape =
             if (wantCircle && !classicStyle) {
@@ -300,7 +301,10 @@ fun ContentScope.Tile(
                         Modifier.borderOnFocus(color = focusBorderColor, outerShape.topEnd)
                     }
                     .fillMaxWidth()
-                    .tileToggleAnimation(animationStyle, uiState.state)
+                    .tileToggleAnimation(
+                        animationStyle, uiState.state, tileShape,
+                        actionKey = if (uiState.isToggleable) null else action.intValue,
+                    )
                     .thenIf(currentBounceableInfo != null) {
                         Modifier.bounceable(
                             currentBounceableInfo!!.bounceable,
@@ -344,6 +348,7 @@ fun ContentScope.Tile(
             val click: (() -> Unit)? =
                 onClick@{
                         if (!isClickable) return@onClick
+                        if (!uiState.isToggleable) action.intValue++
 
                         if (iconOnly && isDualTarget) {
                             tile.toggleClick()

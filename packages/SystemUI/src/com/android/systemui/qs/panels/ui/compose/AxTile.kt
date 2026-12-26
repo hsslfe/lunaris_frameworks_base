@@ -153,6 +153,7 @@ fun ContentScope.AxTile(
             } else {
                 baseUiState
             }
+        val action = remember(tile) { androidx.compose.runtime.mutableIntStateOf(0) }
         val isClickable = uiState.state != STATE_UNAVAILABLE
         val pressInteractionSource =
             interactionSource ?: remember(tile) { MutableInteractionSource() }
@@ -294,7 +295,10 @@ fun ContentScope.AxTile(
             squishiness = squishiness,
             modifier =
                 modifier
-                    .modularAnimation(uiState.state, whole = true)
+                    .modularAnimation(
+                        uiState.state, tileShape,
+                        actionKey = if (uiState.isToggleable) null else action.intValue,
+                    )
                     .then(surfaceRevealModifier)
                     .fillMaxWidth()
                     .lunarisTilePressAnimation(
@@ -334,6 +338,7 @@ fun ContentScope.AxTile(
                 interactionSource = pressInteractionSource,
                 onClick = onClick@{
                     if (!isClickable) return@onClick
+                    if (!uiState.isToggleable) action.intValue++
 
                     if (hapticEnabled) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -380,7 +385,6 @@ fun ContentScope.AxTile(
                     if (compact) {
                         val iconModifier =
                             Modifier.align(Alignment.Center)
-                                .modularAnimation(uiState.state, whole = false)
                                 .thenIf(contentBounceable != null) {
                                     Modifier.bounceScale {
                                         contentBounceable!!.iconBounceScale

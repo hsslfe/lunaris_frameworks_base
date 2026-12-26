@@ -67,7 +67,6 @@ fun RingerSliderWidget(
     val coroutineScope = rememberCoroutineScope()
     val hapticEnabled = rememberTileHaptic()
     val animationStyle = rememberQSTileAnimationStyle()
-    var toggleAnimState by remember { mutableIntStateOf(STATE_INACTIVE) }
     var lastSnappedMode by remember { mutableIntStateOf(interactor.getCurrentMode()) }
     val isDndEnabled by interactor.dndMode.collectAsState(initial = interactor.isDndEnabled())
     
@@ -78,18 +77,10 @@ fun RingerSliderWidget(
     var dragOffset by remember { mutableStateOf(targetPosition) }
     var isDragging by remember { mutableStateOf(false) }
 
-    LaunchedEffect(toggleAnimState) {
-        if (toggleAnimState == STATE_ACTIVE) {
-            delay(16L)
-            toggleAnimState = STATE_INACTIVE
-        }
-    }
-
     fun commitMode(newMode: Int) {
         interactor.setRingerMode(newMode)
         if (newMode != lastSnappedMode) {
             lastSnappedMode = newMode
-            toggleAnimState = STATE_ACTIVE
             if (hapticEnabled) {
                 coroutineScope.launch {
                     when (newMode) {
@@ -132,7 +123,13 @@ fun RingerSliderWidget(
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
-        modifier = modifier
+        modifier = Modifier.tileToggleAnimation(
+                animationStyle,
+                if (isDndEnabled) STATE_ACTIVE else STATE_INACTIVE,
+                containerShape,
+                actionKey = targetPosition,
+            )
+            .then(modifier)
             .height(dimens.thumbSize)
             .background(
                 when {
@@ -227,10 +224,6 @@ fun RingerSliderWidget(
             Box(
                 modifier = Modifier
                     .offset(x = thumbOffset)
-                    .tileToggleAnimation(
-                        animationStyle = animationStyle,
-                        state = toggleAnimState,
-                    )
                     .size(dimens.thumbSize)
                     .padding(dimens.thumbPadding)
                     .background(

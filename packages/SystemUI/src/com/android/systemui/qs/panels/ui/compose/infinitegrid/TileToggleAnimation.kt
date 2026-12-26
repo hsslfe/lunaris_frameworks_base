@@ -39,8 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,15 +57,22 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-fun Modifier.tileToggleAnimation(animationStyle: Int, state: Int): Modifier =
+fun Modifier.tileToggleAnimation(
+    animationStyle: Int,
+    state: Int,
+    shape: Shape = CircleShape,
+    actionKey: Any? = null,
+): Modifier =
     composed {
         if (animationStyle == 0) return@composed this
 
         val trackedState = remember { mutableIntStateOf(state) }
         val lastToggleState = remember { mutableIntStateOf(state) }
-        val toggleCount = remember { mutableIntStateOf(0) }
+        val toggleCount = remember(animationStyle) { mutableIntStateOf(0) }
 
-        if (trackedState.intValue != state) {
+        var lastAction by remember { androidx.compose.runtime.mutableStateOf(actionKey) }
+        if (trackedState.intValue != state || lastAction != actionKey) {
+            lastAction = actionKey
             val isToggleTransition =
                 (state == STATE_ACTIVE || state == STATE_INACTIVE) &&
                     (trackedState.intValue == STATE_ACTIVE ||
@@ -76,10 +88,10 @@ fun Modifier.tileToggleAnimation(animationStyle: Int, state: Int): Modifier =
 
         when (animationStyle) {
             1 -> bounceAnimation(toggleCount.intValue)
-            2 -> rippleAnimation(toggleCount.intValue, lastToggleState.intValue == STATE_ACTIVE)
+            2 -> rippleAnimation(toggleCount.intValue, lastToggleState.intValue == STATE_ACTIVE, shape)
             3 -> flipAnimation(toggleCount.intValue)
             4 -> fadeAnimation(toggleCount.intValue)
-            5 -> pulseAnimation(toggleCount.intValue, lastToggleState.intValue == STATE_ACTIVE)
+            5 -> pulseAnimation(toggleCount.intValue, lastToggleState.intValue == STATE_ACTIVE, shape)
             6 -> shakeAnimation(toggleCount.intValue)
             7 -> wobbleAnimation(toggleCount.intValue)
             8 -> spinAnimation(toggleCount.intValue)
@@ -121,39 +133,44 @@ private fun Modifier.bounceAnimation(toggleCount: Int): Modifier {
 }
 
 @Composable
-private fun Modifier.rippleAnimation(toggleCount: Int, toActive: Boolean): Modifier {
-    val progress = remember { Animatable(0f, visibilityThreshold = 0.01f) }
-    val currentToggleCount by rememberUpdatedState(toggleCount)
+private fun Modifier.rippleAnimation(toggleCount: Int, toActive: Boolean, shape: Shape): Modifier =
+    tileWave(
+        toggleCount,
+        if (toActive) MaterialTheme.colorScheme.primary else CustomColorScheme.current.surfaceEffect1,
+        shape,
+        pulse = false,
+    )
 
-    LaunchedEffect(Unit) {
-        snapshotFlow { currentToggleCount }
-            .drop(1)
-            .collectLatest { count ->
-                if (count <= 0) return@collectLatest
-                progress.snapTo(0f)
-                progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
-                )
-            }
+@Composable
+private fun Modifier.tileWave(
+    toggleCount: Int,
+    color: Color,
+    shape: Shape,
+    pulse: Boolean,
+): Modifier {
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(toggleCount) {
+        if (toggleCount == 0) return@LaunchedEffect
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
     }
-
-    val rippleColor = if (toActive) MaterialTheme.colorScheme.primary
-                        else CustomColorScheme.current.surfaceEffect1
-
-    return this.drawWithContent {
-        drawContent()
-        val p = progress.value
-        if (p > 0f) {
-            val alpha =
-                if (p in 0.01f..0.99f) (1f - p).coerceIn(0f, 0.5f) else 0f
-            if (alpha > 0f) {
-                val maxDim = kotlin.math.max(size.width, size.height)
-                drawCircle(
-                    color = rippleColor.copy(alpha = alpha),
-                    radius = maxDim * p,
-                    center = Offset(size.width / 2f, size.height / 2f),
-                )
+    return drawWithCache {
+        // Expand the tile's actual contour by the same distance on each edge.
+        val bleed = minOf(2.dp.toPx(), size.minDimension * 0.04f)
+        val bounds = Size(size.width + 2f * bleed, size.height + 2f * bleed)
+        val outline = shape.createOutline(bounds, layoutDirection, this)
+        onDrawWithContent {
+            drawContent()
+            val p = progress.value
+            if (p <= 0f || p >= 1f) return@onDrawWithContent
+            val opacity = if (pulse) {
+                0.38f * minOf(p / 0.4f, (1f - p) / 0.6f)
+            } else minOf(0.42f, 1f - p)
+            val growth = if (pulse) 0.82f + 0.18f * p else minOf(1f, p / 0.68f)
+            scale(growth, growth, pivot = center) {
+                translate(-bleed, -bleed) {
+                    drawOutline(outline, color, alpha = opacity)
+                }
             }
         }
     }
@@ -222,46 +239,8 @@ private fun Modifier.fadeAnimation(toggleCount: Int): Modifier {
 }
 
 @Composable
-private fun Modifier.pulseAnimation(toggleCount: Int, toActive: Boolean): Modifier {
-    val glowProgress = remember { Animatable(0f, visibilityThreshold = 0.01f) }
-    val currentToggleCount by rememberUpdatedState(toggleCount)
-
-    LaunchedEffect(Unit) {
-        snapshotFlow { currentToggleCount }
-            .drop(1)
-            .collectLatest { count ->
-                if (count <= 0) return@collectLatest
-                glowProgress.snapTo(0f)
-                glowProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
-                )
-            }
-    }
-
-    val glowColor = if (toActive) Color(0xFF4FC3F7) else Color(0xFFEF5350)
-
-    return this.drawWithContent {
-        drawContent()
-        val p = glowProgress.value
-        if (p > 0f) {
-            val alpha =
-                if (p in 0.01f..0.99f) {
-                    val ramp = if (p < 0.4f) p / 0.4f else (1f - p) / 0.6f
-                    ramp * 0.45f
-                } else 0f
-            if (alpha > 0f) {
-                val maxDim = kotlin.math.max(size.width, size.height)
-                val radius = maxDim * 0.6f * (p * 0.4f + 0.8f)
-                drawCircle(
-                    color = glowColor.copy(alpha = alpha),
-                    radius = radius,
-                    center = Offset(size.width / 2f, size.height / 2f),
-                )
-            }
-        }
-    }
-}
+private fun Modifier.pulseAnimation(toggleCount: Int, toActive: Boolean, shape: Shape): Modifier =
+    tileWave(toggleCount, if (toActive) Color(0xFF4FC3F7) else Color(0xFFEF5350), shape, pulse = true)
 
 @Composable
 private fun Modifier.shakeAnimation(toggleCount: Int): Modifier {

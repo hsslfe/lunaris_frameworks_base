@@ -79,6 +79,8 @@ internal fun LunarisBrightnessTile(
         else AxTileDefaults.sliderTileInnerBackgroundColor()
     LunarisSliderTile(
         modifier = modifier,
+        active = brightnessViewModel.autoMode,
+        actionKey = darkTheme?.isNightMode,
         interactive = interactive,
         slider = {
             AxQsBrightnessControl(
@@ -137,6 +139,8 @@ internal fun LunarisVolumeTile(
         else AxTileDefaults.sliderTileInnerBackgroundColor()
     LunarisSliderTile(
         modifier = modifier,
+        active = mode != AudioManager.RINGER_MODE_NORMAL,
+        actionKey = mode,
         interactive = interactive,
         slider = {
             if (volumeViewModel != null) {
@@ -182,6 +186,8 @@ private val RingerButtonModes =
 
 @Composable
 private fun LunarisSliderTile(
+    active: Boolean,
+    actionKey: Any?,
     interactive: Boolean,
     modifier: Modifier,
     slider: @Composable () -> Unit,
@@ -192,6 +198,7 @@ private fun LunarisSliderTile(
     val tileBgBrush = rememberLunarisQsTileBackgroundGradient().backgroundBrush()
     BoxWithConstraints(
         modifier.fillMaxSize()
+            .controlAnimation(active, interactive, shape, actionKey)
             .clip(shape)
             .lunarisQsRim(rim, shape)
             .then(
