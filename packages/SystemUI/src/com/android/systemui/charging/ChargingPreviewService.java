@@ -33,14 +33,24 @@ public final class ChargingPreviewService extends Service {
         releaseHost();
         try {
             android.content.Context context = new android.view.ContextThemeWrapper(
-                    createDisplayContext(display), getApplicationInfo().theme != 0
+                    createWindowContext(display,
+                            android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null),
+                    getApplicationInfo().theme != 0
                             ? getApplicationInfo().theme : android.R.style.Theme_DeviceDefault);
             android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+            // The preview uses portrait phone coordinates even when Settings is in landscape.
+            int maxSide = Math.max(metrics.widthPixels, metrics.heightPixels);
+            int width = request.getData().getInt("width", metrics.widthPixels);
+            int height = request.getData().getInt("height", metrics.heightPixels);
+            if (width <= 0 || height <= 0 || width > maxSide || height > maxSide) {
+                width = metrics.widthPixels;
+                height = metrics.heightPixels;
+            }
             mHost = new SurfaceControlViewHost(context, display, token);
             final int level = Math.max(0, Math.min(100, request.arg2));
             final android.widget.FrameLayout stage = new android.widget.FrameLayout(context);
             android.view.WindowManager.LayoutParams params = new android.view.WindowManager.LayoutParams(
-                    metrics.widthPixels, metrics.heightPixels,
+                    width, height,
                     android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
                     android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
@@ -54,12 +64,12 @@ public final class ChargingPreviewService extends Service {
             try {
                 Message response = Message.obtain();
                 response.getData().putParcelable("surface", surface);
-                request.replyTo.send(response);
-                // The production layout starts its animators in its constructor.
-                // Wait for a laid-out remote surface before starting the first frame.
+                // The production layout starts animating in its constructor. Start only
+                // after Settings has attached this package, including on a cold bind.
                 final SurfaceControlViewHost owner = mHost;
-                stage.postOnAnimation(() -> {
-                    if (owner != mHost || !stage.isAttachedToWindow()) return;
+                Runnable start = () -> stage.postOnAnimation(() -> {
+                    if (owner != mHost || !stage.isAttachedToWindow()
+                            || stage.getChildCount() != 0) return;
                     try {
                         stage.addView(WirelessChargingLayout.createPixel(context, level));
                     } catch (RuntimeException e) {
@@ -67,6 +77,14 @@ public final class ChargingPreviewService extends Service {
                         releaseHost();
                     }
                 });
+                if (request.getData().getBoolean("waitForAttach")) {
+                    response.replyTo = new Messenger(new Handler(getMainLooper(), ignored -> {
+                        if (owner == mHost) start.run();
+                        return true;
+                    }));
+                }
+                request.replyTo.send(response);
+                if (response.replyTo == null) start.run();
             } finally {
                 surface.release();
             }
